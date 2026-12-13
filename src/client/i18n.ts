@@ -80,6 +80,10 @@ export type MessageKey =
   | 'row.providerTag'
   | 'row.unavailableTag'
   | 'row.unavailableHint'
+  | 'row.orphanedPill'
+  | 'row.orphanedNote'
+  | 'row.clearConfig'
+  | 'row.clearConfigHint'
   | 'list.noDescription'
   | 'list.count'
   | 'list.incomplete'
@@ -225,6 +229,10 @@ export const zh: Dictionary = {
   'row.providerTag': '插件',
   'row.unavailableTag': '不可调用',
   'row.unavailableHint': '工作区禁用会同时关闭模型调用和 /技能名 手动调用',
+  'row.orphanedPill': '配置失效',
+  'row.orphanedNote': '技能文件已不存在，只剩覆盖记录',
+  'row.clearConfig': '清除配置',
+  'row.clearConfigHint': '删除这条工作区覆盖记录',
   'list.noDescription': '（无描述）',
   'list.count': '{count} 个',
   'list.incomplete': '部分来源读取失败，下列结果可能不完整',
@@ -368,6 +376,10 @@ export const en: Dictionary = {
   'row.providerTag': 'Provider',
   'row.unavailableTag': 'Unavailable',
   'row.unavailableHint': 'A workspace disable turns off model invocation and the /name command',
+  'row.orphanedPill': 'Stale config',
+  'row.orphanedNote': 'The skill file is gone; only the override record remains',
+  'row.clearConfig': 'Clear',
+  'row.clearConfigHint': 'Delete this workspace override record',
   'list.noDescription': '(no description)',
   'list.count': '{count}',
   'list.incomplete': 'Some sources failed to load; results may be incomplete',

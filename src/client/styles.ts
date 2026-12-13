@@ -135,6 +135,7 @@ export const CSS = `
 .dsm-statusPill{flex:none;display:inline-block;position:relative;height:20px;padding:0 9px 0 19px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:18px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
 .dsm-statusPill::before{content:"";position:absolute;left:8px;top:50%;width:4px;height:4px;margin-top:-2px;border-radius:50%;background:currentColor;opacity:.55}
 .dsm-statusPill[data-on="true"]{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-primary)}
+.dsm-statusPill[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 .dsm-statusPill[data-on="true"]::before{opacity:1}
 .dsm-statusPill[data-scoped="true"]{background:var(--dsw-alias-interactive-bg-hover)}
 /* Invocation capsule: names what the model and /name actually get. */

@@ -241,6 +241,7 @@ function withModelInvocation(text, enabled) {
 }
 
 // src/host/catalog.ts
+import { stat as stat2 } from "node:fs/promises";
 import path3 from "node:path";
 
 // src/shared/types.ts
@@ -300,7 +301,9 @@ function decorateRow(row, resolved) {
     userOnly: resolved.userOnly,
     fileWritable: resolved.fileWritable,
     overrideWritable: resolved.overrideWritable,
-    reason: resolved.reason
+    reason: resolved.reason,
+    // Only the catalog rebuilds a row from a leftover record.
+    orphaned: false
   };
 }
 
@@ -390,11 +393,11 @@ function resolveRoots(input) {
 }
 async function resolveProjectRoot(workspaceRoot) {
   if (typeof workspaceRoot !== "string" || workspaceRoot === "") return "";
-  const { stat: stat7 } = await import("node:fs/promises");
+  const { stat: stat8 } = await import("node:fs/promises");
   const start = path.resolve(workspaceRoot);
   const exists = async (candidate) => {
     try {
-      await stat7(candidate);
+      await stat8(candidate);
       return true;
     } catch {
       return false;
@@ -562,9 +565,15 @@ var SOURCE_LABELS = {
   builtin: { zh: "DSH \u5185\u7F6E", en: "DSH built-in" },
   extension: { zh: "\u62D3\u5C55", en: "Extensions" }
 };
+async function fileExists(target) {
+  try {
+    return (await stat2(target)).isFile();
+  } catch {
+    return false;
+  }
+}
 function createCatalog(deps) {
   const workspaceRows = async (activeRoot) => {
-    const { stat: stat7 } = await import("node:fs/promises");
     const seen = /* @__PURE__ */ new Set();
     const rows = [];
     for (const entry of deps.listWorkspaces()) {
@@ -572,7 +581,7 @@ function createCatalog(deps) {
       const key = root.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      const exists = await stat7(root).then((info) => info.isDirectory()).catch(() => false);
+      const exists = await stat2(root).then((info) => info.isDirectory()).catch(() => false);
       rows.push({
         root,
         name: entry.name !== "" ? entry.name : path3.basename(root) || root,
@@ -581,7 +590,7 @@ function createCatalog(deps) {
       });
     }
     if (!seen.has(activeRoot.toLowerCase())) {
-      const exists = await stat7(activeRoot).then((info) => info.isDirectory()).catch(() => false);
+      const exists = await stat2(activeRoot).then((info) => info.isDirectory()).catch(() => false);
       rows.unshift({ root: activeRoot, name: path3.basename(activeRoot) || activeRoot, active: true, missing: !exists });
     }
     rows.sort((a, b) => Number(b.active) - Number(a.active));
@@ -617,8 +626,9 @@ function createCatalog(deps) {
     const present = /* @__PURE__ */ new Set();
     for (const bucket of grouped.values()) for (const skill of bucket) present.add(skill.name);
     for (const record of deps.store.recordsFor(workspaceRoot)) {
-      if (record.value !== "disabled" || present.has(record.name)) continue;
+      if (present.has(record.name)) continue;
       const skillPath = typeof record.path === "string" ? record.path : null;
+      const orphaned = skillPath !== null && !await fileExists(skillPath);
       const source = isSkillSource(record.source) ? record.source : "builtin";
       const rebuilt = {
         name: record.name,
@@ -640,13 +650,14 @@ function createCatalog(deps) {
         root: null,
         globalModelInvocable: false,
         globalUserInvocable: false,
-        override: "disabled",
+        override: record.value,
         effectiveEnabled: false,
         userOnly: false,
         fileWritable: false,
         // Enabling here needs a readable body the shadow provider can serve.
         overrideWritable: skillPath !== null,
-        reason: skillPath === null ? "providerBacked" : null
+        reason: skillPath === null ? "providerBacked" : orphaned ? "noFile" : null,
+        orphaned
       };
       present.add(record.name);
       const bucket = grouped.get(source);
@@ -811,7 +822,7 @@ function registerOverrideProvider(ctx, options) {
   };
 }
 async function findInstructionFile(workspaceRoot, name2, homes) {
-  const { stat: stat7 } = await import("node:fs/promises");
+  const { stat: stat8 } = await import("node:fs/promises");
   const roots = [
     path4.join(workspaceRoot, ".dsh", "skills"),
     path4.join(workspaceRoot, ".agents", "skills"),
@@ -819,7 +830,7 @@ async function findInstructionFile(workspaceRoot, name2, homes) {
   ];
   for (const root of roots) {
     for (const candidate of [path4.join(root, name2, "SKILL.md"), path4.join(root, `${name2}.md`)]) {
-      const info = await stat7(candidate).catch(() => void 0);
+      const info = await stat8(candidate).catch(() => void 0);
       if (info?.isFile() === true) return candidate;
     }
   }
@@ -840,7 +851,7 @@ function getLoader(context) {
 
 // src/host/routes/index.ts
 import { existsSync } from "node:fs";
-import { mkdir as mkdir2, readFile as readFile3, readdir as readdir3, rename, stat as stat4, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir2, readFile as readFile3, readdir as readdir3, rename, stat as stat5, writeFile as writeFile2 } from "node:fs/promises";
 import path7 from "node:path";
 
 // src/shared/settings.ts
@@ -947,7 +958,7 @@ function parseSettingsPatch(raw) {
 }
 
 // src/host/install/sources.ts
-import { readdir as readdir2, readFile as readFile2, stat as stat2 } from "node:fs/promises";
+import { readdir as readdir2, readFile as readFile2, stat as stat3 } from "node:fs/promises";
 import path5 from "node:path";
 
 // src/host/archive/zip.ts
@@ -1073,13 +1084,13 @@ function prepareFromZip(buffer) {
   return { files, source: chosen.path, warnings };
 }
 async function prepareFromFolder(folderPath) {
-  const info = await stat2(folderPath).catch(() => void 0);
+  const info = await stat3(folderPath).catch(() => void 0);
   if (info === void 0 || !info.isDirectory()) {
     throw new Error(`install: cannot read folder ${folderPath}`);
   }
   let root = path5.resolve(folderPath);
   const direct = path5.join(root, SKILL_FILE2);
-  const hasDirect = await stat2(direct).then((s) => s.isFile()).catch(() => false);
+  const hasDirect = await stat3(direct).then((s) => s.isFile()).catch(() => false);
   if (!hasDirect) {
     const children = (await readdir2(root, { withFileTypes: true })).filter(
       (entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules"
@@ -1088,7 +1099,7 @@ async function prepareFromFolder(folderPath) {
     const found = [];
     for (const entry of bundles) {
       const candidate = path5.join(root, entry.name, SKILL_FILE2);
-      if (await stat2(candidate).then((s) => s.isFile()).catch(() => false)) found.push(entry.name);
+      if (await stat3(candidate).then((s) => s.isFile()).catch(() => false)) found.push(entry.name);
     }
     if (found.length === 0) throw new Error(`install: ${folderPath} contains no SKILL.md`);
     if (found.length > 1) {
@@ -1110,7 +1121,7 @@ async function prepareFromFolder(folderPath) {
         continue;
       }
       if (!entry.isFile()) continue;
-      const info2 = await stat2(absolute);
+      const info2 = await stat3(absolute);
       total += info2.size;
       if (files.length + 1 > FOLDER_INSTALL_LIMITS.maxFiles) {
         throw new Error(`install: folder has more than ${FOLDER_INSTALL_LIMITS.maxFiles} files`);
@@ -1198,7 +1209,7 @@ async function prepareFromGithub(url) {
 }
 
 // src/host/install/writer.ts
-import { mkdir, stat as stat3, writeFile } from "node:fs/promises";
+import { mkdir, stat as stat4, writeFile } from "node:fs/promises";
 import path6 from "node:path";
 function destinationRoot(request) {
   if (request.target === "global") return path6.join(request.dshHome, "skills");
@@ -1227,7 +1238,7 @@ async function writeBundle(request) {
   }
   const root = destinationRoot(request);
   const destination = path6.join(root, request.name);
-  const existing = await stat3(destination).catch(() => void 0);
+  const existing = await stat4(destination).catch(() => void 0);
   if (existing !== void 0) {
     return { installed: [], skipped: [{ name: request.name, reason: "exists" }], warnings: [] };
   }
@@ -1371,7 +1382,7 @@ function createRoutes(deps) {
     const requested = queryParam(url.searchParams, "path");
     const target = requested === void 0 ? process.env["USERPROFILE"] ?? process.env["HOME"] ?? process.cwd() : asWorkspace(requested);
     if (target === void 0) throw new RouteError(400, "path must be absolute");
-    const info = await stat4(target).catch(() => void 0);
+    const info = await stat5(target).catch(() => void 0);
     if (info === void 0 || !info.isDirectory()) throw new RouteError(404, "not a directory");
     const entries = [];
     for (const entry of await readdir3(target, { withFileTypes: true })) {
@@ -1380,7 +1391,7 @@ function createRoutes(deps) {
         continue;
       }
       if (!entry.isSymbolicLink()) continue;
-      const real = await stat4(path7.join(target, entry.name)).catch(() => void 0);
+      const real = await stat5(path7.join(target, entry.name)).catch(() => void 0);
       if (real?.isDirectory() === true) entries.push({ name: entry.name, path: path7.join(target, entry.name) });
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
@@ -1579,7 +1590,7 @@ ${description.trim()}
 }
 
 // src/host/store/override-store.ts
-import { readFile as readFile4, stat as stat5 } from "node:fs/promises";
+import { readFile as readFile4, stat as stat6 } from "node:fs/promises";
 import path9 from "node:path";
 
 // src/host/store/atomic.ts
@@ -1660,7 +1671,7 @@ var OverrideStore = class {
     if (this.filePath === null) return;
     let text;
     try {
-      const info = await stat5(this.filePath);
+      const info = await stat6(this.filePath);
       if (info.size > MAX_FILE_BYTES) {
         this.lastError = `overrides file is too large (${info.size} bytes)`;
         return;
@@ -1832,7 +1843,7 @@ function messageOf2(error) {
 }
 
 // src/host/store/settings-store.ts
-import { readFile as readFile5, stat as stat6 } from "node:fs/promises";
+import { readFile as readFile5, stat as stat7 } from "node:fs/promises";
 var MAX_FILE_BYTES2 = 256 * 1024;
 var SettingsStore = class {
   filePath;
@@ -1866,7 +1877,7 @@ var SettingsStore = class {
     if (this.filePath === null) return;
     let text;
     try {
-      const info = await stat6(this.filePath);
+      const info = await stat7(this.filePath);
       if (info.size > MAX_FILE_BYTES2) {
         this.lastError = `settings file is too large (${info.size} bytes)`;
         return;

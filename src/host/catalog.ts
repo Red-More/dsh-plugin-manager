@@ -9,6 +9,7 @@
  * @module dsh-plugin-manager/host/catalog
  */
 
+import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import {
   SOURCE_CATEGORY,
@@ -35,6 +36,15 @@ const SOURCE_LABELS: Readonly<Record<SkillSource, { zh: string; en: string }>> =
   'global-agents': { zh: '全局 ~/.agents/skills', en: 'Global ~/.agents/skills' },
   builtin: { zh: 'DSH 内置', en: 'DSH built-in' },
   extension: { zh: '拓展', en: 'Extensions' },
+}
+
+/** Whether a path is still a readable file. */
+async function fileExists(target: string): Promise<boolean> {
+  try {
+    return (await stat(target)).isFile()
+  } catch {
+    return false
+  }
 }
 
 /** Everything the catalog needs from its host. */
@@ -66,7 +76,6 @@ export interface Catalog {
  */
 export function createCatalog(deps: CatalogDeps): Catalog {
   const workspaceRows = async (activeRoot: string): Promise<WorkspaceEntry[]> => {
-    const { stat } = await import('node:fs/promises')
     const seen = new Set<string>()
     const rows: WorkspaceEntry[] = []
 
@@ -127,13 +136,19 @@ export function createCatalog(deps: CatalogDeps): Catalog {
     }
 
     // A `disabled` override can hide a provider-backed skill from the registry
-    // snapshot, leaving no row to click. Rebuild those rows from what the
-    // override remembered, so the switch is always reversible.
+    // snapshot, leaving no row to click. Rebuild every leftover record from what
+    // it remembered, so the switch is always reversible -- and mark the ones
+    // whose file is gone as orphaned, because nothing can serve them and the
+    // record would otherwise be unreachable.
     const present = new Set<string>()
     for (const bucket of grouped.values()) for (const skill of bucket) present.add(skill.name)
     for (const record of deps.store.recordsFor(workspaceRoot)) {
-      if (record.value !== 'disabled' || present.has(record.name)) continue
+      if (present.has(record.name)) continue
       const skillPath = typeof record.path === 'string' ? record.path : null
+      // A provider-backed record has no file to check; it stays a normal
+      // (revertible) row because its body lives in a provider we cannot query
+      // while the shadow candidate masks it.
+      const orphaned = skillPath !== null && !(await fileExists(skillPath))
       // The remembered source decides the group the row comes back to; a record
       // written before the source was stored falls back to the built-in bucket.
       const source: SkillSource = isSkillSource(record.source) ? record.source : 'builtin'
@@ -159,13 +174,14 @@ export function createCatalog(deps: CatalogDeps): Catalog {
         root: null,
         globalModelInvocable: false,
         globalUserInvocable: false,
-        override: 'disabled',
+        override: record.value,
         effectiveEnabled: false,
         userOnly: false,
         fileWritable: false,
         // Enabling here needs a readable body the shadow provider can serve.
         overrideWritable: skillPath !== null,
-        reason: skillPath === null ? 'providerBacked' : null,
+        reason: skillPath === null ? 'providerBacked' : orphaned ? 'noFile' : null,
+        orphaned,
       }
       present.add(record.name)
       const bucket = grouped.get(source)

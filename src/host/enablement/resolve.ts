@@ -96,5 +96,7 @@ export function decorateRow(row: ScanRow, resolved: ResolvedEnablement): SkillRo
     fileWritable: resolved.fileWritable,
     overrideWritable: resolved.overrideWritable,
     reason: resolved.reason,
+    // Only the catalog rebuilds a row from a leftover record.
+    orphaned: false,
   }
 }

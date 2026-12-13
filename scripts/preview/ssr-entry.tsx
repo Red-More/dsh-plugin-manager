@@ -47,6 +47,7 @@ function row(overrides) {
     userOnly: false,
     fileWritable: true,
     overrideWritable: true,
+    orphaned: false,
     reason: null,
     ...overrides,
   }
@@ -87,6 +88,16 @@ const workspaceGroup = {
       globalModelInvocable: true,
       override: 'disabled',
       effectiveEnabled: false,
+    }),
+    row({
+      name: 'legacy-skill',
+      description: 'Deleted from disk; only its workspace override record remains.',
+      source: 'workspace-dsh',
+      category: 'workspace',
+      override: 'enabled',
+      effectiveEnabled: false,
+      orphaned: true,
+      reason: 'noFile',
     }),
   ],
 }

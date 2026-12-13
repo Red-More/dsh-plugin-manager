@@ -154,6 +154,8 @@ export interface InvocationCapability {
  * @returns the effective switches plus the capsule they call for.
  */
 export function invocationCapability(skill: SkillRow): InvocationCapability {
+  // A leftover record serves nothing: the skill behind it is gone.
+  if (skill.orphaned) return { model: false, user: false, kind: 'none' }
   const model =
     skill.override === 'enabled' ? true : skill.override === 'disabled' ? false : skill.globalModelInvocable
   const user =
@@ -218,6 +220,19 @@ export function applyCommand(
  * @returns the state, the main action and the two menu choices.
  */
 export function rowActions(skill: SkillRow, tt: Translate): RowActions {
+  // A record whose skill no longer exists has one honest action: delete it.
+  // Offering enable/disable would promise a switch over something that is gone.
+  if (skill.orphaned) {
+    const clear: RowAction = {
+      key: 'clear',
+      label: tt('row.clearConfig'),
+      title: tt('row.clearConfigHint'),
+      disabled: false,
+      command: { override: 'default' },
+    }
+    return { state: rowStateOf(skill), main: { ...clear, key: 'main' }, choices: [] }
+  }
+
   // Rewriting the global layer needs a real, writable file; the workspace layer
   // always accepts a `disabled` override, and accepts `enabled` where a body can
   // be served (a file), or by clearing the override (a provider-backed skill).
@@ -290,6 +305,8 @@ export interface EnablementSplitProps {
   readonly menuOpen: boolean
   readonly onMenuToggle: () => void
   readonly onRun: (action: RowAction) => void
+  /** Whether the caret has a menu to open; leftovers have none. */
+  readonly showCaret: boolean
 }
 
 /**
@@ -318,19 +335,21 @@ export function EnablementSplit(props: EnablementSplitProps): ReactNode {
         {main.label}
       </button>
 
-      <button
-        ref={props.caretRef}
-        type="button"
-        className="dsm-splitCaret"
-        aria-label={tt('switch.submenu')}
-        aria-haspopup="menu"
-        aria-expanded={props.menuOpen}
-        title={tt('switch.submenu')}
-        disabled={busy}
-        onClick={props.onMenuToggle}
-      >
-        <span className="dsm-caretGlyph" aria-hidden="true" />
-      </button>
+      {props.showCaret ? (
+        <button
+          ref={props.caretRef}
+          type="button"
+          className="dsm-splitCaret"
+          aria-label={tt('switch.submenu')}
+          aria-haspopup="menu"
+          aria-expanded={props.menuOpen}
+          title={tt('switch.submenu')}
+          disabled={busy}
+          onClick={props.onMenuToggle}
+        >
+          <span className="dsm-caretGlyph" aria-hidden="true" />
+        </button>
+      ) : null}
     </div>
   )
 }

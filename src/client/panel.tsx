@@ -252,7 +252,9 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
       }
       void mutate(
         skill,
-        applyCommand(skill, command),
+        // Clearing a leftover record makes the row disappear; predicting an
+        // enablement state for a skill that is gone would only flash a lie.
+        skill.orphaned ? {} : applyCommand(skill, command),
         async () => {
           if (writes.global !== undefined && skillPath !== null) {
             await api.setGlobal(skill.name, skillPath, writes.global, payload?.workspace)

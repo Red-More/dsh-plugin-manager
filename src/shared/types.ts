@@ -114,6 +114,11 @@ export interface SkillRow extends ScanRow {
   /** A workspace override can take effect (enabling needs a readable body). */
   readonly overrideWritable: boolean
   readonly reason: DisabledReason
+  /**
+   * The row exists only as a leftover workspace record: the skill it named has
+   * no servable file any more. The only useful action is clearing the record.
+   */
+  readonly orphaned: boolean
 }
 
 /** One workspace the harness knows about. */

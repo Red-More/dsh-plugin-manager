@@ -67,7 +67,8 @@ export function SkillCard(props: SkillCardProps): ReactNode {
   const moreRef = useRef<HTMLButtonElement | null>(null)
 
   const canEdit = skill.hasFile && !skill.linked && skill.fileWritable && skill.path !== null
-  const canDelete = skill.hasFile && !skill.linked
+  // A leftover record has no bundle left to move to the trash.
+  const canDelete = skill.hasFile && !skill.linked && !skill.orphaned
 
   // The status line names the layer that currently decides the row: a workspace
   // override when one is set, otherwise the global frontmatter.
@@ -85,6 +86,9 @@ export function SkillCard(props: SkillCardProps): ReactNode {
   // The invocation capsule names what the model and `/name` actually get; the
   // head-row "manual only" tag it replaces could not tell the two states apart.
   const invocation = invocationCapability(skill)
+  // What the action bar explains: a stale record says why it is stale, any other
+  // row says why a direction is unavailable.
+  const note = skill.orphaned ? tt('row.orphanedNote') : reason
 
   // One trigger, always the last item of the action bar, so every card holds it
   // at the same place whether or not the row carries a reason.
@@ -148,13 +152,16 @@ export function SkillCard(props: SkillCardProps): ReactNode {
         <div className="dsm-cardFoot">
           <span
             className="dsm-statusPill"
-            data-on={skill.effectiveEnabled ? 'true' : undefined}
-            data-scoped={overrideScoped ? 'true' : undefined}
-            title={statusLabel}
+            data-on={!skill.orphaned && skill.effectiveEnabled ? 'true' : undefined}
+            data-scoped={!skill.orphaned && overrideScoped ? 'true' : undefined}
+            data-tone={skill.orphaned ? 'warn' : undefined}
+            title={skill.orphaned ? tt('row.orphanedNote') : statusLabel}
           >
-            {statusLabel}
+            {skill.orphaned ? tt('row.orphanedPill') : statusLabel}
           </span>
-          {invocation.kind === 'both' ? null : (
+          {/* A stale record explains itself; a second warning capsule would only
+              repeat it. */}
+          {skill.orphaned || invocation.kind === 'both' ? null : (
             <span
               className="dsm-callChip"
               data-tone={invocation.kind === 'none' ? 'warn' : undefined}
@@ -163,9 +170,9 @@ export function SkillCard(props: SkillCardProps): ReactNode {
               {tt(invocation.kind === 'none' ? 'row.unavailableTag' : 'row.userOnlyTag')}
             </span>
           )}
-          {reason === '' ? null : (
-            <span className="dsm-cardNote" title={reason}>
-              {reason}
+          {note === '' ? null : (
+            <span className="dsm-cardNote" title={note}>
+              {note}
             </span>
           )}
           <span className="dsm-spacer" />
@@ -177,6 +184,7 @@ export function SkillCard(props: SkillCardProps): ReactNode {
             menuOpen={overrideMenu.open}
             onMenuToggle={overrideMenu.toggle}
             onRun={(action) => props.onCommand(skill, action.command)}
+            showCaret={actions.choices.length > 0}
           />
           {moreButton}
         </div>

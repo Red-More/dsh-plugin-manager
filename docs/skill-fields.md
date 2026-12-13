@@ -75,7 +75,7 @@ provider 快照 (snapshot)┘        （两层合成）        （补齐全局�
 | `overrideWritable` | `boolean` | 宿主视角"能否在此工作区强制启用"（`override==='disabled' \|\| hasFile`） | 新控件已改用 `hasFile/override` 推导，字段保留兼容 |
 | `reason` | `'providerBacked' \| 'noFile' \| null` | 某个方向不可用的原因（翻译后作为 tooltip 和胶囊） | 卡片提示胶囊 |
 | `shadowedBy` | `string \| null` | 同名技能被更强的来源遮蔽 | "被覆盖"标签 |
-| `orphaned`（**计划新增**） | `boolean` | 覆盖存在但技能文件/技能本身已不存在 | "配置失效"胶囊 + 清除动作 |
+| `orphaned`（**已实现**） | `boolean` | 覆盖记录还在，但它指向的技能文件已不存在 | 状态胶囊显示"配置失效"，主按钮变为"清除配置" |
 
 ---
 
@@ -159,7 +159,7 @@ const userOnly = !effectiveModel && effectiveUser
 | 插件 | `!hasFile`（现有"插件"标签） | 中性 | 头部标签区 | provider 名 |
 | 工作区 | `category === 'workspace'` | 中性 | 头部标签区 | 项目根路径 |
 | 被覆盖 | `shadowedBy !== null` | 警告色 | 头部标签区 | 生效来源 |
-| 文件缺失（计划） | `orphaned` | 警告色 | 头部标签区 | "技能文件已不存在，只剩覆盖记录" |
+| 配置失效（已实现） | `orphaned` | 警告色 | 状态胶囊本身 | "技能文件已不存在，只剩覆盖记录" |
 
 布局注意：
 
@@ -168,6 +168,7 @@ const userOnly = !effectiveModel && effectiveUser
 - 头部标签区已经可能出现 4 个标签，新增"文件缺失"前应先合并"插件/工作区"这类弱信息。
 - P2 已把原头部的"仅手动调用"标签合并进这个胶囊（`row.userOnlyTag` 现在就是胶囊文案 `仅手动`），
   头部标签区只剩"被覆盖 / 工作区 / 插件"。
+- 失效行（`orphaned`）不显示调用胶囊，也没有下拉箭头：只剩"清除配置"一个动作。
 
 ### 6.2 详情页（后续）
 

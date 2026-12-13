@@ -102,6 +102,10 @@ to the same roots the scanner reads (custom directories, `dshHome`, `agentsHome`
 Looking only at the environment would make an override a silent no-op whenever a
 home is configured on the bundle row instead.
 
+If a skill file disappears while its override record remains, the panel shows a
+stale card whose only action is clearing the record, so a leftover config is
+never unreachable.
+
 ## Installing a skill
 
 The upload button opens a dialog with three sources:
@@ -179,7 +183,7 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 53 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 56 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 

@@ -51,6 +51,7 @@ function skill(overrides = {}) {
     userOnly: false,
     fileWritable: true,
     overrideWritable: true,
+    orphaned: false,
     reason: null,
     ...overrides,
   }
@@ -126,6 +127,7 @@ function splitProps(overrides) {
     menuOpen: false,
     onMenuToggle: () => {},
     onRun: () => {},
+    showCaret: true,
   }
 }
 
@@ -344,6 +346,22 @@ test('the action bar capsule names what the model and /name get', () => {
   // Both entries work: no capsule at all.
   const both = renderToStaticMarkup(createElement(SkillCard, cardProps({})))
   assert.ok(!both.includes('dsm-callChip'))
+})
+
+test('a stale record offers only its removal', () => {
+  const html = renderToStaticMarkup(
+    createElement(SkillCard, cardProps({ orphaned: true, override: 'enabled' })),
+  )
+  // The state pill names the problem instead of an enablement layer.
+  assert.ok(html.includes('配置失效'))
+  assert.ok(html.includes('技能文件已不存在'))
+  // The only action left is clearing the record, and the caret has no menu.
+  assert.ok(html.includes('>清除配置<'))
+  assert.ok(html.includes('title="删除这条工作区覆盖记录"'))
+  assert.ok(!html.includes('dsm-splitCaret'))
+  // The stale pill already says nothing is served; a second warning capsule
+  // would just repeat it.
+  assert.ok(!html.includes('dsm-callChip'))
 })
 
 test('every state offers exactly its two reverse actions', () => {

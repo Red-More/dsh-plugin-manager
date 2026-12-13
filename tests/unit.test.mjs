@@ -732,3 +732,76 @@ test('the invocation capsule follows the effective switches', async () => {
     { model: true, user: true, kind: 'both' },
   )
 })
+
+test('a stale row offers only clearing its record', async () => {
+  const { rowActions, invocationCapability } = await import('../src/client/components/split-button.js')
+  const tt = (key) => format(key, undefined, zh)
+
+  const stale = {
+    name: 'gone',
+    override: 'enabled',
+    effectiveEnabled: false,
+    globalModelInvocable: true,
+    globalUserInvocable: true,
+    hasFile: true,
+    fileWritable: false,
+    path: '/gone/SKILL.md',
+    orphaned: true,
+    reason: 'noFile',
+  }
+
+  const actions = rowActions(stale, tt)
+  assert.equal(actions.main.label, '清除配置')
+  assert.deepEqual(actions.main.command, { override: 'default' })
+  // No enable/disable choices and therefore no caret menu.
+  assert.deepEqual(actions.choices, [])
+  assert.deepEqual(invocationCapability(stale), { model: false, user: false, kind: 'none' })
+})
+
+test('a leftover record whose file is gone becomes a stale row', async () => {
+  const { createCatalog } = await import('../src/host/catalog.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { mkdtemp } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-stale-'))
+  const missing = nodePath.join(dir, 'gone', 'SKILL.md')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  // The case this phase fixes: an `enabled` override whose file was deleted.
+  await store.set('/work/app', 'gone-skill', 'enabled', {
+    description: 'Gone',
+    source: 'global-dsh',
+    path: missing,
+  })
+  // A provider-backed record has no file to check and must stay revertible.
+  await store.set('/work/app', 'provider-skill', 'disabled', {
+    description: 'Provider',
+    source: 'builtin',
+  })
+
+  const catalog = createCatalog({
+    dshHome: '/nonexistent-dsh-home',
+    agentsHome: '/nonexistent-agents-home',
+    customSkillDirs: () => [],
+    store,
+    providedRows: async () => ({ rows: [], complete: true }),
+    listWorkspaces: () => [],
+    warn: () => {},
+  })
+
+  const payload = await catalog.build('/work/app')
+  const rows = payload.groups.flatMap((group) => group.skills)
+
+  const stale = rows.find((entry) => entry.name === 'gone-skill')
+  assert.equal(stale.orphaned, true)
+  assert.equal(stale.override, 'enabled')
+  // Nothing serves it, so it is never reported as effective.
+  assert.equal(stale.effectiveEnabled, false)
+
+  const provider = rows.find((entry) => entry.name === 'provider-skill')
+  assert.equal(provider.orphaned, false)
+  assert.equal(provider.override, 'disabled')
+})

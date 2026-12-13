@@ -81,6 +81,9 @@ plugin_manager install_bundle <path-to-this-repo>
 同一批根目录（自定义目录、`dshHome`、`agentsHome`）。如果只看环境，那么当 home 配置
 在 bundle 行上而不是来自环境时，覆盖就会悄悄变成空操作。
 
+如果技能文件被删除、而它的覆盖记录还在，面板会显示一张“配置失效”的卡片，唯一动作是
+“清除配置”——残留记录因此始终可清除。
+
 ## 安装技能
 
 上传按钮会打开一个包含三种来源的对话框：
@@ -152,7 +155,7 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 53 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 56 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 

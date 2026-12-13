@@ -338,6 +338,10 @@ var zh = {
   "row.providerTag": "\u63D2\u4EF6",
   "row.unavailableTag": "\u4E0D\u53EF\u8C03\u7528",
   "row.unavailableHint": "\u5DE5\u4F5C\u533A\u7981\u7528\u4F1A\u540C\u65F6\u5173\u95ED\u6A21\u578B\u8C03\u7528\u548C /\u6280\u80FD\u540D \u624B\u52A8\u8C03\u7528",
+  "row.orphanedPill": "\u914D\u7F6E\u5931\u6548",
+  "row.orphanedNote": "\u6280\u80FD\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728\uFF0C\u53EA\u5269\u8986\u76D6\u8BB0\u5F55",
+  "row.clearConfig": "\u6E05\u9664\u914D\u7F6E",
+  "row.clearConfigHint": "\u5220\u9664\u8FD9\u6761\u5DE5\u4F5C\u533A\u8986\u76D6\u8BB0\u5F55",
   "list.noDescription": "\uFF08\u65E0\u63CF\u8FF0\uFF09",
   "list.count": "{count} \u4E2A",
   "list.incomplete": "\u90E8\u5206\u6765\u6E90\u8BFB\u53D6\u5931\u8D25\uFF0C\u4E0B\u5217\u7ED3\u679C\u53EF\u80FD\u4E0D\u5B8C\u6574",
@@ -471,6 +475,10 @@ var en = {
   "row.providerTag": "Provider",
   "row.unavailableTag": "Unavailable",
   "row.unavailableHint": "A workspace disable turns off model invocation and the /name command",
+  "row.orphanedPill": "Stale config",
+  "row.orphanedNote": "The skill file is gone; only the override record remains",
+  "row.clearConfig": "Clear",
+  "row.clearConfigHint": "Delete this workspace override record",
   "list.noDescription": "(no description)",
   "list.count": "{count}",
   "list.incomplete": "Some sources failed to load; results may be incomplete",
@@ -1506,6 +1514,7 @@ function rowStateOf(skill) {
   return skill.globalModelInvocable ? "global-enabled" : "global-disabled";
 }
 function invocationCapability(skill) {
+  if (skill.orphaned) return { model: false, user: false, kind: "none" };
   const model = skill.override === "enabled" ? true : skill.override === "disabled" ? false : skill.globalModelInvocable;
   const user = skill.override === "enabled" ? true : skill.override === "disabled" ? false : skill.globalUserInvocable;
   return { model, user, kind: model ? "both" : user ? "manual-only" : "none" };
@@ -1525,6 +1534,16 @@ function applyCommand(skill, command) {
   return { override: nextOverride, globalModelInvocable: nextGlobal, effectiveEnabled: effective };
 }
 function rowActions(skill, tt) {
+  if (skill.orphaned) {
+    const clear = {
+      key: "clear",
+      label: tt("row.clearConfig"),
+      title: tt("row.clearConfigHint"),
+      disabled: false,
+      command: { override: "default" }
+    };
+    return { state: rowStateOf(skill), main: { ...clear, key: "main" }, choices: [] };
+  }
   const canWriteGlobal = skill.fileWritable && skill.path !== null;
   const overridden = skill.override !== "default";
   const canEnableHere = skill.hasFile || overridden;
@@ -1582,7 +1601,7 @@ function EnablementSplit(props) {
         children: main.label
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+    props.showCaret ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
       "button",
       {
         ref: props.caretRef,
@@ -1596,7 +1615,7 @@ function EnablementSplit(props) {
         onClick: props.onMenuToggle,
         children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dsm-caretGlyph", "aria-hidden": "true" })
       }
-    )
+    ) : null
   ] });
 }
 
@@ -1614,10 +1633,11 @@ function SkillCard(props) {
   const caretRef = (0, import_react8.useRef)(null);
   const moreRef = (0, import_react8.useRef)(null);
   const canEdit = skill.hasFile && !skill.linked && skill.fileWritable && skill.path !== null;
-  const canDelete = skill.hasFile && !skill.linked;
+  const canDelete = skill.hasFile && !skill.linked && !skill.orphaned;
   const statusLabel = overrideScoped ? skill.effectiveEnabled ? tt("statusPill.workspaceEnabled") : tt("statusPill.workspaceDisabled") : skill.globalModelInvocable ? tt("statusPill.globalEnabled") : tt("statusPill.globalDisabled");
   const actions = rowActions(skill, tt);
   const invocation = invocationCapability(skill);
+  const note = skill.orphaned ? tt("row.orphanedNote") : reason;
   const moreButton = /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
     "button",
     {
@@ -1664,13 +1684,14 @@ function SkillCard(props) {
               "span",
               {
                 className: "dsm-statusPill",
-                "data-on": skill.effectiveEnabled ? "true" : void 0,
-                "data-scoped": overrideScoped ? "true" : void 0,
-                title: statusLabel,
-                children: statusLabel
+                "data-on": !skill.orphaned && skill.effectiveEnabled ? "true" : void 0,
+                "data-scoped": !skill.orphaned && overrideScoped ? "true" : void 0,
+                "data-tone": skill.orphaned ? "warn" : void 0,
+                title: skill.orphaned ? tt("row.orphanedNote") : statusLabel,
+                children: skill.orphaned ? tt("row.orphanedPill") : statusLabel
               }
             ),
-            invocation.kind === "both" ? null : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+            skill.orphaned || invocation.kind === "both" ? null : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               "span",
               {
                 className: "dsm-callChip",
@@ -1679,7 +1700,7 @@ function SkillCard(props) {
                 children: tt(invocation.kind === "none" ? "row.unavailableTag" : "row.userOnlyTag")
               }
             ),
-            reason === "" ? null : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-cardNote", title: reason, children: reason }),
+            note === "" ? null : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-cardNote", title: note, children: note }),
             /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-spacer" }),
             /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               EnablementSplit,
@@ -1690,7 +1711,8 @@ function SkillCard(props) {
                 caretRef,
                 menuOpen: overrideMenu.open,
                 onMenuToggle: overrideMenu.toggle,
-                onRun: (action) => props.onCommand(skill, action.command)
+                onRun: (action) => props.onCommand(skill, action.command),
+                showCaret: actions.choices.length > 0
               }
             ),
             moreButton
@@ -2056,7 +2078,9 @@ function SkillManagerPanel(props) {
       };
       void mutate(
         skill,
-        applyCommand(skill, command),
+        // Clearing a leftover record makes the row disappear; predicting an
+        // enablement state for a skill that is gone would only flash a lie.
+        skill.orphaned ? {} : applyCommand(skill, command),
         async () => {
           if (writes.global !== void 0 && skillPath !== null) {
             await api.setGlobal(skill.name, skillPath, writes.global, payload?.workspace);
@@ -2302,6 +2326,7 @@ var CSS = `
 .dsm-statusPill{flex:none;display:inline-block;position:relative;height:20px;padding:0 9px 0 19px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:18px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
 .dsm-statusPill::before{content:"";position:absolute;left:8px;top:50%;width:4px;height:4px;margin-top:-2px;border-radius:50%;background:currentColor;opacity:.55}
 .dsm-statusPill[data-on="true"]{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-primary)}
+.dsm-statusPill[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 .dsm-statusPill[data-on="true"]::before{opacity:1}
 .dsm-statusPill[data-scoped="true"]{background:var(--dsw-alias-interactive-bg-hover)}
 /* Invocation capsule: names what the model and /name actually get. */
