@@ -281,16 +281,12 @@ var zh = {
   "group.global-agents": "\u5168\u5C40 ~/.agents/skills",
   "group.builtin": "DSH \u5185\u7F6E",
   "group.extension": "\u62D3\u5C55",
-  "row.enabled": "\u5DF2\u542F\u7528",
-  "row.disabled": "\u5DF2\u7981\u7528",
-  "row.globalHint": "\u5168\u5C40\uFF1A{global} \xB7 \u672C\u5DE5\u4F5C\u533A\uFF1A{scoped} \xB7 \u70B9\u51FB\u5207\u6362\u5168\u5C40\u72B6\u6001",
   "row.userOnlyTag": "\u4EC5\u624B\u52A8\u8C03\u7528",
   "row.userOnlyHint": "\u8BE5\u6280\u80FD\u5173\u95ED\u4E86\u6A21\u578B\u8C03\u7528\uFF0C\u4ECD\u53EF\u5728\u8F93\u5165\u6846\u7528 /\u6280\u80FD\u540D \u624B\u52A8\u8C03\u7528",
   "row.shadowedTag": "\u88AB\u8986\u76D6",
   "row.shadowedHint": "\u540C\u540D\u7684\u66F4\u5F3A\u6765\u6E90\u300C{source}\u300D\u751F\u6548\uFF0C\u672C\u884C\u4E0D\u4F1A\u52A0\u8F7D",
   "row.workspaceTag": "\u5DE5\u4F5C\u533A",
   "row.providerTag": "\u63D2\u4EF6",
-  "row.layersHint": "\u5168\u5C40 {global} \xB7 \u5DE5\u4F5C\u533A {override}",
   "list.noDescription": "\uFF08\u65E0\u63CF\u8FF0\uFF09",
   "list.count": "{count} \u4E2A",
   "list.incomplete": "\u90E8\u5206\u6765\u6E90\u8BFB\u53D6\u5931\u8D25\uFF0C\u4E0B\u5217\u7ED3\u679C\u53EF\u80FD\u4E0D\u5B8C\u6574",
@@ -307,14 +303,17 @@ var zh = {
   "split.enableWorkspace": "\u542F\u7528\uFF08\u5DE5\u4F5C\u533A\uFF09",
   "split.disable": "\u7981\u7528",
   "split.disableWorkspace": "\u7981\u7528\uFF08\u5DE5\u4F5C\u533A\uFF09",
-  "split.globalAlready": "\u5168\u5C40\u5DF2\u662F\u6B64\u72B6\u6001",
   "statusPill.globalEnabled": "\u5168\u5C40\u542F\u7528",
   "statusPill.globalDisabled": "\u5168\u5C40\u7981\u7528",
   "statusPill.workspaceEnabled": "\u5F53\u524D\u5DE5\u4F5C\u533A\u542F\u7528",
   "statusPill.workspaceDisabled": "\u5F53\u524D\u5DE5\u4F5C\u533A\u7981\u7528",
-  "reason.providerBacked": "\u63D2\u4EF6\u63D0\u4F9B\u7684\u6280\u80FD\u53EA\u80FD\u5728\u672C\u5DE5\u4F5C\u533A\u7981\u7528",
+  "reason.providerBacked": "\u63D2\u4EF6\u63D0\u4F9B\u7684\u6280\u80FD\u53EA\u80FD\u5728\u672C\u5DE5\u4F5C\u533A\u5207\u6362",
   "reason.noFile": "\u8BE5\u6280\u80FD\u6CA1\u6709\u53EF\u5199\u7684\u6587\u4EF6",
   "action.more": "\u66F4\u591A\u64CD\u4F5C",
+  "action.enableGlobal": "\u5168\u5C40\u542F\u7528\u6B64\u6280\u80FD",
+  "action.disableGlobal": "\u5168\u5C40\u7981\u7528\u6B64\u6280\u80FD",
+  "action.enableWorkspace": "\u4EC5\u5728\u672C\u5DE5\u4F5C\u533A\u542F\u7528",
+  "action.disableWorkspace": "\u4EC5\u5728\u672C\u5DE5\u4F5C\u533A\u7981\u7528",
   "action.edit": "\u7F16\u8F91",
   "action.duplicate": "\u590D\u5236\u4E3A\u6A21\u677F",
   "action.delete": "\u5220\u9664",
@@ -394,16 +393,12 @@ var en = {
   "group.global-agents": "Global ~/.agents/skills",
   "group.builtin": "DSH built-in",
   "group.extension": "Extensions",
-  "row.enabled": "Enabled",
-  "row.disabled": "Disabled",
-  "row.globalHint": "Global: {global} \xB7 this workspace: {scoped} \xB7 click to toggle global",
   "row.userOnlyTag": "Manual only",
   "row.userOnlyHint": "Model invocation is off; it still loads when you type /name",
   "row.shadowedTag": "Shadowed",
   "row.shadowedHint": 'A stronger source "{source}" wins this name; this row is not loaded',
   "row.workspaceTag": "Workspace",
   "row.providerTag": "Provider",
-  "row.layersHint": "Global {global} \xB7 workspace {override}",
   "list.noDescription": "(no description)",
   "list.count": "{count}",
   "list.incomplete": "Some sources failed to load; results may be incomplete",
@@ -420,14 +415,17 @@ var en = {
   "split.enableWorkspace": "Enable (workspace)",
   "split.disable": "Disable",
   "split.disableWorkspace": "Disable (workspace)",
-  "split.globalAlready": "Already set globally",
   "statusPill.globalEnabled": "Globally enabled",
   "statusPill.globalDisabled": "Globally disabled",
   "statusPill.workspaceEnabled": "Enabled in this workspace",
   "statusPill.workspaceDisabled": "Disabled in this workspace",
-  "reason.providerBacked": "A provider skill can only be disabled per workspace",
+  "reason.providerBacked": "A provider skill can only be toggled per workspace",
   "reason.noFile": "This skill has no writable file",
   "action.more": "More actions",
+  "action.enableGlobal": "Enable this skill globally",
+  "action.disableGlobal": "Disable this skill globally",
+  "action.enableWorkspace": "Enable it in this workspace only",
+  "action.disableWorkspace": "Disable it in this workspace only",
   "action.edit": "Edit",
   "action.duplicate": "Duplicate as template",
   "action.delete": "Delete",
@@ -1273,78 +1271,90 @@ function AnchoredMenu({ anchor, open, onClose, label, children }) {
 
 // src/client/components/split-button.tsx
 var import_jsx_runtime9 = require("react/jsx-runtime");
-function splitChoices(skill, tt, reason) {
-  const canEditGlobal = skill.fileWritable && skill.path !== null;
-  const canEnableHere = skill.hasFile || skill.overrideWritable;
-  const globalReason = canEditGlobal ? "" : reason || tt("reason.noFile");
-  const workspaceReason = canEnableHere ? "" : reason || tt("reason.providerBacked");
-  const globalAlready = (target) => skill.globalModelInvocable === target;
-  const globalTitle = (target, action) => {
-    if (!canEditGlobal) return globalReason;
-    return globalAlready(target) ? tt("split.globalAlready") : action;
+function disabledReason(skill, tt) {
+  if (skill.reason === "providerBacked") return tt("reason.providerBacked");
+  if (skill.reason === "noFile") return tt("reason.noFile");
+  return "";
+}
+function reasonOr(skill, tt, fallback) {
+  const reason = disabledReason(skill, tt);
+  return reason === "" ? tt(fallback) : reason;
+}
+function rowStateOf(skill) {
+  if (skill.override === "enabled") return "workspace-enabled";
+  if (skill.override === "disabled") return "workspace-disabled";
+  return skill.globalModelInvocable ? "global-enabled" : "global-disabled";
+}
+function writesOf(skill, command) {
+  const canWriteGlobal = skill.fileWritable && skill.path !== null;
+  return {
+    global: canWriteGlobal ? command.global : void 0,
+    override: command.override
   };
-  if (skill.effectiveEnabled) {
-    return [
-      {
-        key: "global-off",
-        scope: "global",
-        targetEnabled: false,
-        label: tt("split.disable"),
-        title: globalTitle(false, tt("split.disable")),
-        disabled: !canEditGlobal || globalAlready(false)
-      },
-      {
-        key: "workspace-off",
-        scope: "workspace",
-        targetEnabled: false,
-        label: tt("split.disableWorkspace"),
-        title: tt("split.disableWorkspace"),
-        disabled: false
-      }
-    ];
-  }
-  return [
-    {
-      key: "global-on",
-      scope: "global",
-      targetEnabled: true,
-      label: tt("split.enable"),
-      title: globalTitle(true, tt("split.enable")),
-      disabled: !canEditGlobal || globalAlready(true)
-    },
-    {
-      key: "workspace-on",
-      scope: "workspace",
-      targetEnabled: true,
-      label: tt("split.enableWorkspace"),
-      title: canEnableHere ? tt("split.enableWorkspace") : workspaceReason,
-      disabled: !canEnableHere
-    }
-  ];
+}
+function applyCommand(skill, command) {
+  const nextOverride = command.override ?? skill.override;
+  const givesBack = command.override === "default" && command.global === void 0;
+  const nextGlobal = command.global ?? (givesBack ? true : skill.globalModelInvocable);
+  const effective = nextOverride === "enabled" ? true : nextOverride === "disabled" ? false : nextGlobal;
+  return { override: nextOverride, globalModelInvocable: nextGlobal, effectiveEnabled: effective };
+}
+function rowActions(skill, tt) {
+  const canWriteGlobal = skill.fileWritable && skill.path !== null;
+  const overridden = skill.override !== "default";
+  const canEnableHere = skill.hasFile || overridden;
+  const globalReason = reasonOr(skill, tt, "reason.noFile");
+  const hereReason = reasonOr(skill, tt, "reason.providerBacked");
+  const disableGlobal = {
+    key: "global-off",
+    label: tt("split.disable"),
+    title: canWriteGlobal ? tt("action.disableGlobal") : globalReason,
+    disabled: !canWriteGlobal,
+    command: { global: false, override: "default" }
+  };
+  const enableGlobal = {
+    key: "global-on",
+    label: tt("split.enable"),
+    title: canWriteGlobal ? tt("action.enableGlobal") : globalReason,
+    disabled: !canWriteGlobal,
+    command: { global: true, override: "default" }
+  };
+  const disableHere = {
+    key: "workspace-off",
+    label: tt("split.disableWorkspace"),
+    // Disabling never needs a body, so this direction is always available.
+    title: tt("action.disableWorkspace"),
+    disabled: false,
+    command: { override: "disabled" }
+  };
+  const enableHere = {
+    key: "workspace-on",
+    label: tt("split.enableWorkspace"),
+    title: canEnableHere ? tt("action.enableWorkspace") : hereReason,
+    disabled: !canEnableHere,
+    // A file lets the workspace force the skill on. A provider-backed skill has
+    // no body of its own, so the only way back on is to drop our `disabled`
+    // override and let the owning provider serve it again.
+    command: { override: skill.hasFile ? "enabled" : "default" }
+  };
+  const enabled = skill.effectiveEnabled;
+  const choices = enabled ? [disableHere, disableGlobal] : [enableGlobal, enableHere];
+  const main = enabled ? canWriteGlobal ? { ...disableGlobal, key: "main" } : { ...disableHere, key: "main", label: tt("split.disable") } : canWriteGlobal ? { ...enableGlobal, key: "main" } : { ...enableHere, key: "main", label: tt("split.enable") };
+  return { state: rowStateOf(skill), main, choices };
 }
 function EnablementSplit(props) {
-  const { skill, busy, tt, reason } = props;
-  const canEditGlobal = skill.fileWritable && skill.path !== null;
-  const label = skill.effectiveEnabled ? tt("row.enabled") : tt("row.disabled");
-  const hint = tt("row.globalHint", {
-    global: skill.globalModelInvocable ? tt("row.enabled") : tt("row.disabled"),
-    scoped: skill.effectiveEnabled ? tt("row.enabled") : tt("row.disabled")
-  });
+  const { main, busy, tt } = props;
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dsm-split", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
       "button",
       {
         type: "button",
         className: "dsm-splitMain",
-        "data-on": skill.effectiveEnabled ? "true" : void 0,
-        "aria-pressed": skill.effectiveEnabled,
-        title: canEditGlobal ? hint : reason || tt("reason.noFile"),
-        disabled: busy || !canEditGlobal,
-        onClick: () => props.onToggleGlobal(skill),
-        children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dsm-splitDot", "aria-hidden": "true" }),
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { children: label })
-        ]
+        title: main.title,
+        "aria-label": main.title,
+        disabled: busy || main.disabled,
+        onClick: () => props.onRun(main),
+        children: main.label
       }
     ),
     /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
@@ -1367,18 +1377,13 @@ function EnablementSplit(props) {
 
 // src/client/components/skill-card.tsx
 var import_jsx_runtime10 = require("react/jsx-runtime");
-function reasonCopy(skill, tt) {
-  if (skill.reason === "providerBacked") return tt("reason.providerBacked");
-  if (skill.reason === "noFile") return tt("reason.noFile");
-  return "";
-}
 function SkillCard(props) {
   const { skill, busy, tt, error } = props;
   const shadowed = skill.shadowedBy !== null;
   const providerBacked = !skill.hasFile;
   const workspaceScoped = skill.category === "workspace";
   const overrideScoped = skill.override !== "default";
-  const reason = reasonCopy(skill, tt);
+  const reason = disabledReason(skill, tt);
   const overrideMenu = usePopover();
   const moreMenu = usePopover();
   const caretRef = (0, import_react7.useRef)(null);
@@ -1386,7 +1391,7 @@ function SkillCard(props) {
   const canEdit = skill.hasFile && !skill.linked && skill.fileWritable && skill.path !== null;
   const canDelete = skill.hasFile && !skill.linked;
   const statusLabel = overrideScoped ? skill.effectiveEnabled ? tt("statusPill.workspaceEnabled") : tt("statusPill.workspaceDisabled") : skill.globalModelInvocable ? tt("statusPill.globalEnabled") : tt("statusPill.globalDisabled");
-  const choices = splitChoices(skill, tt, reason);
+  const actions = rowActions(skill, tt);
   const moreButton = /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
     "button",
     {
@@ -1411,7 +1416,7 @@ function SkillCard(props) {
         "data-enabled": skill.effectiveEnabled ? "true" : void 0,
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dsm-cardHead", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsm-tile", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(SkillGlyph, { size: 12 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsm-tile", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(SkillGlyph, { size: 8 }) }),
             /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsm-name", title: skill.name, children: skill.name }),
             /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { className: "dsm-tags", children: [
               skill.userOnly ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: tt("row.userOnlyHint"), children: tt("row.userOnlyTag") }) : null,
@@ -1429,11 +1434,6 @@ function SkillCard(props) {
             ] })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsm-desc", title: skill.description, children: skill.description === "" ? tt("list.noDescription") : skill.description }),
-          reason === "" ? null : /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dsm-cardHint", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsm-cardNote", title: reason, children: reason }),
-            /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsm-spacer" }),
-            moreButton
-          ] }),
           /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dsm-cardFoot", children: [
             /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
               "span",
@@ -1445,21 +1445,21 @@ function SkillCard(props) {
                 children: statusLabel
               }
             ),
+            reason === "" ? null : /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsm-cardNote", title: reason, children: reason }),
             /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsm-spacer" }),
             /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
               EnablementSplit,
               {
-                skill,
+                main: actions.main,
                 busy,
                 tt,
-                reason,
                 caretRef,
                 menuOpen: overrideMenu.open,
                 onMenuToggle: overrideMenu.toggle,
-                onToggleGlobal: props.onToggleGlobal
+                onRun: (action) => props.onCommand(skill, action.command)
               }
             ),
-            reason === "" ? moreButton : null
+            moreButton
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
             AnchoredMenu,
@@ -1468,7 +1468,7 @@ function SkillCard(props) {
               open: overrideMenu.open,
               onClose: overrideMenu.close,
               label: tt("switch.submenu"),
-              children: choices.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+              children: actions.choices.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
                 "button",
                 {
                   type: "button",
@@ -1478,8 +1478,7 @@ function SkillCard(props) {
                   disabled: busy || choice.disabled,
                   onClick: () => {
                     overrideMenu.close();
-                    if (choice.scope === "global") props.onSetGlobal(skill, choice.targetEnabled);
-                    else props.onSetOverride(skill, choice.targetEnabled ? "enabled" : "disabled");
+                    props.onCommand(skill, choice.command);
                   },
                   children: choice.label
                 },
@@ -1574,9 +1573,7 @@ function SkillGroupSection(props) {
           busy: props.busyKey === key,
           tt,
           error: props.rowErrors[key],
-          onToggleGlobal: props.onToggleGlobal,
-          onSetGlobal: props.onSetGlobal,
-          onSetOverride: props.onSetOverride,
+          onCommand: props.onCommand,
           onEdit: props.onEdit,
           onDuplicate: props.onDuplicate,
           onDelete: props.onDelete
@@ -1619,6 +1616,74 @@ function TabPlaceholder({ tab, tt }) {
   ] });
 }
 
+// src/client/view-state.ts
+var DEFAULT_VIEW = {
+  topTab: "skills",
+  scope: "workspace",
+  status: "all",
+  workspace: "",
+  collapsed: {},
+  scrollTop: 0
+};
+var KEY = "dsh-plugin-manager:view.v1";
+var TOP_TABS2 = ["extensions", "mcp", "skills", "agents"];
+var SCOPES = ["all", "workspace", "global", "builtin", "extension"];
+var STATUSES = ["all", "enabled", "disabled"];
+function storage() {
+  try {
+    const candidate = globalThis.localStorage;
+    if (candidate === void 0 || candidate === null) return void 0;
+    return candidate;
+  } catch {
+    return void 0;
+  }
+}
+function oneOf(value, allowed) {
+  return typeof value === "string" && allowed.includes(value);
+}
+function recordOf(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return value;
+}
+function collapsedOf(value) {
+  const result = {};
+  for (const [source, flag] of Object.entries(recordOf(value))) {
+    if (flag === true) result[source] = true;
+  }
+  return result;
+}
+function offsetOf(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
+  return Math.round(value);
+}
+function loadViewState() {
+  const store = storage();
+  if (store === void 0) return DEFAULT_VIEW;
+  try {
+    const raw = store.getItem(KEY);
+    if (raw === null || raw === "") return DEFAULT_VIEW;
+    const parsed = recordOf(JSON.parse(raw));
+    return {
+      topTab: oneOf(parsed.topTab, TOP_TABS2) ? parsed.topTab : DEFAULT_VIEW.topTab,
+      scope: oneOf(parsed.scope, SCOPES) ? parsed.scope : DEFAULT_VIEW.scope,
+      status: oneOf(parsed.status, STATUSES) ? parsed.status : DEFAULT_VIEW.status,
+      workspace: typeof parsed.workspace === "string" ? parsed.workspace : DEFAULT_VIEW.workspace,
+      collapsed: collapsedOf(parsed.collapsed),
+      scrollTop: offsetOf(parsed.scrollTop)
+    };
+  } catch {
+    return DEFAULT_VIEW;
+  }
+}
+function saveViewState(patch) {
+  const store = storage();
+  if (store === void 0) return;
+  try {
+    store.setItem(KEY, JSON.stringify({ ...loadViewState(), ...patch }));
+  } catch {
+  }
+}
+
 // src/client/panel.tsx
 var import_jsx_runtime13 = require("react/jsx-runtime");
 var EMPTY_STATS = { total: 0, enabled: 0, disabled: 0 };
@@ -1631,15 +1696,47 @@ function SkillManagerPanel(props) {
   const [payload, setPayload] = (0, import_react8.useState)(void 0);
   const [loading, setLoading] = (0, import_react8.useState)(true);
   const [error, setError] = (0, import_react8.useState)(void 0);
-  const [topTab, setTopTab] = (0, import_react8.useState)("skills");
+  const [initialView] = (0, import_react8.useState)(() => loadViewState());
+  const [topTab, setTopTab] = (0, import_react8.useState)(initialView.topTab);
   const [query, setQuery] = (0, import_react8.useState)("");
-  const [scope, setScope] = (0, import_react8.useState)("workspace");
-  const [status, setStatus] = (0, import_react8.useState)("all");
-  const [workspaceSel, setWorkspaceSel] = (0, import_react8.useState)("");
-  const [collapsed, setCollapsed] = (0, import_react8.useState)({});
+  const [scope, setScope] = (0, import_react8.useState)(initialView.scope);
+  const [status, setStatus] = (0, import_react8.useState)(initialView.status);
+  const [workspaceSel, setWorkspaceSel] = (0, import_react8.useState)(initialView.workspace);
+  const [collapsed, setCollapsed] = (0, import_react8.useState)(initialView.collapsed);
   const [busyKey, setBusyKey] = (0, import_react8.useState)(null);
   const [rowErrors, setRowErrors] = (0, import_react8.useState)({});
   const generation = (0, import_react8.useRef)(0);
+  const remembered = (0, import_react8.useRef)(initialView.scrollTop);
+  const scrollTimer = (0, import_react8.useRef)(null);
+  const listRef = (0, import_react8.useCallback)((node) => {
+    if (node === null) return;
+    if (remembered.current > 0) node.scrollTop = remembered.current;
+  }, []);
+  const onListScroll = (0, import_react8.useCallback)((event) => {
+    remembered.current = event.currentTarget.scrollTop;
+    if (scrollTimer.current !== null) return;
+    scrollTimer.current = setTimeout(() => {
+      scrollTimer.current = null;
+      saveViewState({ scrollTop: remembered.current });
+    }, 200);
+  }, []);
+  (0, import_react8.useEffect)(
+    () => () => {
+      if (scrollTimer.current === null) return;
+      clearTimeout(scrollTimer.current);
+      scrollTimer.current = null;
+      saveViewState({ scrollTop: remembered.current });
+    },
+    []
+  );
+  (0, import_react8.useEffect)(() => {
+    saveViewState({ topTab, scope, status, workspace: workspaceSel, collapsed });
+  }, [topTab, scope, status, workspaceSel, collapsed]);
+  (0, import_react8.useEffect)(() => {
+    if (workspaceSel === "" || payload === void 0) return;
+    if (payload.workspaces.some((entry) => entry.root === workspaceSel)) return;
+    setWorkspaceSel("");
+  }, [payload, workspaceSel]);
   const fill = (0, import_react8.useCallback)(async () => {
     generation.current += 1;
     const mine = generation.current;
@@ -1681,7 +1778,7 @@ function SkillManagerPanel(props) {
     });
   }, []);
   const mutate = (0, import_react8.useCallback)(
-    async (skill, optimistic, action) => {
+    async (skill, optimistic, action, reload = false) => {
       const key = rowKey(skill);
       setBusyKey(key);
       setRowErrors((current) => {
@@ -1692,6 +1789,7 @@ function SkillManagerPanel(props) {
       patchRow(key, optimistic);
       try {
         await action();
+        if (reload) await fill();
       } catch (caught) {
         const revert = {};
         for (const field of Object.keys(optimistic)) revert[field] = skill[field];
@@ -1701,31 +1799,12 @@ function SkillManagerPanel(props) {
         setBusyKey(null);
       }
     },
-    [patchRow]
+    [fill, patchRow]
   );
-  const setGlobal = (0, import_react8.useCallback)(
-    (skill, enabled) => {
+  const runCommand = (0, import_react8.useCallback)(
+    (skill, command) => {
+      const writes = writesOf(skill, command);
       const skillPath = skill.path;
-      if (!skill.fileWritable || skillPath === null) return;
-      const effective = skill.override === "enabled" ? true : skill.override === "disabled" ? false : enabled;
-      void mutate(
-        skill,
-        { globalModelInvocable: enabled, effectiveEnabled: effective },
-        () => api.setGlobal(skill.name, skillPath, enabled, payload?.workspace)
-      );
-    },
-    [api, mutate, payload]
-  );
-  const toggleGlobal = (0, import_react8.useCallback)(
-    (skill) => {
-      setGlobal(skill, !skill.globalModelInvocable);
-    },
-    [setGlobal]
-  );
-  const setOverride = (0, import_react8.useCallback)(
-    (skill, value) => {
-      if (value === "enabled" && !skill.overrideWritable) return;
-      const effective = value === "enabled" ? true : value === "disabled" ? false : skill.globalModelInvocable;
       const memory = {
         description: skill.description,
         whenToUse: skill.whenToUse ?? void 0,
@@ -1734,8 +1813,22 @@ function SkillManagerPanel(props) {
       };
       void mutate(
         skill,
-        { override: value, effectiveEnabled: effective },
-        () => api.setOverride(skill.name, value, payload?.workspace, memory)
+        applyCommand(skill, command),
+        async () => {
+          if (writes.global !== void 0 && skillPath !== null) {
+            await api.setGlobal(skill.name, skillPath, writes.global, payload?.workspace);
+          }
+          if (writes.override !== void 0) {
+            await api.setOverride(
+              skill.name,
+              writes.override,
+              payload?.workspace,
+              writes.override === "default" ? void 0 : memory
+            );
+          }
+        },
+        // Only a row whose file cannot decide the outcome needs the read-back.
+        writes.override === "default" && writes.global === void 0
       );
     },
     [api, mutate, payload]
@@ -1771,7 +1864,7 @@ function SkillManagerPanel(props) {
       filtered ? /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("button", { type: "button", className: "dsm-btn", onClick: clearFilters, children: tt("list.clearFilters") }) : null
     ] });
   } else {
-    listArea = /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: "dsm-list", children: groups.map((group) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+    listArea = /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: "dsm-list", ref: listRef, onScroll: onListScroll, children: groups.map((group) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
       SkillGroupSection,
       {
         group,
@@ -1781,9 +1874,7 @@ function SkillManagerPanel(props) {
         busyKey,
         rowErrors,
         onToggle: () => toggleGroup(group.source),
-        onToggleGlobal: toggleGlobal,
-        onSetGlobal: setGlobal,
-        onSetOverride: setOverride,
+        onCommand: runCommand,
         onEdit: (skill) => props.onOpenDialog({ kind: "edit", row: skill }),
         onDuplicate: (skill) => props.onOpenDialog({ kind: "duplicate", row: skill }),
         onDelete: (skill) => props.onOpenDialog({ kind: "delete", row: skill })
@@ -1926,12 +2017,14 @@ var CSS = `
 /* card grid: fixed geometry, hover changes paint only */
 .dsm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;align-items:stretch}
 .dsm-cardWrap{display:flex;flex-direction:column;gap:6px;min-width:0;height:100%}
-.dsm-card{position:relative;display:flex;flex-direction:column;align-items:stretch;height:100%;gap:12px;padding:10px 16px 12px;border-radius:10px;border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);cursor:default;transition:border-color .12s}
+.dsm-card{position:relative;display:flex;flex-direction:column;align-items:stretch;height:100%;gap:12px;padding:10px 16px 6px;border-radius:10px;border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);cursor:default;transition:border-color .12s}
 .dsm-card:hover{border-color:var(--dsm-stroke-strong)}
 .dsm-card[data-shadowed="true"]{opacity:.6}
 .dsm-card[data-enabled="true"] .dsm-tile{color:var(--dsw-alias-state-success-primary)}
 .dsm-cardHead{display:flex;align-items:center;gap:10px;min-width:0}
-.dsm-tile{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-secondary);background:transparent}
+/* The mark is a label on the row, not a picture: the chip and its glyph are
+   kept small so the name wins the first glance. */
+.dsm-tile{flex:none;display:flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:4px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-secondary);background:transparent}
 .dsm-name{flex:1;min-width:0;font-weight:600;font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-tags{flex:none;display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:nowrap}
 .dsm-tag{flex:none;font-size:10.5px;line-height:16px;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-tertiary);white-space:nowrap}
@@ -1939,25 +2032,28 @@ var CSS = `
 .dsm-tag[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 .dsm-tag[data-tone="muted"]{color:var(--dsw-alias-label-tertiary)}
 
-/* description owns a full row; the hint and status rows sit underneath */
-.dsm-desc{display:block;min-width:0;font-size:11.5px;line-height:16px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsm-cardHint{display:flex;align-items:center;gap:8px;min-width:0}
-.dsm-cardNote{flex:0 1 auto;width:max-content;max-width:100%;min-width:0;margin:0;display:flex;align-items:center;padding:2px 10px;border:1px solid var(--dsm-stroke);border-radius:999px;background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
+/* The description owns a full row and may run to two lines: one line cut the
+   sentence to a fragment at card width, and the name already carries identity. */
+.dsm-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;min-width:0;font-size:11.5px;line-height:16px;color:var(--dsw-alias-label-tertiary);overflow:hidden;overflow-wrap:anywhere}
+/* One action bar at the bottom of every card. The reason note shares it with the
+   controls and gives up width first (ellipsis, with the sentence in the title),
+   so the split control and the more trigger never move to a row of their own. */
 .dsm-cardFoot{display:flex;align-items:center;gap:8px;min-width:0;min-height:var(--dsm-tool-h);margin-top:auto}
-.dsm-statusPill{flex:none;display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 9px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:1;color:var(--dsw-alias-label-secondary);white-space:nowrap;box-sizing:border-box}
-.dsm-statusPill::before{content:"";width:4px;height:4px;flex:none;border-radius:50%;background:currentColor;opacity:.55}
+.dsm-cardNote{flex:0 1 auto;min-width:0;max-width:100%;padding:2px 9px;border:1px solid var(--dsm-stroke);border-radius:999px;background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The state pill keeps its own width too; the note beside it is what gives up
+   text when the row runs out of room. */
+.dsm-statusPill{flex:none;display:inline-block;position:relative;height:20px;padding:0 9px 0 19px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:18px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
+.dsm-statusPill::before{content:"";position:absolute;left:8px;top:50%;width:4px;height:4px;margin-top:-2px;border-radius:50%;background:currentColor;opacity:.55}
 .dsm-statusPill[data-on="true"]{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-primary)}
 .dsm-statusPill[data-on="true"]::before{opacity:1}
 .dsm-statusPill[data-scoped="true"]{background:var(--dsw-alias-interactive-bg-hover)}
 
 
-/* split button */
-.dsm-split{display:inline-flex;align-items:stretch;height:var(--dsm-tool-h);border:1px solid var(--dsm-stroke);border-radius:var(--dsm-tool-radius);overflow:hidden;box-sizing:border-box;background:var(--dsw-alias-bg-base)}
-.dsm-splitMain{appearance:none;font:inherit;font-size:11px;line-height:1;padding:0 8px;border:0;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;box-sizing:border-box;height:100%}
+/* split button: fixed width, so a long pill or note can never squeeze it */
+.dsm-split{flex:none;display:inline-flex;align-items:stretch;height:var(--dsm-tool-h);border:1px solid var(--dsm-stroke);border-radius:var(--dsm-tool-radius);overflow:hidden;box-sizing:border-box;background:var(--dsw-alias-bg-base)}
+.dsm-splitMain{appearance:none;font:inherit;font-size:11px;line-height:1;padding:0 9px;border:0;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:100%}
 .dsm-splitMain:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
 .dsm-splitMain:disabled{opacity:.55;cursor:default}
-.dsm-splitDot{width:4px;height:4px;border-radius:50%;flex:none;background:var(--dsw-alias-label-tertiary)}
-.dsm-splitMain[data-on="true"] .dsm-splitDot{background:var(--dsw-alias-state-success-primary)}
 .dsm-splitCaret{appearance:none;font:inherit;width:18px;padding:0;border:0;border-left:1px solid var(--dsm-stroke);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:100%;box-sizing:border-box}
 .dsm-splitCaret:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsm-splitCaret:disabled{opacity:.55;cursor:default}

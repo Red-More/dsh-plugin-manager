@@ -8,15 +8,17 @@
  * @module dsh-plugin-manager/client/panel
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ListPayload, OverrideValue, ScopeFilter, SkillRow, StatusFilter, TopTab } from '../shared/types.js'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react'
+import type { ListPayload, ScopeFilter, SkillRow, StatusFilter, TopTab } from '../shared/types.js'
 import type { Api } from './api.js'
 import { countRows, filterGroups } from './catalog-view.js'
 import { FilterRow, SearchBox } from './components/filters.js'
 import { PanelHeader } from './components/header.js'
 import { SkillGroupSection, rowKey } from './components/skill-group.js'
+import { applyCommand, writesOf, type RowCommand } from './components/split-button.js'
 import { TabPlaceholder, TopNav } from './components/top-nav.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
+import { loadViewState, saveViewState, type ViewState } from './view-state.js'
 
 /** Which dialog is open, and for which row. */
 export type DialogState =
@@ -49,16 +51,72 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   const [payload, setPayload] = useState<ListPayload | undefined>(undefined)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | undefined>(undefined)
-  const [topTab, setTopTab] = useState<TopTab>('skills')
+
+  // The remembered view seeds the controls below, so opening the panel -- or
+  // coming back to it after another page -- lands where it was left instead of
+  // snapping back to the workspace bucket.
+  const [initialView] = useState<ViewState>(() => loadViewState())
+
+  const [topTab, setTopTab] = useState<TopTab>(initialView.topTab)
   const [query, setQuery] = useState('')
-  const [scope, setScope] = useState<ScopeFilter>('workspace')
-  const [status, setStatus] = useState<StatusFilter>('all')
-  const [workspaceSel, setWorkspaceSel] = useState('')
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [scope, setScope] = useState<ScopeFilter>(initialView.scope)
+  const [status, setStatus] = useState<StatusFilter>(initialView.status)
+  const [workspaceSel, setWorkspaceSel] = useState(initialView.workspace)
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(initialView.collapsed)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
 
   const generation = useRef(0)
+  /** The list offset to restore, then the last one seen. */
+  const remembered = useRef(initialView.scrollTop)
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  /**
+   * Restore the remembered offset as soon as the list exists.
+   *
+   * A callback ref rather than an effect: the list is the scroll container and
+   * is recreated both when the page is opened again and when the skills tab is
+   * re-selected, and in both cases the offset must come back with it.
+   */
+  const listRef = useCallback((node: HTMLDivElement | null): void => {
+    if (node === null) return
+    if (remembered.current > 0) node.scrollTop = remembered.current
+  }, [])
+
+  /** Track the offset; the write is trailing so scrolling stays cheap. */
+  const onListScroll = useCallback((event: UIEvent<HTMLDivElement>): void => {
+    remembered.current = event.currentTarget.scrollTop
+    if (scrollTimer.current !== null) return
+    scrollTimer.current = setTimeout(() => {
+      scrollTimer.current = null
+      saveViewState({ scrollTop: remembered.current })
+    }, 200)
+  }, [])
+
+  // A pending offset must not be lost when the page is left mid-scroll.
+  useEffect(
+    () => () => {
+      if (scrollTimer.current === null) return
+      clearTimeout(scrollTimer.current)
+      scrollTimer.current = null
+      saveViewState({ scrollTop: remembered.current })
+    },
+    [],
+  )
+
+  // The filters, the tab, the workspace and the collapsed groups share one
+  // writer; the offset is saved separately. The search text stays out of it: a
+  // restored query would silently hide rows on the next visit.
+  useEffect(() => {
+    saveViewState({ topTab, scope, status, workspace: workspaceSel, collapsed })
+  }, [topTab, scope, status, workspaceSel, collapsed])
+
+  // A remembered workspace can have been unregistered since the last visit.
+  useEffect(() => {
+    if (workspaceSel === '' || payload === undefined) return
+    if (payload.workspaces.some((entry) => entry.root === workspaceSel)) return
+    setWorkspaceSel('')
+  }, [payload, workspaceSel])
 
   const fill = useCallback(async (): Promise<void> => {
     generation.current += 1
@@ -104,9 +162,21 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
     })
   }, [])
 
-  /** Run a mutation optimistically and roll it back if the route refuses. */
+  /**
+   * Run a mutation optimistically and roll it back if the route refuses.
+   *
+   * `reload` reads the catalog back once the writes land. It is for changes
+   * whose outcome cannot be predicted from the row -- clearing an override on a
+   * provider-backed row hands that row back to a provider this panel does not
+   * own.
+   */
   const mutate = useCallback(
-    async (skill: SkillRow, optimistic: Partial<SkillRow>, action: () => Promise<unknown>): Promise<void> => {
+    async (
+      skill: SkillRow,
+      optimistic: Partial<SkillRow>,
+      action: () => Promise<unknown>,
+      reload = false,
+    ): Promise<void> => {
       const key = rowKey(skill)
       setBusyKey(key)
       setRowErrors((current) => {
@@ -117,6 +187,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
       patchRow(key, optimistic)
       try {
         await action()
+        if (reload) await fill()
       } catch (caught) {
         const revert: Record<string, unknown> = {}
         for (const field of Object.keys(optimistic)) revert[field] = skill[field as keyof SkillRow]
@@ -126,34 +197,22 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
         setBusyKey(null)
       }
     },
-    [patchRow],
+    [fill, patchRow],
   )
 
-  /** Set the global layer to an explicit value. */
-  const setGlobal = useCallback(
-    (skill: SkillRow, enabled: boolean): void => {
+  /**
+   * Run one enablement command for a row.
+   *
+   * A command may write both layers: a global flip also clears the workspace
+   * override, because an override that stays behind would keep deciding the row
+   * and the button would appear to do nothing. The optimistic patch is the state
+   * after *both* writes, so the main label, the status pill and the caret menu
+   * all refresh in the same commit.
+   */
+  const runCommand = useCallback(
+    (skill: SkillRow, command: RowCommand): void => {
+      const writes = writesOf(skill, command)
       const skillPath = skill.path
-      if (!skill.fileWritable || skillPath === null) return
-      const effective = skill.override === 'enabled' ? true : skill.override === 'disabled' ? false : enabled
-      void mutate(skill, { globalModelInvocable: enabled, effectiveEnabled: effective }, () =>
-        api.setGlobal(skill.name, skillPath, enabled, payload?.workspace),
-      )
-    },
-    [api, mutate, payload],
-  )
-
-  /** The left half of a split control flips the global layer. */
-  const toggleGlobal = useCallback(
-    (skill: SkillRow): void => {
-      setGlobal(skill, !skill.globalModelInvocable)
-    },
-    [setGlobal],
-  )
-
-  const setOverride = useCallback(
-    (skill: SkillRow, value: OverrideValue): void => {
-      if (value === 'enabled' && !skill.overrideWritable) return
-      const effective = value === 'enabled' ? true : value === 'disabled' ? false : skill.globalModelInvocable
       // Send the row's identity along so a `disabled` override that hides a
       // provider-backed skill can still be listed and turned back on.
       const memory = {
@@ -162,8 +221,24 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
         provider: skill.provider,
         path: skill.path ?? undefined,
       }
-      void mutate(skill, { override: value, effectiveEnabled: effective }, () =>
-        api.setOverride(skill.name, value, payload?.workspace, memory),
+      void mutate(
+        skill,
+        applyCommand(skill, command),
+        async () => {
+          if (writes.global !== undefined && skillPath !== null) {
+            await api.setGlobal(skill.name, skillPath, writes.global, payload?.workspace)
+          }
+          if (writes.override !== undefined) {
+            await api.setOverride(
+              skill.name,
+              writes.override,
+              payload?.workspace,
+              writes.override === 'default' ? undefined : memory,
+            )
+          }
+        },
+        // Only a row whose file cannot decide the outcome needs the read-back.
+        writes.override === 'default' && writes.global === undefined,
       )
     },
     [api, mutate, payload],
@@ -219,7 +294,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
     )
   } else {
     listArea = (
-      <div className="dsm-list">
+      <div className="dsm-list" ref={listRef} onScroll={onListScroll}>
         {groups.map((group) => (
           <SkillGroupSection
             key={group.source}
@@ -230,9 +305,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
             busyKey={busyKey}
             rowErrors={rowErrors}
             onToggle={() => toggleGroup(group.source)}
-            onToggleGlobal={toggleGlobal}
-            onSetGlobal={setGlobal}
-            onSetOverride={setOverride}
+            onCommand={runCommand}
             onEdit={(skill) => props.onOpenDialog({ kind: 'edit', row: skill })}
             onDuplicate={(skill) => props.onOpenDialog({ kind: 'duplicate', row: skill })}
             onDelete={(skill) => props.onOpenDialog({ kind: 'delete', row: skill })}

@@ -40,7 +40,11 @@ center column:
 
 Filter by search text, by source category (全部 / 全局 / 工作区 / 拓展 / 内置),
 and by enabled state. Filters combine; the default category is the current
-workspace.
+workspace. The panel remembers the view it was left in — source and status
+filters, workspace, collapsed groups, the open tab and the list offset — so
+opening it again, or coming back to it from another page, resumes there instead
+of jumping back to 工作区. The search text is not remembered: it is a transient
+query, and restoring it would hide rows for no visible reason.
 
 ## The two enablement layers
 
@@ -55,22 +59,33 @@ This is what separates the panel from editing files by hand. Every skill has a
 | disabled | enabled | enabled |
 
 - The **global** switch rewrites `disable-model-invocation` in the skill's own
-  `SKILL.md`, so it applies everywhere. Pressing the left half of the row's
-  control always acts on this layer.
+  `SKILL.md`, so it applies everywhere.
 - The **workspace override** is stored by this plugin, per workspace, in
   `~/.dsh/dsh-plugin-manager/overrides.json`. It takes effect through a skill
   provider that outranks the filesystem provider, so the model roster and the
   `skill` tool both follow it. It never rewrites the skill file and never
   affects another workspace.
-- The caret beside the state opens the override menu: follow the global state,
-  force on here, or force off here. When an override is in force the label says
-  so, e.g. `已禁用（工作区）`.
+- The control shows **one action per row, and it is always the reverse of what
+  the row currently does**: `禁用` while the skill is enabled anywhere, `启用`
+  while it is disabled anywhere. The caret beside it offers exactly the two
+  directions for that state — `禁用（工作区）` and `禁用`, or `启用` and
+  `启用（工作区）` — and everything is rebuilt from the row on each render, so a
+  state change can never leave a stale option behind. The pill at the start of
+  the action bar names the layer that decides the row, e.g. `全局启用` or
+  `当前工作区禁用`.
+- A global action also clears the workspace override. Without that, the override
+  would keep deciding the row and the button would appear to do nothing.
 
-A skill that ships inside a plugin or the harness has no file to rewrite. It can
-still be **disabled** per workspace, which needs no body, but it cannot be
-re-enabled per workspace, because there is no file to serve. The panel disables
-that direction and says why instead of failing silently — and a skill hidden by
-its own override stays listed, so the switch is always reversible.
+The main button acts on the global layer when the skill has a writable file: from
+`全局启用` or `启用工作区` it disables globally, and from `全局禁用` or
+`禁用工作区` it enables globally. A skill that ships inside a plugin or the
+harness has no file to rewrite, so its control stays on the workspace layer:
+disabling records a `disabled` override, and enabling **clears** that override,
+which hands the row back to the provider that owns the body. (An `enabled`
+override needs a file to serve, so the panel never writes one for those rows.)
+The reason (`插件提供的技能只能在本工作区切换`) sits on the same action bar as
+the state, the control and the ⋯ menu — and a skill hidden by its own override
+stays listed, so the switch is always reversible.
 
 ## Installing a skill
 
@@ -149,8 +164,8 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 25 assertions: parsing, merging, enablement, provider contract,
-                   # and server-rendered component tests
+npm run test       # 36 assertions: parsing, merging, enablement, provider contract,
+                   # remembered view state, and server-rendered component tests
 ```
 
 Two build-time guarantees are worth knowing about:

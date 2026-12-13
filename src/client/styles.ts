@@ -104,12 +104,14 @@ export const CSS = `
 /* card grid: fixed geometry, hover changes paint only */
 .dsm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;align-items:stretch}
 .dsm-cardWrap{display:flex;flex-direction:column;gap:6px;min-width:0;height:100%}
-.dsm-card{position:relative;display:flex;flex-direction:column;align-items:stretch;height:100%;gap:12px;padding:10px 16px 12px;border-radius:10px;border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);cursor:default;transition:border-color .12s}
+.dsm-card{position:relative;display:flex;flex-direction:column;align-items:stretch;height:100%;gap:12px;padding:10px 16px 6px;border-radius:10px;border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);cursor:default;transition:border-color .12s}
 .dsm-card:hover{border-color:var(--dsm-stroke-strong)}
 .dsm-card[data-shadowed="true"]{opacity:.6}
 .dsm-card[data-enabled="true"] .dsm-tile{color:var(--dsw-alias-state-success-primary)}
 .dsm-cardHead{display:flex;align-items:center;gap:10px;min-width:0}
-.dsm-tile{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-secondary);background:transparent}
+/* The mark is a label on the row, not a picture: the chip and its glyph are
+   kept small so the name wins the first glance. */
+.dsm-tile{flex:none;display:flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:4px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-secondary);background:transparent}
 .dsm-name{flex:1;min-width:0;font-weight:600;font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-tags{flex:none;display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:nowrap}
 .dsm-tag{flex:none;font-size:10.5px;line-height:16px;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-tertiary);white-space:nowrap}
@@ -117,25 +119,28 @@ export const CSS = `
 .dsm-tag[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 .dsm-tag[data-tone="muted"]{color:var(--dsw-alias-label-tertiary)}
 
-/* description owns a full row; the hint and status rows sit underneath */
-.dsm-desc{display:block;min-width:0;font-size:11.5px;line-height:16px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsm-cardHint{display:flex;align-items:center;gap:8px;min-width:0}
-.dsm-cardNote{flex:0 1 auto;width:max-content;max-width:100%;min-width:0;margin:0;display:flex;align-items:center;padding:2px 10px;border:1px solid var(--dsm-stroke);border-radius:999px;background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
+/* The description owns a full row and may run to two lines: one line cut the
+   sentence to a fragment at card width, and the name already carries identity. */
+.dsm-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;min-width:0;font-size:11.5px;line-height:16px;color:var(--dsw-alias-label-tertiary);overflow:hidden;overflow-wrap:anywhere}
+/* One action bar at the bottom of every card. The reason note shares it with the
+   controls and gives up width first (ellipsis, with the sentence in the title),
+   so the split control and the more trigger never move to a row of their own. */
 .dsm-cardFoot{display:flex;align-items:center;gap:8px;min-width:0;min-height:var(--dsm-tool-h);margin-top:auto}
-.dsm-statusPill{flex:none;display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 9px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:1;color:var(--dsw-alias-label-secondary);white-space:nowrap;box-sizing:border-box}
-.dsm-statusPill::before{content:"";width:4px;height:4px;flex:none;border-radius:50%;background:currentColor;opacity:.55}
+.dsm-cardNote{flex:0 1 auto;min-width:0;max-width:100%;padding:2px 9px;border:1px solid var(--dsm-stroke);border-radius:999px;background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The state pill keeps its own width too; the note beside it is what gives up
+   text when the row runs out of room. */
+.dsm-statusPill{flex:none;display:inline-block;position:relative;height:20px;padding:0 9px 0 19px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:18px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
+.dsm-statusPill::before{content:"";position:absolute;left:8px;top:50%;width:4px;height:4px;margin-top:-2px;border-radius:50%;background:currentColor;opacity:.55}
 .dsm-statusPill[data-on="true"]{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-primary)}
 .dsm-statusPill[data-on="true"]::before{opacity:1}
 .dsm-statusPill[data-scoped="true"]{background:var(--dsw-alias-interactive-bg-hover)}
 
 
-/* split button */
-.dsm-split{display:inline-flex;align-items:stretch;height:var(--dsm-tool-h);border:1px solid var(--dsm-stroke);border-radius:var(--dsm-tool-radius);overflow:hidden;box-sizing:border-box;background:var(--dsw-alias-bg-base)}
-.dsm-splitMain{appearance:none;font:inherit;font-size:11px;line-height:1;padding:0 8px;border:0;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;box-sizing:border-box;height:100%}
+/* split button: fixed width, so a long pill or note can never squeeze it */
+.dsm-split{flex:none;display:inline-flex;align-items:stretch;height:var(--dsm-tool-h);border:1px solid var(--dsm-stroke);border-radius:var(--dsm-tool-radius);overflow:hidden;box-sizing:border-box;background:var(--dsw-alias-bg-base)}
+.dsm-splitMain{appearance:none;font:inherit;font-size:11px;line-height:1;padding:0 9px;border:0;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:100%}
 .dsm-splitMain:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
 .dsm-splitMain:disabled{opacity:.55;cursor:default}
-.dsm-splitDot{width:4px;height:4px;border-radius:50%;flex:none;background:var(--dsw-alias-label-tertiary)}
-.dsm-splitMain[data-on="true"] .dsm-splitDot{background:var(--dsw-alias-state-success-primary)}
 .dsm-splitCaret{appearance:none;font:inherit;width:18px;padding:0;border:0;border-left:1px solid var(--dsm-stroke);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:100%;box-sizing:border-box}
 .dsm-splitCaret:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsm-splitCaret:disabled{opacity:.55;cursor:default}

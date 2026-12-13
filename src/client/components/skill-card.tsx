@@ -1,17 +1,24 @@
 /**
  * One skill card.
  *
- * Four stacked regions:
+ * Three stacked regions:
  * 1. identity (tile, name, tags);
- * 2. the description on a full-width row of its own;
- * 3. an optional hint row -- the reason pill with the settings (more) trigger;
- * 4. the bottom status bar -- the scope pill on the left, the split control on
- *    the right, and the settings trigger when there is no hint row.
+ * 2. the description, clamped to two lines;
+ * 3. one action bar -- the status pill and, when the row cannot serve a
+ *    direction, the reason note; then the split control and the settings (more)
+ *    trigger.
  *
- * The description and the status controls deliberately never share a line: on a
- * narrow card the description lost half its text to the controls, and the reason
- * sentence was pushed into an unlabelled paragraph underneath. Splitting the rows
- * keeps the description readable and gives the reason its capsule back.
+ * The reasons a row used to grow a fourth line are gone. The reason note lives
+ * in the action bar and shrinks with an ellipsis (the full sentence stays in its
+ * tooltip) instead of pushing the split control and the more trigger onto a row
+ * of their own: with three call sites -- global, workspace and provider-backed --
+ * the buttons sat at three different heights, and a grid of cards never lined
+ * up. Nothing may be added between the note and the buttons without keeping them
+ * on this single row.
+ *
+ * The bar's right-hand controls keep their width whatever the left side says:
+ * the pill and the note give up text with an ellipsis first, so the split control
+ * and the more trigger sit at the same place on every card.
  *
  * Both menus are hosted here rather than inside the controls that open them: the
  * card root has no `overflow`, no `transform` and no reduced opacity, which is
@@ -22,10 +29,10 @@
  */
 
 import { useRef, type ReactNode } from 'react'
-import type { OverrideValue, SkillRow } from '../../shared/types.js'
+import type { SkillRow } from '../../shared/types.js'
 import { usePopover, type Translate } from '../hooks.js'
 import { AnchoredMenu } from './anchored-menu.js'
-import { EnablementSplit, splitChoices } from './split-button.js'
+import { EnablementSplit, disabledReason, rowActions, type RowCommand } from './split-button.js'
 import { SkillGlyph } from './icons.js'
 
 /** Props for {@link SkillCard}. */
@@ -34,19 +41,11 @@ export interface SkillCardProps {
   readonly busy: boolean
   readonly tt: Translate
   readonly error: string | undefined
-  readonly onToggleGlobal: (skill: SkillRow) => void
-  readonly onSetGlobal: (skill: SkillRow, enabled: boolean) => void
-  readonly onSetOverride: (skill: SkillRow, value: OverrideValue) => void
+  /** Run one enablement command for this row. */
+  readonly onCommand: (skill: SkillRow, command: RowCommand) => void
   readonly onEdit: (skill: SkillRow) => void
   readonly onDuplicate: (skill: SkillRow) => void
   readonly onDelete: (skill: SkillRow) => void
-}
-
-/** Translate a disabled reason key into copy. */
-function reasonCopy(skill: SkillRow, tt: Translate): string {
-  if (skill.reason === 'providerBacked') return tt('reason.providerBacked')
-  if (skill.reason === 'noFile') return tt('reason.noFile')
-  return ''
 }
 
 /**
@@ -60,7 +59,7 @@ export function SkillCard(props: SkillCardProps): ReactNode {
   const providerBacked = !skill.hasFile
   const workspaceScoped = skill.category === 'workspace'
   const overrideScoped = skill.override !== 'default'
-  const reason = reasonCopy(skill, tt)
+  const reason = disabledReason(skill, tt)
 
   const overrideMenu = usePopover()
   const moreMenu = usePopover()
@@ -80,10 +79,12 @@ export function SkillCard(props: SkillCardProps): ReactNode {
       ? tt('statusPill.globalEnabled')
       : tt('statusPill.globalDisabled')
 
-  const choices = splitChoices(skill, tt, reason)
+  // Rebuilt from the row on every render: a state change replaces the main label
+  // and both menu commands in the same commit, so no stale option can linger.
+  const actions = rowActions(skill, tt)
 
-  // One trigger, rendered in the hint row when there is a reason to sit beside,
-  // otherwise at the end of the bottom status bar.
+  // One trigger, always the last item of the action bar, so every card holds it
+  // at the same place whether or not the row carries a reason.
   const moreButton = (
     <button
       ref={moreRef}
@@ -109,7 +110,7 @@ export function SkillCard(props: SkillCardProps): ReactNode {
       >
         <div className="dsm-cardHead">
           <span className="dsm-tile" aria-hidden="true">
-            <SkillGlyph size={12} />
+            <SkillGlyph size={8} />
           </span>
           <span className="dsm-name" title={skill.name}>
             {skill.name}
@@ -146,16 +147,6 @@ export function SkillCard(props: SkillCardProps): ReactNode {
           {skill.description === '' ? tt('list.noDescription') : skill.description}
         </span>
 
-        {reason === '' ? null : (
-          <div className="dsm-cardHint">
-            <span className="dsm-cardNote" title={reason}>
-              {reason}
-            </span>
-            <span className="dsm-spacer" />
-            {moreButton}
-          </div>
-        )}
-
         <div className="dsm-cardFoot">
           <span
             className="dsm-statusPill"
@@ -165,18 +156,22 @@ export function SkillCard(props: SkillCardProps): ReactNode {
           >
             {statusLabel}
           </span>
+          {reason === '' ? null : (
+            <span className="dsm-cardNote" title={reason}>
+              {reason}
+            </span>
+          )}
           <span className="dsm-spacer" />
           <EnablementSplit
-            skill={skill}
+            main={actions.main}
             busy={busy}
             tt={tt}
-            reason={reason}
             caretRef={caretRef}
             menuOpen={overrideMenu.open}
             onMenuToggle={overrideMenu.toggle}
-            onToggleGlobal={props.onToggleGlobal}
+            onRun={(action) => props.onCommand(skill, action.command)}
           />
-          {reason === '' ? moreButton : null}
+          {moreButton}
         </div>
 
         <AnchoredMenu
@@ -185,7 +180,7 @@ export function SkillCard(props: SkillCardProps): ReactNode {
           onClose={overrideMenu.close}
           label={tt('switch.submenu')}
         >
-          {choices.map((choice) => (
+          {actions.choices.map((choice) => (
             <button
               key={choice.key}
               type="button"
@@ -195,8 +190,7 @@ export function SkillCard(props: SkillCardProps): ReactNode {
               disabled={busy || choice.disabled}
               onClick={() => {
                 overrideMenu.close()
-                if (choice.scope === 'global') props.onSetGlobal(skill, choice.targetEnabled)
-                else props.onSetOverride(skill, choice.targetEnabled ? 'enabled' : 'disabled')
+                props.onCommand(skill, choice.command)
               }}
             >
               {choice.label}

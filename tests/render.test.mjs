@@ -13,7 +13,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { SkillManagerPanel } from '../src/client/panel.js'
 import { SkillManagerPage } from '../src/client/page.js'
-import { EnablementSplit, splitChoices } from '../src/client/components/split-button.js'
+import { EnablementSplit, applyCommand, rowActions, writesOf } from '../src/client/components/split-button.js'
 import { SkillCard } from '../src/client/components/skill-card.js'
 import { Dialog } from '../src/client/components/dialog.js'
 import { dictionaryFor, format } from '../src/client/hooks.js'
@@ -104,9 +104,7 @@ function cardProps(overrides) {
     busy: false,
     tt,
     error: undefined,
-    onToggleGlobal: () => {},
-    onSetGlobal: () => {},
-    onSetOverride: () => {},
+    onCommand: () => {},
     onEdit: () => {},
     onDuplicate: () => {},
     onDelete: () => {},
@@ -115,15 +113,15 @@ function cardProps(overrides) {
 
 /** Props every split control needs. */
 function splitProps(overrides) {
+  const row = skill(overrides)
   return {
-    skill: skill(overrides),
+    main: rowActions(row, tt).main,
     busy: false,
     tt,
-    reason: '',
     caretRef: { current: null },
     menuOpen: false,
     onMenuToggle: () => {},
-    onToggleGlobal: () => {},
+    onRun: () => {},
   }
 }
 
@@ -162,6 +160,40 @@ test('re-rendering with a new revision keeps the hook order stable', () => {
   assert.ok(render(1).length > 0)
 })
 
+test('the panel starts from the remembered view instead of the workspace bucket', () => {
+  const previous = globalThis.localStorage
+  const memory = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => memory.get(key) ?? null,
+    setItem: (key, value) => {
+      memory.set(key, String(value))
+    },
+    removeItem: (key) => {
+      memory.delete(key)
+    },
+  }
+  try {
+    memory.set(
+      'dsh-plugin-manager:view.v1',
+      JSON.stringify({ topTab: 'skills', scope: 'global', status: 'all', scrollTop: 320 }),
+    )
+    const html = renderToStaticMarkup(
+      createElement(SkillManagerPanel, {
+        api: stubApi(),
+        locale: 'zh-CN',
+        revision: 0,
+        onOpenDialog: () => {},
+        onPayload: () => {},
+      }),
+    )
+    // The restored source chip is the active one; the workspace chip is not.
+    assert.ok(html.includes('aria-pressed="true">全局'))
+    assert.ok(html.includes('aria-pressed="false">工作区'))
+  } finally {
+    globalThis.localStorage = previous
+  }
+})
+
 test('the page shell renders with its stylesheet', () => {
   const html = renderToStaticMarkup(createElement(SkillManagerPage, { api: stubApi(), locale: 'zh-CN' }))
   assert.ok(html.includes('dsm-view'))
@@ -178,139 +210,249 @@ test('a card renders its controls and tags', () => {
   assert.ok(html.includes('dsm-splitMain'))
   assert.ok(html.includes('dsm-toolBtn'))
   assert.ok(html.includes('dsm-statusPill'))
-  // The control reflects the resolved state, not the global one.
-  assert.ok(html.includes('已禁用'))
+  // The pill names the state; the button names the reverse action.
+  assert.ok(html.includes('当前工作区禁用'))
+  assert.ok(html.includes('>启用<'))
+  // The dot that used to sit left of the label is gone.
+  assert.ok(!html.includes('dsm-splitDot'))
 })
 
-test('the left half shows only the effective state', () => {
-  const plain = renderToStaticMarkup(
-    createElement(EnablementSplit, splitProps({ effectiveEnabled: false, globalModelInvocable: false })),
-  )
-  assert.ok(plain.includes('已禁用'))
-  assert.ok(!plain.includes('（工作区）'))
+test('every state offers exactly its two reverse actions', () => {
+  const cases = [
+    {
+      name: 'globally enabled',
+      row: { globalModelInvocable: true, override: 'default', effectiveEnabled: true },
+      state: 'global-enabled',
+      label: '禁用',
+      command: { global: false, override: 'default' },
+      choices: ['禁用（工作区）', '禁用'],
+    },
+    {
+      name: 'enabled in this workspace',
+      row: { globalModelInvocable: false, override: 'enabled', effectiveEnabled: true },
+      state: 'workspace-enabled',
+      label: '禁用',
+      command: { global: false, override: 'default' },
+      choices: ['禁用（工作区）', '禁用'],
+    },
+    {
+      name: 'globally disabled',
+      row: { globalModelInvocable: false, override: 'default', effectiveEnabled: false },
+      state: 'global-disabled',
+      label: '启用',
+      command: { global: true, override: 'default' },
+      choices: ['启用', '启用（工作区）'],
+    },
+    {
+      name: 'disabled in this workspace',
+      row: { globalModelInvocable: true, override: 'disabled', effectiveEnabled: false },
+      state: 'workspace-disabled',
+      label: '启用',
+      command: { global: true, override: 'default' },
+      choices: ['启用', '启用（工作区）'],
+    },
+  ]
 
-  const scoped = renderToStaticMarkup(
-    createElement(
-      EnablementSplit,
-      splitProps({ globalModelInvocable: true, override: 'disabled', effectiveEnabled: false }),
-    ),
-  )
-  // Globally on, off only in this workspace.
-  assert.ok(scoped.includes('已禁用'))
-  assert.ok(!scoped.includes('（工作区）'))
+  for (const entry of cases) {
+    const actions = rowActions(skill(entry.row), tt)
+    assert.equal(actions.state, entry.state, entry.name)
+    // The label is the reverse of the effective state on every row.
+    assert.equal(actions.main.label, entry.label, entry.name)
+    assert.equal(actions.main.disabled, false, entry.name)
+    // A global action also drops the override, or it would not take effect.
+    assert.deepEqual(actions.main.command, entry.command, entry.name)
+    assert.deepEqual(
+      actions.choices.map((choice) => choice.label),
+      entry.choices,
+      entry.name,
+    )
+    // Running the main action flips the effective state: the label never lies.
+    const next = applyCommand(skill(entry.row), actions.main.command)
+    assert.equal(next.effectiveEnabled, !skill(entry.row).effectiveEnabled, entry.name)
+  }
 })
 
-test('flipping the global layer wins when no override is set', () => {
-  const scoped = renderToStaticMarkup(
-    createElement(
-      EnablementSplit,
-      splitProps({ globalModelInvocable: true, override: 'enabled', effectiveEnabled: true }),
-    ),
-  )
-  // The label stays short even while an override is in force.
-  assert.ok(scoped.includes('已启用'))
-  assert.ok(!scoped.includes('（工作区）'))
+test('the caret runs the scope its label names', () => {
+  const enabled = rowActions(skill({ globalModelInvocable: true, effectiveEnabled: true }), tt)
+  assert.deepEqual(enabled.choices[0].command, { override: 'disabled' })
+  assert.deepEqual(enabled.choices[1].command, { global: false, override: 'default' })
+
+  const disabled = rowActions(skill({ globalModelInvocable: false, effectiveEnabled: false }), tt)
+  assert.deepEqual(disabled.choices[0].command, { global: true, override: 'default' })
+  // A file lets the workspace force the skill on, independently of the file's
+  // own frontmatter.
+  assert.deepEqual(disabled.choices[1].command, { override: 'enabled' })
 })
 
-test('the caret offers only the two actions for the current state', () => {
-  const disabled = splitChoices(skill({ effectiveEnabled: false, globalModelInvocable: false }), tt, '')
-  assert.deepEqual(
-    disabled.map((choice) => choice.label),
-    ['启用', '启用（工作区）'],
-  )
-  assert.deepEqual(
-    disabled.map((choice) => choice.targetEnabled),
-    [true, true],
-  )
+test('a provider-backed row is re-enabled per workspace by clearing its override', () => {
+  // The row the catalog rebuilds from a `disabled` record: no file, so the
+  // global layer has nothing to write.
+  const row = skill({
+    hasFile: false,
+    path: null,
+    dir: null,
+    provider: 'skill-sandbox',
+    reason: 'providerBacked',
+    override: 'disabled',
+    effectiveEnabled: false,
+    fileWritable: false,
+    overrideWritable: false,
+  })
+  const actions = rowActions(row, tt)
 
-  const enabled = splitChoices(skill({ effectiveEnabled: true, globalModelInvocable: true }), tt, '')
-  assert.deepEqual(
-    enabled.map((choice) => choice.label),
-    ['禁用', '禁用（工作区）'],
-  )
-  assert.deepEqual(
-    enabled.map((choice) => choice.targetEnabled),
-    [false, false],
-  )
-  // No "follow global" escape hatch is offered by either state.
-  assert.ok(!enabled.some((choice) => choice.label.includes('跟随')))
+  // The main button must be usable: that is the defect this guards.
+  assert.equal(actions.main.label, '启用')
+  assert.equal(actions.main.disabled, false)
+  // Enabling means dropping the override, so the provider serves the skill again.
+  assert.deepEqual(actions.main.command, { override: 'default' })
+
+  const [enableGlobal, enableHere] = actions.choices
+  // The global direction is still honest about having no file to write.
+  assert.equal(enableGlobal.disabled, true)
+  assert.equal(enableGlobal.title, tt('reason.providerBacked'))
+  // The workspace direction is the one that works.
+  assert.equal(enableHere.disabled, false)
+  assert.deepEqual(enableHere.command, { override: 'default' })
 })
 
-test('a provider-backed disabled row can still be enabled per workspace', () => {
-  const choices = splitChoices(
+test('re-enabling a provider-backed row writes only the workspace layer', () => {
+  const row = skill({
+    hasFile: false,
+    path: null,
+    dir: null,
+    reason: 'providerBacked',
+    override: 'disabled',
+    effectiveEnabled: false,
+    fileWritable: false,
+    overrideWritable: false,
+  })
+  const action = rowActions(row, tt).main
+
+  // No global write is attempted, so the host never has to refuse one.
+  assert.deepEqual(writesOf(row, action.command), { global: undefined, override: 'default' })
+  // The optimistic row flips on, which is what refreshes the button and menu.
+  assert.deepEqual(applyCommand(row, action.command), {
+    override: 'default',
+    globalModelInvocable: true,
+    effectiveEnabled: true,
+  })
+})
+
+test('a global write is dropped when the row has no writable file', () => {
+  const row = skill({ fileWritable: false })
+  assert.deepEqual(writesOf(row, { global: false, override: 'default' }), {
+    global: undefined,
+    override: 'default',
+  })
+})
+
+test('a provider-backed row disables through the workspace layer only', () => {
+  const actions = rowActions(
     skill({
       hasFile: false,
       path: null,
       dir: null,
       reason: 'providerBacked',
-      override: 'disabled',
-      effectiveEnabled: false,
-      overrideWritable: true,
+      globalModelInvocable: true,
+      effectiveEnabled: true,
       fileWritable: false,
     }),
     tt,
-    tt('reason.providerBacked'),
   )
-  // The global direction has no file to rewrite; the workspace direction does.
-  assert.equal(choices[0].disabled, true)
-  assert.equal(choices[1].disabled, false)
+
+  assert.equal(actions.main.label, '禁用')
+  assert.equal(actions.main.disabled, false)
+  assert.deepEqual(actions.main.command, { override: 'disabled' })
+  assert.deepEqual(actions.choices.map((choice) => choice.label), ['禁用（工作区）', '禁用'])
+  assert.equal(actions.choices[1].disabled, true)
 })
 
-test('a global action that is already satisfied is disabled', () => {
-  // Effective on only through the workspace override: disabling globally would
-  // write the value the frontmatter already has.
-  const scopedOn = splitChoices(
-    skill({ globalModelInvocable: false, override: 'enabled', effectiveEnabled: true }),
+test('a global action is unavailable without a writable file', () => {
+  const actions = rowActions(
+    skill({ fileWritable: false, effectiveEnabled: false, globalModelInvocable: false }),
     tt,
-    '',
   )
-  assert.equal(scopedOn[0].disabled, true)
-  assert.equal(scopedOn[0].title, '全局已是此状态')
+  // A linked or read-only file cannot be flipped globally, and the row says why.
+  assert.equal(actions.main.disabled, false)
+  // The main button still enables -- through the workspace layer, which needs no
+  // file write.
+  assert.deepEqual(actions.main.command, { override: 'enabled' })
+  assert.equal(actions.choices[0].disabled, true)
+  assert.equal(actions.choices[0].title, tt('reason.noFile'))
+})
 
-  // The mirror case: effective off only through the workspace override.
-  const scopedOff = splitChoices(
+test('a state change replaces the options instead of adding to them', () => {
+  const before = rowActions(skill({ globalModelInvocable: true, effectiveEnabled: true }), tt)
+  const after = rowActions(
     skill({ globalModelInvocable: true, override: 'disabled', effectiveEnabled: false }),
     tt,
-    '',
   )
-  assert.equal(scopedOff[0].disabled, true)
-  assert.equal(scopedOff[0].title, '全局已是此状态')
+
+  assert.deepEqual(before.choices.map((choice) => choice.label), ['禁用（工作区）', '禁用'])
+  assert.deepEqual(after.choices.map((choice) => choice.label), ['启用', '启用（工作区）'])
+  assert.ok(!after.choices.some((choice) => choice.label.startsWith('禁用')))
+  assert.equal(before.main.label, '禁用')
+  assert.equal(after.main.label, '启用')
 })
 
-test('a provider-backed row cannot flip its global switch', () => {
+test('the split control renders the main action without a state dot', () => {
   const html = renderToStaticMarkup(
     createElement(
       EnablementSplit,
-      splitProps({
-        hasFile: false,
-        path: null,
-        dir: null,
-        provider: 'skill-sandbox',
-        fileWritable: false,
-        reason: 'providerBacked',
-      }),
+      splitProps({ hasFile: false, path: null, dir: null, reason: 'providerBacked', fileWritable: false }),
     ),
   )
-  // No writeable file means the global half has nothing to do.
-  assert.ok(html.includes('disabled'))
+  assert.ok(html.includes('>禁用<'))
+  assert.ok(!html.includes('dsm-splitDot'))
+  assert.ok(!html.includes('aria-pressed'))
 })
 
-test('a constrained card puts the reason pill and the settings trigger together', () => {
+test('one action bar holds the state, the reason, the split control and the more trigger', () => {
   const html = renderToStaticMarkup(
     createElement(SkillCard, cardProps({ hasFile: false, path: null, dir: null, reason: 'providerBacked' })),
   )
-  // The note is a pill of its own, never inline with the description.
+  // The reason no longer owns a row of its own.
+  assert.ok(!html.includes('dsm-cardHint'))
   assert.ok(!html.includes('dsm-cardBody'))
-  assert.ok(html.includes('dsm-cardHint'))
-  assert.ok(html.includes('dsm-cardNote'))
   assert.ok(html.includes(tt('reason.providerBacked')))
-  const hintStart = html.indexOf('dsm-cardHint')
-  const noteStart = html.indexOf('dsm-cardNote')
-  const noteEnd = html.indexOf('</span>', noteStart)
-  const toolStart = html.indexOf('dsm-toolBtn')
-  // The settings trigger follows the reason pill on the same row.
-  assert.ok(hintStart > 0 && noteStart > hintStart && noteEnd > noteStart)
-  assert.ok(toolStart > noteEnd)
+
+  // Everything sits in the same, last, row of the card, in reading order.
+  const footStart = html.indexOf('dsm-cardFoot')
+  const pillStart = html.indexOf('dsm-statusPill', footStart)
+  const noteStart = html.indexOf('dsm-cardNote', footStart)
+  const splitStart = html.indexOf('dsm-split', footStart)
+  const toolStart = html.indexOf('dsm-toolBtn', footStart)
+  assert.ok(footStart > 0)
+  assert.ok(pillStart > footStart)
+  assert.ok(noteStart > pillStart)
+  assert.ok(splitStart > noteStart)
+  assert.ok(toolStart > splitStart)
+
+  // Exactly one more trigger: no second row keeps a copy of it.
+  assert.equal(html.split('dsm-toolBtn').length, 2)
+})
+
+test('the action bar is the card\'s last row, half as far from the border', () => {
+  const html = renderToStaticMarkup(createElement(SkillManagerPage, { api: stubApi(), locale: 'zh-CN' }))
+  // The bottom inset of a card is half of what the two-row layout needed.
+  assert.ok(html.includes('padding:10px 16px 6px'))
+  // The description may run to two lines.
+  assert.ok(html.includes('-webkit-line-clamp:2'))
+  // The retired hint row must not come back through the stylesheet.
+  assert.ok(!html.includes('.dsm-cardHint{'))
+  // The icon chip is scaled to about 70% of its first size.
+  assert.ok(html.includes('width:17px;height:17px'))
+})
+
+test('the action bar keeps the controls fixed and truncates the left side', () => {
+  const html = renderToStaticMarkup(createElement(SkillManagerPage, { api: stubApi(), locale: 'zh-CN' }))
+  // Neither control may shrink: a long state pill or reason note must give up
+  // text instead of narrowing the 启用 / 禁用 button.
+  assert.ok(html.includes('.dsm-split{flex:none;'))
+  assert.ok(html.includes('.dsm-toolBtn{appearance:none;flex:none;'))
+  // The state pill keeps its width; the note beside it truncates.
+  assert.ok(html.includes('.dsm-statusPill{flex:none;'))
+  assert.ok(html.includes('.dsm-cardNote{flex:0 1 auto;min-width:0;max-width:100%;'))
 })
 
 test('the status pill names the layer that decides the row', () => {

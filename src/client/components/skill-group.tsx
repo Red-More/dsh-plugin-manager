@@ -5,9 +5,10 @@
  */
 
 import type { ReactNode } from 'react'
-import type { OverrideValue, SkillGroup, SkillRow } from '../../shared/types.js'
+import type { SkillGroup, SkillRow } from '../../shared/types.js'
 import type { Translate } from '../hooks.js'
 import { SkillCard } from './skill-card.js'
+import type { RowCommand } from './split-button.js'
 
 /** Props for {@link SkillGroupSection}. */
 export interface SkillGroupSectionProps {
@@ -18,9 +19,7 @@ export interface SkillGroupSectionProps {
   readonly busyKey: string | null
   readonly rowErrors: Readonly<Record<string, string>>
   readonly onToggle: () => void
-  readonly onToggleGlobal: (skill: SkillRow) => void
-  readonly onSetGlobal: (skill: SkillRow, enabled: boolean) => void
-  readonly onSetOverride: (skill: SkillRow, value: OverrideValue) => void
+  readonly onCommand: (skill: SkillRow, command: RowCommand) => void
   readonly onEdit: (skill: SkillRow) => void
   readonly onDuplicate: (skill: SkillRow) => void
   readonly onDelete: (skill: SkillRow) => void
@@ -66,9 +65,7 @@ export function SkillGroupSection(props: SkillGroupSectionProps): ReactNode {
                 busy={props.busyKey === key}
                 tt={tt}
                 error={props.rowErrors[key]}
-                onToggleGlobal={props.onToggleGlobal}
-                onSetGlobal={props.onSetGlobal}
-                onSetOverride={props.onSetOverride}
+                onCommand={props.onCommand}
                 onEdit={props.onEdit}
                 onDuplicate={props.onDuplicate}
                 onDelete={props.onDelete}

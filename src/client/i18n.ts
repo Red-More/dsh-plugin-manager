@@ -51,16 +51,12 @@ export type MessageKey =
   | 'group.global-agents'
   | 'group.builtin'
   | 'group.extension'
-  | 'row.enabled'
-  | 'row.disabled'
-  | 'row.globalHint'
   | 'row.userOnlyTag'
   | 'row.userOnlyHint'
   | 'row.shadowedTag'
   | 'row.shadowedHint'
   | 'row.workspaceTag'
   | 'row.providerTag'
-  | 'row.layersHint'
   | 'list.noDescription'
   | 'list.count'
   | 'list.incomplete'
@@ -78,7 +74,6 @@ export type MessageKey =
   | 'split.enableWorkspace'
   | 'split.disable'
   | 'split.disableWorkspace'
-  | 'split.globalAlready'
   | 'statusPill.globalEnabled'
   | 'statusPill.globalDisabled'
   | 'statusPill.workspaceEnabled'
@@ -87,6 +82,10 @@ export type MessageKey =
   | 'reason.noFile'
   // row actions
   | 'action.more'
+  | 'action.enableGlobal'
+  | 'action.disableGlobal'
+  | 'action.enableWorkspace'
+  | 'action.disableWorkspace'
   | 'action.edit'
   | 'action.duplicate'
   | 'action.delete'
@@ -174,16 +173,12 @@ export const zh: Dictionary = {
   'group.global-agents': '全局 ~/.agents/skills',
   'group.builtin': 'DSH 内置',
   'group.extension': '拓展',
-  'row.enabled': '已启用',
-  'row.disabled': '已禁用',
-  'row.globalHint': '全局：{global} · 本工作区：{scoped} · 点击切换全局状态',
   'row.userOnlyTag': '仅手动调用',
   'row.userOnlyHint': '该技能关闭了模型调用，仍可在输入框用 /技能名 手动调用',
   'row.shadowedTag': '被覆盖',
   'row.shadowedHint': '同名的更强来源「{source}」生效，本行不会加载',
   'row.workspaceTag': '工作区',
   'row.providerTag': '插件',
-  'row.layersHint': '全局 {global} · 工作区 {override}',
   'list.noDescription': '（无描述）',
   'list.count': '{count} 个',
   'list.incomplete': '部分来源读取失败，下列结果可能不完整',
@@ -201,15 +196,18 @@ export const zh: Dictionary = {
   'split.enableWorkspace': '启用（工作区）',
   'split.disable': '禁用',
   'split.disableWorkspace': '禁用（工作区）',
-  'split.globalAlready': '全局已是此状态',
   'statusPill.globalEnabled': '全局启用',
   'statusPill.globalDisabled': '全局禁用',
   'statusPill.workspaceEnabled': '当前工作区启用',
   'statusPill.workspaceDisabled': '当前工作区禁用',
-  'reason.providerBacked': '插件提供的技能只能在本工作区禁用',
+  'reason.providerBacked': '插件提供的技能只能在本工作区切换',
   'reason.noFile': '该技能没有可写的文件',
 
   'action.more': '更多操作',
+  'action.enableGlobal': '全局启用此技能',
+  'action.disableGlobal': '全局禁用此技能',
+  'action.enableWorkspace': '仅在本工作区启用',
+  'action.disableWorkspace': '仅在本工作区禁用',
   'action.edit': '编辑',
   'action.duplicate': '复制为模板',
   'action.delete': '删除',
@@ -295,16 +293,12 @@ export const en: Dictionary = {
   'group.global-agents': 'Global ~/.agents/skills',
   'group.builtin': 'DSH built-in',
   'group.extension': 'Extensions',
-  'row.enabled': 'Enabled',
-  'row.disabled': 'Disabled',
-  'row.globalHint': 'Global: {global} · this workspace: {scoped} · click to toggle global',
   'row.userOnlyTag': 'Manual only',
   'row.userOnlyHint': 'Model invocation is off; it still loads when you type /name',
   'row.shadowedTag': 'Shadowed',
   'row.shadowedHint': 'A stronger source "{source}" wins this name; this row is not loaded',
   'row.workspaceTag': 'Workspace',
   'row.providerTag': 'Provider',
-  'row.layersHint': 'Global {global} · workspace {override}',
   'list.noDescription': '(no description)',
   'list.count': '{count}',
   'list.incomplete': 'Some sources failed to load; results may be incomplete',
@@ -322,15 +316,18 @@ export const en: Dictionary = {
   'split.enableWorkspace': 'Enable (workspace)',
   'split.disable': 'Disable',
   'split.disableWorkspace': 'Disable (workspace)',
-  'split.globalAlready': 'Already set globally',
   'statusPill.globalEnabled': 'Globally enabled',
   'statusPill.globalDisabled': 'Globally disabled',
   'statusPill.workspaceEnabled': 'Enabled in this workspace',
   'statusPill.workspaceDisabled': 'Disabled in this workspace',
-  'reason.providerBacked': 'A provider skill can only be disabled per workspace',
+  'reason.providerBacked': 'A provider skill can only be toggled per workspace',
   'reason.noFile': 'This skill has no writable file',
 
   'action.more': 'More actions',
+  'action.enableGlobal': 'Enable this skill globally',
+  'action.disableGlobal': 'Disable this skill globally',
+  'action.enableWorkspace': 'Enable it in this workspace only',
+  'action.disableWorkspace': 'Disable it in this workspace only',
   'action.edit': 'Edit',
   'action.duplicate': 'Duplicate as template',
   'action.delete': 'Delete',

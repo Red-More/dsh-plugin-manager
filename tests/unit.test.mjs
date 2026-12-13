@@ -297,3 +297,73 @@ test('a document written without metadata still loads', async () => {
   // Missing metadata must not break the record.
   assert.equal(records[0].description, undefined)
 })
+
+test('the remembered view round-trips, merges and rejects stale values', async () => {
+  const { DEFAULT_VIEW, loadViewState, saveViewState } = await import('../src/client/view-state.js')
+  const KEY = 'dsh-plugin-manager:view.v1'
+
+  const previous = globalThis.localStorage
+  const memory = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => memory.get(key) ?? null,
+    setItem: (key, value) => {
+      memory.set(key, String(value))
+    },
+    removeItem: (key) => {
+      memory.delete(key)
+    },
+  }
+
+  try {
+    // A first visit has nothing to restore.
+    assert.deepEqual(loadViewState(), DEFAULT_VIEW)
+
+    saveViewState({ scope: 'global', status: 'enabled', scrollTop: 240 })
+    const saved = loadViewState()
+    assert.equal(saved.scope, 'global')
+    assert.equal(saved.status, 'enabled')
+    assert.equal(saved.scrollTop, 240)
+    // The fields the patch did not carry are still the defaults.
+    assert.equal(saved.topTab, 'skills')
+    assert.equal(saved.workspace, '')
+
+    // A later write merges instead of replacing the rest of the document.
+    saveViewState({ scrollTop: 120, collapsed: { 'global-dsh': true } })
+    const merged = loadViewState()
+    assert.equal(merged.scope, 'global')
+    assert.equal(merged.scrollTop, 120)
+    assert.deepEqual(merged.collapsed, { 'global-dsh': true })
+
+    // Junk falls back field by field rather than throwing away the whole view.
+    memory.set(
+      KEY,
+      JSON.stringify({
+        topTab: 'nowhere',
+        scope: 'nope',
+        status: 'enabled',
+        workspace: 42,
+        collapsed: { a: true, b: 'yes' },
+        scrollTop: -4,
+      }),
+    )
+    const partial = loadViewState()
+    assert.equal(partial.topTab, DEFAULT_VIEW.topTab)
+    assert.equal(partial.scope, DEFAULT_VIEW.scope)
+    assert.equal(partial.status, 'enabled')
+    assert.equal(partial.workspace, '')
+    assert.deepEqual(partial.collapsed, { a: true })
+    assert.equal(partial.scrollTop, 0)
+
+    // A corrupt document is ignored, not fatal.
+    memory.set(KEY, '{not json')
+    assert.deepEqual(loadViewState(), DEFAULT_VIEW)
+
+    // No store at all is also survivable: defaults out, writes swallowed.
+    globalThis.localStorage = undefined
+    assert.deepEqual(loadViewState(), DEFAULT_VIEW)
+    saveViewState({ scope: 'builtin' })
+    assert.deepEqual(loadViewState(), DEFAULT_VIEW)
+  } finally {
+    globalThis.localStorage = previous
+  }
+})
