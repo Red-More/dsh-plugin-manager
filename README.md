@@ -138,10 +138,13 @@ bundle 行接受常规的可选配置：
 
 ```
 src/shared/     types and constants shared by both halves
-src/host/       scan → merge → enablement → catalog → routes, plus the shadow provider
-src/client/     the panel: data flow, filters, cards, dialogs, styles
+src/host/       scan → merge → enablement → catalog → lifecycle/cleanup → routes,
+                plus the shadow provider
+src/client/     the panel: data flow, filters, cards, dialogs (settings, restore,
+                notice), styles
 tests/          unit tests for the pure logic, render tests for the components
 scripts/        esbuild pipelines (host ESM, client CJS envelope, test bundles)
+docs/           field reference and the lifecycle/design plan
 ```
 
 Host 侧与浏览器侧从不互相导入对方的内部实现；它们只在 `src/shared` 处相遇。每个模块
@@ -160,7 +163,7 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 67 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 68 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -179,7 +182,8 @@ npm run test       # 67 assertions: parsing, merging, enablement, provider contr
 - [docs/skill-fields.md](docs/skill-fields.md) —— 技能行的每个字段、四种 scope × state
   组合，以及其中哪些会让 `/name` 保持可用。
 - [docs/plan-workspace-config-lifecycle.md](docs/plan-workspace-config-lifecycle.md)
-  —— 计划中的设置界面、工作区配置生命周期（保留、恢复提示、显式清理）及其实现计划（中文）。
+  —— 设置界面、工作区配置生命周期（保留、恢复提示、显式清理）的设计与实现记录（中文）。
+- [CHANGELOG.md](CHANGELOG.md) —— 版本变更记录。
 
 ## 限制
 
@@ -188,6 +192,10 @@ npm run test       # 67 assertions: parsing, merging, enablement, provider contr
 - 符号链接的技能可以切换启用状态，但不能就地删除或编辑。
 - 删除会把技能包移动到它旁边的 `.trash` 目录；不会真正销毁任何内容。
 - 所有路由仅限 loopback。远程或经代理的浏览器会话会被拒绝。
+- 回收与恢复询问是**懒执行**的：发生在宿主启动或打开面板/设置时，因此“到期”与
+  “真正删除”之间最多差一个“下次打开”的间隔。
+- 路径按字面归一（resolve、分隔符、Windows 大小写），不解析符号链接；指向同一目录的两种
+  写法会被视为两个工作区（`realpath` 归一仍待定）。
 
 ## 许可证
 

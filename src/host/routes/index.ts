@@ -18,6 +18,7 @@ import {
   INSTALL_BODY_MAX,
   JSON_BODY_MAX,
   ROUTES,
+  VERSION,
   isSkillName,
 } from '../../shared/constants.js'
 import { isSkillSource, type BrowsePayload, type OverrideMemory, type ReadPayload } from '../../shared/types.js'
@@ -453,7 +454,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
   // ------------------------------------------------------------------- system
 
   const health = wrap(async (_request, response) => {
-    writeJson(response, 200, { ok: true, plugin: 'skill-manager', version: '0.2.0' })
+    writeJson(response, 200, { ok: true, plugin: 'skill-manager', version: VERSION })
   })
 
   const table: Array<{ path: string; handler: Route['handler'] }> = [

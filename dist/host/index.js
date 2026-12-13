@@ -4,6 +4,7 @@ import path11 from "node:path";
 
 // src/shared/constants.ts
 var API_PREFIX = "/api/dsh-plugin-manager";
+var VERSION = "0.3.0";
 var ROUTES = {
   list: `${API_PREFIX}/list`,
   read: `${API_PREFIX}/read`,
@@ -2144,7 +2145,7 @@ ${description.trim()}
     writeJson(response, 200, result);
   });
   const health = wrap(async (_request, response) => {
-    writeJson(response, 200, { ok: true, plugin: "skill-manager", version: "0.2.0" });
+    writeJson(response, 200, { ok: true, plugin: "skill-manager", version: VERSION });
   });
   const table = [
     { path: ROUTES.health, handler: health },

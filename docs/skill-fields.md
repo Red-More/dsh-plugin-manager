@@ -70,12 +70,12 @@ provider 快照 (snapshot)┘        （两层合成）        （补齐全局�
 
 | 字段 | 类型 | 含义 | 界面用途 |
 | --- | --- | --- | --- |
-| `userOnly` | `boolean` | 模型关、手动开（"仅手动"） | 头部标签（**推导有瑕疵，见 §5**） |
+| `userOnly` | `boolean` | 模型关、手动开（"仅手动"），按有效层推导（§5） | 宿主标记；卡片用同一规则自行推导调用胶囊 |
 | `fileWritable` | `boolean` | `hasFile && !linked`：可改 frontmatter | 全局动作是否可用 |
 | `overrideWritable` | `boolean` | 宿主视角"能否在此工作区强制启用"（`override==='disabled' \|\| hasFile`） | 新控件已改用 `hasFile/override` 推导，字段保留兼容 |
 | `reason` | `'providerBacked' \| 'noFile' \| null` | 某个方向不可用的原因（翻译后作为 tooltip 和胶囊） | 卡片提示胶囊 |
 | `shadowedBy` | `string \| null` | 同名技能被更强的来源遮蔽 | "被覆盖"标签 |
-| `orphaned`（**已实现**） | `boolean` | 覆盖记录还在，但它指向的技能文件已不存在 | 状态胶囊显示"配置失效"，主按钮变为"清除配置" |
+| `orphaned` | `boolean` | 覆盖记录还在，但它指向的技能文件已不存在 | 状态胶囊显示"配置失效"，主按钮变为"清除配置" |
 
 ---
 

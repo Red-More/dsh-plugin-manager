@@ -1137,3 +1137,27 @@ test('load reports the duplicate entries it collapsed', async () => {
   assert.equal(store.get(dir, 'alpha'), 'enabled')
   assert.equal(store.collapsed, 1)
 })
+
+test('every declared route is mounted', async () => {
+  const { createRoutes } = await import('../src/host/routes/index.js')
+  const { ROUTES } = await import('../src/shared/constants.js')
+
+  // Handlers are closures; only the table matters here.
+  const routes = createRoutes({
+    catalog: {},
+    store: {},
+    storeReady: Promise.resolve(),
+    settingsStore: {},
+    settingsReady: Promise.resolve(),
+    lifecycle: { run: async () => {}, isPaused: () => false, restorable: () => null, decide: async () => {} },
+    cleanup: { report: async () => ({}), remove: async () => ({ removed: 0 }) },
+    dshHome: '/nonexistent-dsh',
+    agentsHome: '/nonexistent-agents',
+    defaultWorkspace: () => '/work/app',
+    invalidate: () => {},
+    warn: () => {},
+  })
+
+  const mounted = new Set(routes.map((entry) => entry.path))
+  for (const path of Object.values(ROUTES)) assert.ok(mounted.has(path), `missing route ${path}`)
+})

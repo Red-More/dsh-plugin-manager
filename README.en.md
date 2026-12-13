@@ -169,10 +169,13 @@ when that plugin is mounted.
 
 ```
 src/shared/     types and constants shared by both halves
-src/host/       scan → merge → enablement → catalog → routes, plus the shadow provider
-src/client/     the panel: data flow, filters, cards, dialogs, styles
+src/host/       scan → merge → enablement → catalog → lifecycle/cleanup → routes,
+                plus the shadow provider
+src/client/     the panel: data flow, filters, cards, dialogs (settings, restore,
+                notice), styles
 tests/          unit tests for the pure logic, render tests for the components
 scripts/        esbuild pipelines (host ESM, client CJS envelope, test bundles)
+docs/           field reference and the lifecycle/design plan
 ```
 
 The Host half and the browser half never import each other's internals; they
@@ -192,7 +195,7 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 67 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 68 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -213,8 +216,9 @@ cannot drift from what users see.
 - [docs/skill-fields.md](docs/skill-fields.md) — every field of a skill row, the
   four scope × state combinations, and which of them leave `/name` usable.
 - [docs/plan-workspace-config-lifecycle.md](docs/plan-workspace-config-lifecycle.md)
-  — the planned settings surface, the workspace-config lifecycle (retention,
-  restore prompt, explicit cleanup) and its implementation plan (中文).
+  — the settings surface, the workspace-config lifecycle (retention, restore
+  prompt, explicit cleanup) and the decisions behind them (中文).
+- [CHANGELOG.md](CHANGELOG.md) — per-version changes (中文).
 
 ## Limitations
 
@@ -226,6 +230,12 @@ cannot drift from what users see.
 - Deletion moves a bundle into a `.trash` directory beside it; nothing is
   destroyed.
 - Every route is loopback-only. A remote or proxied browser session is refused.
+- Retention and the restore question are **lazy**: they run on host start or when
+  the panel/settings opens, so "expired" and "actually deleted" can be up to one
+  opening apart.
+- Paths are normalized literally (resolve, separators, Windows case), not through
+  symlinks; two spellings of the same directory count as two workspaces
+  (realpath normalization is still undecided).
 
 ## License
 
