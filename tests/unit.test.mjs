@@ -195,6 +195,7 @@ test('every override candidate satisfies the registry contract', async () => {
     store,
     readSkill: async () => body,
     homes: () => [],
+    paused: () => false,
     ready: Promise.resolve(),
     warn: () => {},
   })
@@ -232,6 +233,7 @@ test('a disabled override always reports a non-empty description', async () => {
     store,
     readSkill: async () => undefined,
     homes: () => [],
+    paused: () => false,
     ready: Promise.resolve(),
     warn: () => {},
   })
@@ -275,6 +277,7 @@ test('an enabled override serves the file the record remembers', async () => {
         : undefined
     },
     homes: () => [],
+    paused: () => false,
     ready: Promise.resolve(),
     warn: () => {},
   })
@@ -319,6 +322,7 @@ test('an enabled override without a remembered path searches the configured home
     store,
     readSkill: async (name, file) => ({ description: 'Demo', content: '# Demo', path: file }),
     homes: () => [nodePath.join(home, 'skills')],
+    paused: () => false,
     ready: Promise.resolve(),
     warn: () => {},
   })
@@ -498,6 +502,8 @@ test('a rebuilt row keeps the source group it came from', async () => {
     agentsHome: '/nonexistent-agents-home',
     customSkillDirs: () => [],
     store,
+    paused: () => false,
+    restorable: () => null,
     providedRows: async () => ({ rows: [], complete: true }),
     listWorkspaces: () => [],
     warn: () => {},
@@ -637,6 +643,12 @@ test('the settings route reads and writes preferences', async () => {
     storeReady: Promise.resolve(),
     settingsStore,
     settingsReady: Promise.resolve(),
+    lifecycle: {
+      run: async () => {},
+      isPaused: () => false,
+      restorable: () => null,
+      decide: async () => {},
+    },
     dshHome: '/nonexistent-dsh',
     agentsHome: '/nonexistent-agents',
     defaultWorkspace: () => '/work/app',
@@ -787,6 +799,8 @@ test('a leftover record whose file is gone becomes a stale row', async () => {
     agentsHome: '/nonexistent-agents-home',
     customSkillDirs: () => [],
     store,
+    paused: () => false,
+    restorable: () => null,
     providedRows: async () => ({ rows: [], complete: true }),
     listWorkspaces: () => [],
     warn: () => {},
@@ -804,4 +818,244 @@ test('a leftover record whose file is gone becomes a stale row', async () => {
   const provider = rows.find((entry) => entry.name === 'provider-skill')
   assert.equal(provider.orphaned, false)
   assert.equal(provider.override, 'disabled')
+})
+
+test('root bookkeeping round-trips and a v1 document still loads', async () => {
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { mkdtemp, readFile, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-roots-'))
+  const file = nodePath.join(dir, 'overrides.json')
+
+  // A v1 document has no roots; it must still load and keep its overrides.
+  await writeFile(
+    file,
+    JSON.stringify({ version: 1, overrides: [{ workspaceRoot: '/work/app', name: 'alpha', value: 'disabled' }] }),
+    'utf8',
+  )
+  const store = new OverrideStore({ filePath: file })
+  await store.load()
+  assert.equal(store.get('/work/app', 'alpha'), 'disabled')
+  assert.equal(store.roots().length, 0)
+
+  await store.updateRoot('/work/app', { registeredAt: 1, title: 'App' })
+  assert.equal(store.rootOf('/work/app')?.title, 'App')
+  const document = JSON.parse(await readFile(file, 'utf8'))
+  assert.equal(document.version, 2)
+  // The stored root is resolved, so the same path works from any cwd.
+  assert.deepEqual(document.roots, [{ root: nodePath.resolve('/work/app'), registeredAt: 1, title: 'App' }])
+
+  // Clearing the last override drops the bookkeeping, not just the record.
+  await store.set('/work/app', 'alpha', 'default')
+  assert.equal(store.rootOf('/work/app'), undefined)
+})
+
+test('a retired workspace ages out, pauses on re-registration and restores', async () => {
+  const { createLifecycle } = await import('../src/host/lifecycle.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const DAY = 86_400_000
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  await store.set('/work/app', 'alpha', 'disabled', { description: 'Alpha' })
+  await store.updateRoot('/work/app', { registeredAt: 1, title: 'App' })
+
+  const settings = new SettingsStore({ filePath: null })
+  await settings.load()
+  await settings.update({ retention: { enabled: true, days: 7 } })
+
+  const state = { roots: ['/work/app'], cwds: [], now: 10 * DAY }
+  const lifecycle = createLifecycle({
+    store,
+    settings,
+    registry: () => state.roots.map((root) => ({ root, title: 'App' })),
+    sessionCwds: () => state.cwds,
+    now: () => state.now,
+    warn: () => {},
+  })
+
+  await lifecycle.run()
+  assert.equal(lifecycle.isPaused('/work/app'), false)
+  assert.equal(lifecycle.restorable('/work/app'), null)
+
+  // Removed from the GUI: the clock starts but the overrides still apply.
+  state.roots = []
+  await lifecycle.run()
+  assert.equal(lifecycle.isPaused('/work/app'), false)
+  assert.equal(store.rootOf('/work/app')?.retiredAt, 10 * DAY)
+
+  // Re-registered: paused, with the question pending.
+  state.roots = ['/work/app']
+  await lifecycle.run()
+  assert.equal(lifecycle.isPaused('/work/app'), true)
+  const pending = lifecycle.restorable('/work/app')
+  assert.equal(pending?.remainingDays, 7)
+  assert.equal(pending?.prompted, false)
+
+  // Restoring re-activates the overrides and drops the question.
+  await lifecycle.decide('/work/app', true)
+  assert.equal(lifecycle.isPaused('/work/app'), false)
+  assert.equal(lifecycle.restorable('/work/app'), null)
+  assert.equal(store.rootOf('/work/app')?.retiredAt, undefined)
+
+  // Retire again and let the window pass: the record is purged.
+  state.roots = []
+  await lifecycle.run()
+  state.now += 8 * DAY
+  await lifecycle.run()
+  assert.equal(store.rootOf('/work/app'), undefined)
+  assert.equal(store.all().length, 0)
+})
+
+test('declining a restore drops the old configuration instead of pausing forever', async () => {
+  const { createLifecycle } = await import('../src/host/lifecycle.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const DAY = 86_400_000
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  await store.set('/work/app', 'alpha', 'disabled', { description: 'Alpha' })
+  await store.updateRoot('/work/app', { registeredAt: 1 })
+
+  const settings = new SettingsStore({ filePath: null })
+  await settings.load()
+  await settings.update({ retention: { enabled: true, days: 7 } })
+
+  const state = { roots: ['/work/app'], now: 10 * DAY }
+  const lifecycle = createLifecycle({
+    store,
+    settings,
+    registry: () => state.roots.map((root) => ({ root, title: 'App' })),
+    sessionCwds: () => [],
+    now: () => state.now,
+    warn: () => {},
+  })
+
+  // Registered -> retired -> registered again: pending.
+  state.roots = []
+  await lifecycle.run()
+  state.roots = ['/work/app']
+  await lifecycle.run()
+  assert.equal(lifecycle.isPaused('/work/app'), true)
+
+  // Saying no deletes the old configuration, so the workspace is usable again.
+  await lifecycle.decide('/work/app', false)
+  assert.equal(store.rootOf('/work/app'), undefined)
+  assert.equal(store.all().length, 0)
+  assert.equal(lifecycle.isPaused('/work/app'), false)
+  assert.equal(lifecycle.restorable('/work/app'), null)
+})
+
+test('a purge waits while a session still works in the directory', async () => {
+  const { createLifecycle } = await import('../src/host/lifecycle.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const DAY = 86_400_000
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  await store.set('/work/app', 'alpha', 'disabled', { description: 'Alpha' })
+  await store.updateRoot('/work/app', { registeredAt: 1 })
+
+  const settings = new SettingsStore({ filePath: null })
+  await settings.load()
+  await settings.update({ retention: { enabled: true, days: 7 } })
+
+  const state = { cwds: [], now: 10 * DAY }
+  const lifecycle = createLifecycle({
+    store,
+    settings,
+    registry: () => [],
+    sessionCwds: () => state.cwds,
+    now: () => state.now,
+    warn: () => {},
+  })
+
+  await lifecycle.run()
+  state.now += 30 * DAY
+  state.cwds = ['/work/app']
+  await lifecycle.run()
+  assert.ok(store.rootOf('/work/app') !== undefined)
+
+  state.cwds = []
+  await lifecycle.run()
+  assert.equal(store.rootOf('/work/app'), undefined)
+})
+
+test('the catalog pauses overrides and reports a pending restore', async () => {
+  const { createCatalog } = await import('../src/host/catalog.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  await store.set('/work/app', 'ghost-skill', 'disabled', { description: 'Ghost', source: 'global-dsh' })
+
+  const restorable = {
+    root: '/work/app',
+    title: 'app',
+    retiredAt: 1,
+    expiresAt: 2,
+    remainingDays: 5,
+    prompted: false,
+  }
+  const deps = {
+    dshHome: '/nonexistent-dsh-home',
+    agentsHome: '/nonexistent-agents-home',
+    customSkillDirs: () => [],
+    store,
+    providedRows: async () => ({ rows: [], complete: true }),
+    listWorkspaces: () => [],
+    warn: () => {},
+  }
+
+  // Paused: no override is applied and not even the ghost row is rebuilt.
+  const paused = createCatalog({ ...deps, paused: () => true, restorable: () => restorable })
+  const pausedPayload = await paused.build('/work/app')
+  assert.equal(pausedPayload.groups.length, 0)
+  assert.deepEqual(pausedPayload.restorable, restorable)
+
+  // Live: the same record rebuilds its row.
+  const live = createCatalog({ ...deps, paused: () => false, restorable: () => null })
+  const livePayload = await live.build('/work/app')
+  assert.equal(livePayload.groups.flatMap((group) => group.skills).length, 1)
+  assert.equal(livePayload.restorable, null)
+})
+
+test('a paused workspace contributes no override candidates', async () => {
+  const { registerOverrideProvider } = await import('../src/host/enablement/provider.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const nodePath = await import('node:path')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  await store.set('/work/app', 'alpha', 'disabled', { description: 'Alpha' })
+  await store.set('/other', 'beta', 'disabled', { description: 'Beta' })
+
+  let captured
+  const ctx = {
+    skills: {
+      registerProvider: (create) => {
+        captured = create({ signal: new AbortController().signal, invalidate: () => {} })
+        return () => {}
+      },
+    },
+  }
+  registerOverrideProvider(ctx, {
+    store,
+    readSkill: async () => null,
+    homes: () => [],
+    // The provider hands over a resolved root, so the predicate must resolve too.
+    paused: (root) => root === nodePath.resolve('/work/app'),
+    ready: Promise.resolve(),
+    warn: () => {},
+  })
+
+  assert.deepEqual(await captured.list({ cwd: '/work/app' }), [])
+  const other = await captured.list({ cwd: '/other' })
+  assert.equal(other.length, 1)
+  assert.equal(other[0].name, 'beta')
 })

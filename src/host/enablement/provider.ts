@@ -61,6 +61,14 @@ export interface OverrideProviderOptions {
    * an `enabled` override would silently do nothing.
    */
   readonly homes: () => readonly string[]
+  /**
+   * Whether a workspace's overrides are paused.
+   *
+   * A retired configuration that is waiting for a restore answer must not reach
+   * the model: the user has not decided yet, and silently applying it would
+   * answer the question for them.
+   */
+  readonly paused: (workspaceRoot: string) => boolean
   /** Await the store's initial load before the first lookup. */
   readonly ready: Promise<void>
   readonly warn: (message: string) => void
@@ -183,7 +191,7 @@ export function registerOverrideProvider(
   ctx: ProviderContext,
   options: OverrideProviderOptions,
 ): OverrideProviderHandle {
-  const { store, readSkill, homes: readHomes, ready, warn } = options
+  const { store, readSkill, homes: readHomes, paused, ready, warn } = options
 
   let control: ProviderControl | null = null
 
@@ -234,6 +242,7 @@ export function registerOverrideProvider(
       if (records.length === 0) return []
 
       const root = path.resolve(cwd)
+      if (paused(root)) return []
       const globalRoots = readHomes()
       const candidates: Candidate[] = []
       for (const record of records) {

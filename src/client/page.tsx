@@ -95,6 +95,12 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
         onPayload={setPayload}
         noticeEnabled={settings === undefined ? true : settings.notices.workspaceDisable}
         onSilenceNotice={() => saveSettings({ notices: { workspaceDisable: false } })}
+        onRestore={(root, restore) => {
+          void api
+            .restore(root, restore)
+            .then(() => refresh())
+            .catch(() => refresh())
+        }}
       />
 
       {dialog === undefined ? null : dialog.kind === 'settings' ? (

@@ -17,8 +17,36 @@ import path from 'node:path'
 import { isSkillSource, type OverrideMemory, type OverrideRecord, type OverrideValue } from '../../shared/types.js'
 import { writeDocumentAtomic } from './atomic.js'
 
-/** Version of the on-disk document. */
-const FORMAT_VERSION = 1
+/**
+ * Version of the on-disk document.
+ *
+ * v2 adds `roots`: the workspace-level bookkeeping that decides whether an
+ * override is active, retired or waiting for a restore decision. A v1 document
+ * still loads; its roots are re-registered on the next reconciliation.
+ */
+const FORMAT_VERSION = 2
+
+/** Workspace-level bookkeeping stored beside the overrides. */
+export interface RootRecord {
+  /** The workspace root, as it was first recorded. */
+  readonly root: string
+  /** The GUI title at the last reconciliation. */
+  readonly title?: string
+  /** When the root was first (or last) seen in the workspace registry. */
+  readonly registeredAt?: number
+  /** When the root disappeared from the registry; the retention clock. */
+  readonly retiredAt?: number
+  /** When the user was last asked whether to restore. */
+  readonly promptedAt?: number
+}
+
+/** A root patch; a null member clears the field. */
+export interface RootPatch {
+  readonly title?: string | null
+  readonly registeredAt?: number | null
+  readonly retiredAt?: number | null
+  readonly promptedAt?: number | null
+}
 
 /** Documents larger than this are refused rather than parsed. */
 const MAX_FILE_BYTES = 4 * 1024 * 1024
@@ -35,6 +63,13 @@ interface StoredDocument {
     provider?: string
     path?: string
     source?: string
+  }>
+  roots?: Array<{
+    root: string
+    title?: string
+    registeredAt?: number
+    retiredAt?: number
+    promptedAt?: number
   }>
 }
 
@@ -86,6 +121,8 @@ function recordKey(workspaceRoot: string, name: string): string {
 export class OverrideStore {
   readonly filePath: string | null
   private readonly records = new Map<string, OverrideRecord>()
+  /** Workspace-level bookkeeping, keyed by the normalized root. */
+  private readonly rootRecords = new Map<string, RootRecord>()
   private loaded = false
   private lastError: string | null = null
   /** Serializes writes so two concurrent toggles cannot interleave. */
@@ -128,9 +165,17 @@ export class OverrideStore {
       return
     }
 
+    const parsed = parseDocument(text)
     this.records.clear()
-    for (const record of parseDocument(text)) {
+    for (const record of parsed.records) {
       this.records.set(recordKey(record.workspaceRoot, record.name), record)
+    }
+    this.rootRecords.clear()
+    for (const root of parsed.roots) {
+      // Metadata without overrides has nothing to retain; drop it so a cleared
+      // workspace never leaves a tombstone behind.
+      if (!this.hasRecordsFor(root.root)) continue
+      this.rootRecords.set(normalizeWorkspaceRoot(root.root), root)
     }
   }
 
@@ -162,6 +207,7 @@ export class OverrideStore {
       const key = recordKey(workspaceRoot, name)
       if (value === 'default') {
         if (!this.records.delete(key)) return
+        if (!this.hasRecordsFor(workspaceRoot)) this.rootRecords.delete(normalizeWorkspaceRoot(workspaceRoot))
       } else {
         const existing = this.records.get(key)
         if (existing !== undefined && existing.value === value) {
@@ -213,6 +259,72 @@ export class OverrideStore {
     return [...this.records.values()]
   }
 
+  /** Every root with recorded bookkeeping. */
+  roots(): RootRecord[] {
+    return [...this.rootRecords.values()]
+  }
+
+  /** The bookkeeping for one workspace, when it has any. */
+  rootOf(workspaceRoot: string): RootRecord | undefined {
+    return this.rootRecords.get(normalizeWorkspaceRoot(workspaceRoot))
+  }
+
+  /**
+   * Change one root's bookkeeping and persist it.
+   *
+   * @param workspaceRoot - the workspace the record belongs to.
+   * @param patch - fields to set; a null member clears the field.
+   */
+  async updateRoot(workspaceRoot: string, patch: RootPatch): Promise<void> {
+    await this.runQueued(async () => {
+      const key = normalizeWorkspaceRoot(workspaceRoot)
+      const current = this.rootRecords.get(key)
+      const base: RootRecord = current ?? { root: path.resolve(workspaceRoot) }
+      const next = applyRootPatch(base, patch)
+      if (current !== undefined && JSON.stringify(next) === JSON.stringify(current)) return
+      this.rootRecords.set(key, next)
+      await this.flush()
+    })
+  }
+
+  /**
+   * Drop one workspace's overrides and bookkeeping.
+   *
+   * @param workspaceRoot - the workspace to forget.
+   */
+  async deleteRoot(workspaceRoot: string): Promise<void> {
+    await this.runQueued(async () => {
+      const wanted = normalizeWorkspaceRoot(workspaceRoot)
+      let changed = false
+      for (const [key, record] of [...this.records]) {
+        if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue
+        this.records.delete(key)
+        changed = true
+      }
+      if (this.rootRecords.delete(wanted)) changed = true
+      if (changed) await this.flush()
+    })
+  }
+
+  /** Run one mutation inside the serialized write chain. */
+  private async runQueued(run: () => Promise<void>): Promise<void> {
+    const next = this.queue.then(run, run)
+    this.queue = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    await next
+  }
+
+  /** Whether any override is recorded for a root. */
+  private hasRecordsFor(workspaceRoot: string): boolean {
+    const wanted = normalizeWorkspaceRoot(workspaceRoot)
+    for (const record of this.records.values()) {
+      if (normalizeWorkspaceRoot(record.workspaceRoot) === wanted) return true
+    }
+    return false
+  }
+
   /**
    * Overrides that apply to one workspace.
    *
@@ -240,26 +352,32 @@ export class OverrideStore {
         value: record.value,
         ...memoryOf(record),
       })),
+      roots: [...this.rootRecords.values()],
     }
     const payload = `${JSON.stringify(document, null, 2)}\n`
     await writeDocumentAtomic(this.filePath, payload)
   }
 }
 
+/** What a durable document yields. */
+interface ParsedDocument {
+  readonly records: OverrideRecord[]
+  readonly roots: RootRecord[]
+}
+
 /** Parse a durable document, discarding anything malformed. */
-function parseDocument(text: string): OverrideRecord[] {
+function parseDocument(text: string): ParsedDocument {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
-    return []
+    return { records: [], roots: [] }
   }
-  if (typeof parsed !== 'object' || parsed === null) return []
-  const overrides = (parsed as { overrides?: unknown }).overrides
-  if (!Array.isArray(overrides)) return []
+  if (typeof parsed !== 'object' || parsed === null) return { records: [], roots: [] }
+  const document = parsed as { overrides?: unknown; roots?: unknown }
 
   const records: OverrideRecord[] = []
-  for (const entry of overrides as unknown[]) {
+  for (const entry of Array.isArray(document.overrides) ? (document.overrides as unknown[]) : []) {
     if (typeof entry !== 'object' || entry === null) continue
     const {
       workspaceRoot,
@@ -285,7 +403,36 @@ function parseDocument(text: string): OverrideRecord[] {
       ...(isSkillSource(source) ? { source } : {}),
     })
   }
-  return records
+
+  const roots: RootRecord[] = []
+  for (const entry of Array.isArray(document.roots) ? (document.roots as unknown[]) : []) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const { root, title, registeredAt, retiredAt, promptedAt } = entry as Record<string, unknown>
+    if (typeof root !== 'string' || root === '') continue
+    roots.push({
+      root,
+      ...(typeof title === 'string' && title !== '' ? { title } : {}),
+      ...(isStamp(registeredAt) ? { registeredAt } : {}),
+      ...(isStamp(retiredAt) ? { retiredAt } : {}),
+      ...(isStamp(promptedAt) ? { promptedAt } : {}),
+    })
+  }
+  return { records, roots }
+}
+
+/** True when a value is a usable epoch-millisecond stamp. */
+function isStamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+}
+
+/** Apply a patch to a root record, deleting cleared members. */
+function applyRootPatch(base: RootRecord, patch: RootPatch): RootRecord {
+  const next: Record<string, unknown> = { ...base }
+  for (const [field, value] of Object.entries(patch)) {
+    if (value === null) delete next[field]
+    else if (value !== undefined) next[field] = value
+  }
+  return next as unknown as RootRecord
 }
 
 /** Strip explicit undefined members so a spread cannot erase a known value. */

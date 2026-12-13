@@ -1,0 +1,205 @@
+/**
+ * Workspace configuration lifecycle.
+ *
+ * Overrides belong to a GUI workspace, and a workspace can be removed from the
+ * registry while its overrides stay on disk. This module decides what happens to
+ * them:
+ *
+ * - a root that disappears from the registry is **retired**: its clock starts and
+ *   it stays usable for any live session still working in that directory;
+ * - a retired root that is registered again is **paused** and asks the user
+ *   whether to restore it, because silently re-activating an old configuration
+ *   would answer the question for them;
+ * - a retired root is **purged** once the retention window passes and no live
+ *   session uses its directory (that deferral is deliberate: deleting under a
+ *   running session would change its skills behind its back);
+ * - a root that was never registered (a session cwd only) is left alone: nothing
+ *   proves it was a workspace, so it is only ever cleaned explicitly.
+ *
+ * Reconciliation is lazy by design: it runs on host start, on `GET /list` and on
+ * `GET /settings`. A background timer would add wake-up and clock-skew logic for
+ * a deletion that nobody can observe until the panel opens anyway.
+ *
+ * @module dsh-plugin-manager/host/lifecycle
+ */
+
+import type { RestorableInfo } from '../shared/types.js'
+import type { OverrideStore, RootRecord } from './store/override-store.js'
+import { normalizeWorkspaceRoot } from './store/override-store.js'
+import type { SettingsStore } from './store/settings-store.js'
+
+/** One day, the unit retention is expressed in. */
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** A workspace as the registry sees it. */
+export interface RegistryWorkspace {
+  readonly root: string
+  readonly title?: string
+}
+
+/** What the lifecycle needs from its host. */
+export interface LifecycleDeps {
+  readonly store: OverrideStore
+  readonly settings: SettingsStore
+  /** Registered workspaces, in display order. */
+  readonly registry: () => readonly RegistryWorkspace[]
+  /** Directories live sessions are using; deletion waits for them. */
+  readonly sessionCwds: () => readonly string[]
+  readonly now: () => number
+  readonly warn: (message: unknown) => void
+}
+
+/** The surface the catalog, the provider and the routes share. */
+export interface Lifecycle {
+  /** Reconcile registrations and purge expired roots. */
+  run(): Promise<void>
+  /** Whether a root's overrides are paused until the restore question is answered. */
+  isPaused(workspaceRoot: string): boolean
+  /** The restore question for one root, when it is pending. */
+  restorable(workspaceRoot: string): RestorableInfo | null
+  /** Answer the restore question; `false` keeps the countdown running. */
+  decide(workspaceRoot: string, restore: boolean): Promise<void>
+}
+
+/** Readable message from an unknown thrown value. */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Create the lifecycle.
+ *
+ * @param deps - the store, settings, registry and session readers.
+ * @returns the lifecycle surface.
+ */
+export function createLifecycle(deps: LifecycleDeps): Lifecycle {
+  /** Registered workspaces keyed by their normalized root. */
+  const registered = (): Map<string, RegistryWorkspace> => {
+    const map = new Map<string, RegistryWorkspace>()
+    for (const entry of deps.registry()) {
+      if (typeof entry.root !== 'string' || entry.root === '') continue
+      map.set(normalizeWorkspaceRoot(entry.root), entry)
+    }
+    return map
+  }
+
+  /** Live session directories, normalized. */
+  const liveDirectories = (): Set<string> => {
+    const set = new Set<string>()
+    for (const cwd of deps.sessionCwds()) {
+      if (typeof cwd !== 'string' || cwd === '') continue
+      set.add(normalizeWorkspaceRoot(cwd))
+    }
+    return set
+  }
+
+  /** Retention in milliseconds; zero means "delete as soon as it is retired". */
+  const retainMs = (): number => {
+    const { retention } = deps.settings.get()
+    return retention.enabled ? Math.max(1, retention.days) * DAY_MS : 0
+  }
+
+  const reconcile = async (): Promise<void> => {
+    const registry = registered()
+    const sessions = liveDirectories()
+    const now = deps.now()
+    const retaining = retainMs()
+
+    // A record written before the first reconciliation has no bookkeeping yet;
+    // it still counts, so a v1 document (or a direct API write) is adopted
+    // instead of being invisible to retention forever.
+    const known = new Map<string, RootRecord>()
+    for (const record of deps.store.roots()) known.set(normalizeWorkspaceRoot(record.root), record)
+    for (const record of deps.store.all()) {
+      const key = normalizeWorkspaceRoot(record.workspaceRoot)
+      if (!known.has(key)) known.set(key, { root: record.workspaceRoot })
+    }
+
+    for (const record of known.values()) {
+      const key = normalizeWorkspaceRoot(record.root)
+      const live = registry.get(key)
+
+      if (live !== undefined) {
+        // The root is a GUI workspace again: refresh what the registry knows.
+        const patch: {
+          registeredAt?: number
+          title?: string
+        } = {}
+        if (record.registeredAt === undefined) patch.registeredAt = now
+        if (live.title !== undefined && live.title !== record.title) patch.title = live.title
+        if (Object.keys(patch).length > 0) await deps.store.updateRoot(record.root, patch)
+        continue
+      }
+
+      // Never registered: a session-cwd-only root. Only explicit cleanup touches it.
+      if (record.registeredAt === undefined) continue
+
+      // Retention switched off: remove immediately, but never under a live session.
+      if (retaining === 0) {
+        if (!sessions.has(key)) await deps.store.deleteRoot(record.root)
+        continue
+      }
+
+      if (record.retiredAt === undefined) {
+        // Start the clock and forget the previous prompt: the next registration
+        // is a new event and deserves a new question.
+        await deps.store.updateRoot(record.root, { retiredAt: now, promptedAt: null })
+        continue
+      }
+
+      if (now - record.retiredAt < retaining) continue
+      if (sessions.has(key)) continue
+      await deps.store.deleteRoot(record.root)
+    }
+  }
+
+  return {
+    async run(): Promise<void> {
+      try {
+        await reconcile()
+      } catch (error) {
+        deps.warn(`skill-manager: lifecycle reconciliation failed: ${messageOf(error)}`)
+      }
+    },
+
+    isPaused(workspaceRoot: string): boolean {
+      const record = deps.store.rootOf(workspaceRoot)
+      if (record === undefined || record.retiredAt === undefined) return false
+      return registered().has(normalizeWorkspaceRoot(workspaceRoot))
+    },
+
+    restorable(workspaceRoot: string): RestorableInfo | null {
+      const record = deps.store.rootOf(workspaceRoot)
+      if (record === undefined || record.retiredAt === undefined) return null
+      if (!registered().has(normalizeWorkspaceRoot(workspaceRoot))) return null
+      const { retention } = deps.settings.get()
+      // With retention off there is nothing to restore.
+      if (!retention.enabled) return null
+      const expiresAt = record.retiredAt + Math.max(1, retention.days) * DAY_MS
+      const remainingDays = Math.max(0, Math.ceil((expiresAt - deps.now()) / DAY_MS))
+      return {
+        root: record.root,
+        title: record.title ?? null,
+        retiredAt: record.retiredAt,
+        expiresAt,
+        remainingDays,
+        prompted: record.promptedAt !== undefined,
+      }
+    },
+
+    async decide(workspaceRoot: string, restore: boolean): Promise<void> {
+      const record = deps.store.rootOf(workspaceRoot)
+      if (record === undefined) return
+      const now = deps.now()
+      if (restore) {
+        await deps.store.updateRoot(workspaceRoot, { retiredAt: null, promptedAt: null, registeredAt: now })
+        return
+      }
+      // Declining means the old configuration is not wanted. Deleting it now is
+      // the honest reading: keeping it would leave a workspace whose overrides
+      // are paused (invisible) and whose writes are refused (unusable). The
+      // retention clock only matters while the workspace stays unregistered.
+      await deps.store.deleteRoot(workspaceRoot)
+    },
+  }
+}

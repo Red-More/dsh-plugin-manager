@@ -156,6 +156,30 @@ export interface ListPayload {
   readonly stats: CatalogStats
   readonly groups: readonly SkillGroup[]
   readonly warnings: readonly string[]
+  /**
+   * The workspace's retired configuration, waiting for a restore decision.
+   *
+   * Present only when the workspace is registered again while its overrides are
+   * still inside the retention window; the overrides are paused until the user
+   * answers, so `groups` deliberately shows them as if no override existed.
+   */
+  readonly restorable: RestorableInfo | null
+}
+
+/** One retired workspace configuration that can still be brought back. */
+export interface RestorableInfo {
+  /** The workspace root the configuration belongs to. */
+  readonly root: string
+  /** Display title, when one was remembered. */
+  readonly title: string | null
+  /** When the workspace was removed and the retention window started. */
+  readonly retiredAt: number
+  /** When the configuration will be deleted. */
+  readonly expiresAt: number
+  /** Whole days left, rounded up; zero on the last day. */
+  readonly remainingDays: number
+  /** Whether this registration has already asked the user. */
+  readonly prompted: boolean
 }
 
 /** `GET /read` response. */

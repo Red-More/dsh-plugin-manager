@@ -88,6 +88,7 @@ export const CSS = `
 .dsm-banner[data-tone="warn"]{border-color:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-state-warn-primary)}
 .dsm-banner[data-tone="error"]{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
 .dsm-banner[data-tone="ok"]{border-color:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-state-success-primary)}
+.dsm-bannerActions{margin-left:auto;display:flex;gap:4px;flex:none;align-items:center}
 .dsm-empty{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:32px 16px;text-align:center;color:var(--dsw-alias-label-tertiary);font-size:12.5px}
 .dsm-emptyPanel{margin-top:8px}
 .dsm-emptyTitle{color:var(--dsw-alias-label-secondary);font-size:13.5px;font-weight:600}
@@ -184,6 +185,7 @@ export const CSS = `
 .dsm-noteList{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
 .dsm-input,.dsm-textarea{font:inherit;font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);outline:none;box-sizing:border-box;width:100%}
 .dsm-input:focus,.dsm-textarea:focus{border-color:var(--dsw-alias-label-secondary)}
+.dsm-days{width:64px;flex:none}
 .dsm-textarea{min-height:120px;resize:vertical;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.6}
 .dsm-hint{font-size:11px;color:var(--dsw-alias-label-tertiary)}
 .dsm-hintError{font-size:11px;color:var(--dsw-alias-state-error-primary)}

@@ -12,6 +12,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { FilterRow, SearchBox } from '../../src/client/components/filters.js'
 import { PanelHeader } from '../../src/client/components/header.js'
+import { RestoreBanner } from '../../src/client/components/restore-banner.js'
 import { SkillGroupSection } from '../../src/client/components/skill-group.js'
 import { TopNav } from '../../src/client/components/top-nav.js'
 import { CSS } from '../../src/client/styles.js'
@@ -144,6 +145,15 @@ const header = renderToStaticMarkup(
   }),
 )
 
+const restoreBanner = renderToStaticMarkup(
+  createElement(RestoreBanner, {
+    info: { root: '/work/app', title: 'my-app', retiredAt: 1, expiresAt: 2, remainingDays: 5, prompted: false },
+    busy: false,
+    tt,
+    onDecide: noop,
+  }),
+)
+
 const nav = renderToStaticMarkup(createElement(TopNav, { active: 'skills', tt, onChange: noop }))
 const search = renderToStaticMarkup(createElement(SearchBox, { value: '', tt, onChange: noop }))
 const filters = renderToStaticMarkup(
@@ -181,8 +191,9 @@ const html = `<!doctype html>
       <span class="dsm-spacer"></span>
       <select class="dsm-select"><option>my-app</option><option>website</option></select>
     </div>
-    <div class="dsm-body"><div class="dsm-main">
+  <div class="dsm-body"><div class="dsm-main">
       ${header}
+      ${restoreBanner}
       ${search}
       ${filters}
       <div class="dsm-list">

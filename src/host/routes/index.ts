@@ -25,6 +25,7 @@ import { parseSettingsPatch } from '../../shared/settings.js'
 import { parseFrontmatter, serializeFrontmatter, withModelInvocation } from '../frontmatter/index.js'
 import { destinationRoot, prepareFromFolder, prepareFromGithub, prepareFromZip, writeBundle } from '../install/index.js'
 import type { Catalog } from '../catalog.js'
+import type { Lifecycle } from '../lifecycle.js'
 import type { OverrideStore } from '../store/override-store.js'
 import type { SettingsStore } from '../store/settings-store.js'
 import {
@@ -42,6 +43,7 @@ export interface RouteDeps {
   readonly storeReady: Promise<void>
   readonly settingsStore: SettingsStore
   readonly settingsReady: Promise<void>
+  readonly lifecycle: Lifecycle
   readonly dshHome: string
   readonly agentsHome: string
   /** The workspace the panel is showing, before an explicit override. */
@@ -101,6 +103,9 @@ export function createRoutes(deps: RouteDeps): Route[] {
 
   const list = wrap(async (_request, response, url) => {
     await deps.settingsReady
+    // Lazy lifecycle pass: retirement, purge and restore state are current by
+    // the time the payload leaves.
+    await deps.lifecycle.run()
     const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, 'workspace'))
     await deps.storeReady
     writeJson(response, 200, await deps.catalog.build(workspace))
@@ -133,7 +138,30 @@ export function createRoutes(deps: RouteDeps): Route[] {
       writeJson(response, 200, await deps.settingsStore.update(parsed.patch))
       return
     }
+    await deps.lifecycle.run()
     writeJson(response, 200, deps.settingsStore.get())
+  })
+
+  /**
+   * Answer the restore question for one retired workspace.
+   *
+   * Restoring re-activates the overrides immediately; declining keeps the
+   * retention countdown running and stops asking.
+   */
+  const restore = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX)
+    if (body === null) throw new RouteError(400, 'invalid JSON body')
+    const rawRoot = body['root']
+    if (typeof rawRoot !== 'string' || !path.isAbsolute(rawRoot)) {
+      throw new RouteError(400, 'root must be an absolute path')
+    }
+    const decision = body['restore']
+    if (typeof decision !== 'boolean') throw new RouteError(400, 'restore must be a boolean')
+    await deps.storeReady
+    await deps.settingsReady
+    await deps.lifecycle.decide(path.resolve(rawRoot), decision)
+    deps.invalidate()
+    writeJson(response, 200, { root: path.resolve(rawRoot), restored: decision })
   })
 
   const read = wrap(async (_request, response, url) => {
@@ -239,6 +267,11 @@ export function createRoutes(deps: RouteDeps): Route[] {
     }
 
     const workspace = await resolveWorkspace(deps, body['workspace'])
+    // A retired configuration is paused until the user answers; writing now
+    // would create an override nobody can see take effect.
+    if (deps.lifecycle.isPaused(workspace)) {
+      throw new RouteError(409, 'this workspace has a retired configuration; restore or discard it first')
+    }
     // Enabling per workspace needs a body the shadow provider can serve; it
     // historically accepted a missing file and did nothing, which looked broken.
     if (override === 'enabled') {
@@ -401,6 +434,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
     { path: ROUTES.list, handler: list },
     { path: ROUTES.workspaces, handler: workspaces },
     { path: ROUTES.settings, handler: settings },
+    { path: ROUTES.restore, handler: restore },
     { path: ROUTES.read, handler: read },
     { path: ROUTES.browse, handler: browse },
     { path: ROUTES.setGlobal, handler: setGlobal },

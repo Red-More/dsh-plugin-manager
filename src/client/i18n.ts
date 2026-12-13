@@ -57,6 +57,15 @@ export type MessageKey =
   | 'settings.notices.on'
   | 'settings.notices.off'
   | 'settings.notices.hint'
+  | 'settings.retention'
+  | 'settings.retentionHint'
+  | 'settings.retention.keep'
+  | 'settings.retention.drop'
+  | 'settings.retention.days'
+  | 'settings.retention.custom'
+  | 'settings.retention.preset'
+  | 'settings.retention.forever'
+  | 'settings.retention.dropHint'
   // notices
   | 'notice.disable.title'
   | 'notice.disable.global'
@@ -64,6 +73,13 @@ export type MessageKey =
   | 'notice.disable.hint'
   | 'notice.disable.ack'
   | 'notice.disable.silence'
+  // restoring a retired workspace configuration
+  | 'restore.title'
+  | 'restore.body'
+  | 'restore.hint'
+  | 'restore.confirm'
+  | 'restore.discard'
+  | 'restore.banner'
   // groups and rows
   | 'group.workspace-dsh'
   | 'group.workspace-agents'
@@ -206,6 +222,15 @@ export const zh: Dictionary = {
   'settings.notices.on': '显示',
   'settings.notices.off': '关闭',
   'settings.notices.hint': '关闭后不再弹出这条提示；随时可以在这里重新打开。',
+  'settings.retention': '工作区配置保留',
+  'settings.retentionHint': '工作区从 GUI 移除后，它的技能配置会保留一段时间；这期间使用该目录的会话仍会应用这些配置。',
+  'settings.retention.keep': '保留',
+  'settings.retention.drop': '不保留',
+  'settings.retention.days': '保留天数',
+  'settings.retention.custom': '1–365 天',
+  'settings.retention.preset': '{days} 天',
+  'settings.retention.forever': '不提供永久保留：到期且没有会话使用该目录后自动删除。',
+  'settings.retention.dropHint': '不保留会在工作区被移除后立即删除配置（有会话正在使用该目录时仍会等待）。',
 
   'notice.disable.title': '工作区禁用的效果',
   'notice.disable.global': '全局禁用只关闭模型调用，仍可在输入框用 /技能名 手动调用。',
@@ -213,6 +238,13 @@ export const zh: Dictionary = {
   'notice.disable.hint': '这是刻意取舍，避免留下一个点了会报错的调用入口。',
   'notice.disable.ack': '知道了',
   'notice.disable.silence': '不再提示',
+
+  'restore.title': '恢复工作区配置？',
+  'restore.body': '这个工作区的旧技能配置还在保留期内，还剩 {days} 天；到期后会自动删除。',
+  'restore.hint': '恢复后旧配置立即生效；放弃则删除旧配置，工作区按当前状态继续。',
+  'restore.confirm': '恢复',
+  'restore.discard': '放弃',
+  'restore.banner': '该工作区的旧配置待处理（还剩 {days} 天）：',
 
   'group.workspace-dsh': '当前工作区 .dsh/skills',
   'group.workspace-agents': '当前工作区 .agents/skills',
@@ -353,6 +385,15 @@ export const en: Dictionary = {
   'settings.notices.on': 'Show',
   'settings.notices.off': 'Hide',
   'settings.notices.hint': 'When hidden this notice never pops up again until you turn it back on here.',
+  'settings.retention': 'Workspace retention',
+  'settings.retentionHint': 'When a workspace is removed from the GUI its skill configuration is kept for a while, and sessions working in that directory keep applying it.',
+  'settings.retention.keep': 'Keep',
+  'settings.retention.drop': 'Do not keep',
+  'settings.retention.days': 'Retention (days)',
+  'settings.retention.custom': '1–365 days',
+  'settings.retention.preset': '{days} days',
+  'settings.retention.forever': 'There is no permanent retention: the configuration is deleted once the window passes and no session uses the directory.',
+  'settings.retention.dropHint': 'Without retention the configuration is deleted as soon as the workspace is removed (a live session still defers it).',
 
   'notice.disable.title': 'What workspace disable does',
   'notice.disable.global': 'A global disable only turns off model invocation; /name still works.',
@@ -360,6 +401,13 @@ export const en: Dictionary = {
   'notice.disable.hint': 'That is deliberate: leaving /name available would open an entry that fails when it loads.',
   'notice.disable.ack': 'Got it',
   'notice.disable.silence': 'Do not show again',
+
+  'restore.title': 'Restore this workspace configuration?',
+  'restore.body': 'The old skill configuration for this workspace is still inside its retention window, {days} days left before it is deleted.',
+  'restore.hint': 'Restoring re-activates the old configuration; discarding deletes it and keeps the workspace as it is now.',
+  'restore.confirm': 'Restore',
+  'restore.discard': 'Discard',
+  'restore.banner': 'This workspace has an old configuration waiting ({days} days left):',
 
   'group.workspace-dsh': 'Workspace .dsh/skills',
   'group.workspace-agents': 'Workspace .agents/skills',

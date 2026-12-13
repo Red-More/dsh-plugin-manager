@@ -14,6 +14,9 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  RETENTION_DAYS_MAX,
+  RETENTION_DAYS_MIN,
+  RETENTION_PRESETS,
   WORKSPACE_RULES,
   mergeSettings,
   type Settings,
@@ -38,6 +41,52 @@ export interface SettingsFormProps {
   readonly error: string | undefined
   readonly tt: Translate
   readonly onChange: (patch: SettingsPatch) => void
+}
+
+/** Props for the retention-days field. */
+interface RetentionDaysProps {
+  readonly days: number
+  readonly busy: boolean
+  readonly tt: Translate
+  readonly onChange: (days: number) => void
+}
+
+/**
+ * A number field that commits on blur or Enter.
+ *
+ * Typing must not save on every keystroke: `1` is a valid window while `12` is
+ * being typed, and a half-typed value should never reach the host. An invalid
+ * entry snaps back to the stored value instead of being rejected by the route.
+ */
+function RetentionDays({ days, busy, tt, onChange }: RetentionDaysProps): ReactNode {
+  const [draft, setDraft] = useState(() => String(days))
+  useEffect(() => setDraft(String(days)), [days])
+
+  const commit = (): void => {
+    const parsed = Number.parseInt(draft, 10)
+    if (!Number.isInteger(parsed) || parsed < RETENTION_DAYS_MIN || parsed > RETENTION_DAYS_MAX) {
+      setDraft(String(days))
+      return
+    }
+    if (parsed !== days) onChange(parsed)
+  }
+
+  return (
+    <input
+      className="dsm-input dsm-days"
+      type="number"
+      min={RETENTION_DAYS_MIN}
+      max={RETENTION_DAYS_MAX}
+      value={draft}
+      disabled={busy}
+      aria-label={tt('settings.retention.days')}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+    />
+  )
 }
 
 /**
@@ -108,6 +157,62 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
           </button>
         </div>
         <p className="dsm-hint">{tt('settings.notices.hint')}</p>
+      </section>
+
+      <section className="dsm-settingsSection">
+        <h4 className="dsm-settingsTitle">{tt('settings.retention')}</h4>
+        <p className="dsm-hint">{tt('settings.retentionHint')}</p>
+        <div className="dsm-tabs" role="group" aria-label={tt('settings.retention')}>
+          <button
+            type="button"
+            className="dsm-tabBtn"
+            data-active={settings.retention.enabled ? 'true' : undefined}
+            aria-pressed={settings.retention.enabled}
+            disabled={busy}
+            onClick={() => props.onChange({ retention: { enabled: true } })}
+          >
+            {tt('settings.retention.keep')}
+          </button>
+          <button
+            type="button"
+            className="dsm-tabBtn"
+            data-active={settings.retention.enabled ? undefined : 'true'}
+            aria-pressed={!settings.retention.enabled}
+            disabled={busy}
+            onClick={() => props.onChange({ retention: { enabled: false } })}
+          >
+            {tt('settings.retention.drop')}
+          </button>
+        </div>
+        {settings.retention.enabled ? (
+          <div className="dsm-field">
+            <span className="dsm-label">{tt('settings.retention.days')}</span>
+            <div className="dsm-chipGroup">
+              {RETENTION_PRESETS.map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  className="dsm-chip"
+                  data-active={settings.retention.days === days ? 'true' : undefined}
+                  disabled={busy}
+                  onClick={() => props.onChange({ retention: { enabled: true, days } })}
+                >
+                  {tt('settings.retention.preset', { days })}
+                </button>
+              ))}
+              <RetentionDays
+                days={settings.retention.days}
+                busy={busy}
+                tt={tt}
+                onChange={(days) => props.onChange({ retention: { enabled: true, days } })}
+              />
+              <span className="dsm-hint">{tt('settings.retention.custom')}</span>
+            </div>
+          </div>
+        ) : (
+          <p className="dsm-hint">{tt('settings.retention.dropHint')}</p>
+        )}
+        <p className="dsm-hint">{tt('settings.retention.forever')}</p>
       </section>
 
       <p className="dsm-hint">{tt('settings.storageHint')}</p>

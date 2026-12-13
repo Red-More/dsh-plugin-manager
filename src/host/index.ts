@@ -18,6 +18,7 @@ import { parseFrontmatter } from './frontmatter/index.js'
 import { createCatalog } from './catalog.js'
 import { registerOverrideProvider, type OverrideProviderHandle, type SkillBody } from './enablement/provider.js'
 import { getLoader, type HostContext } from './cordis.js'
+import { createLifecycle } from './lifecycle.js'
 import { createRoutes } from './routes/index.js'
 import { resolveRoots } from './scan/index.js'
 import { OverrideStore } from './store/override-store.js'
@@ -170,6 +171,20 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     return best?.cwd ?? null
   }
 
+  /** Every directory a known session works in; used to defer deletion (O1). */
+  const sessionCwds = (): readonly string[] => {
+    const seen = new Set<string>()
+    try {
+      for (const session of ctx.sessions?.list() ?? []) {
+        const cwd = session.header?.cwd
+        if (typeof cwd === 'string' && cwd !== '') seen.add(cwd)
+      }
+    } catch {
+      // A composition without sessions simply defers nothing.
+    }
+    return [...seen]
+  }
+
   /** The workspace shown when a caller names none, following the settings rule. */
   const defaultWorkspace = (): string => {
     const chosen = chooseDefaultWorkspace({
@@ -225,11 +240,22 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     }).map((spec) => spec.root)
 
   // --------------------------------------------------------------- catalog
+  const lifecycle = createLifecycle({
+    store,
+    settings: settingsStore,
+    registry: () => registryEntries().map((entry) => ({ root: entry.root, title: entry.name })),
+    sessionCwds,
+    now: () => Date.now(),
+    warn,
+  })
+
   const catalog = createCatalog({
     dshHome,
     agentsHome,
     customSkillDirs,
     store,
+    paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
+    restorable: (workspaceRoot) => lifecycle.restorable(workspaceRoot),
     providedRows,
     listWorkspaces,
     warn,
@@ -280,7 +306,14 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     try {
       provider = registerOverrideProvider(
         { skills: ctx.skills },
-        { store, readSkill, homes: skillHomes, ready: storeReady, warn },
+        {
+          store,
+          readSkill,
+          homes: skillHomes,
+          paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
+          ready: storeReady,
+          warn,
+        },
       )
     } catch (error) {
       warn(`skill-manager: override provider registration failed: ${messageOf(error)}`)
@@ -297,6 +330,18 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   }, 'skill-manager: override provider')
 
   // ---------------------------------------------------------------- routes
+  // Reconcile once the durable documents are in memory: a workspace removed
+  // while the host was down still starts its retention clock on the next start.
+  ctx.effect(() => {
+    let alive = true
+    void Promise.all([storeReady, settingsReady])
+      .then(() => (alive ? lifecycle.run() : undefined))
+      .catch((error: unknown) => warn(`skill-manager: lifecycle failed: ${messageOf(error)}`))
+    return () => {
+      alive = false
+    }
+  }, 'skill-manager: lifecycle')
+
   ctx.effect(() => {
     const routes = createRoutes({
       catalog,
@@ -304,6 +349,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       storeReady,
       settingsStore,
       settingsReady,
+      lifecycle,
       dshHome,
       agentsHome,
       defaultWorkspace,

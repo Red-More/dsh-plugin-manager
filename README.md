@@ -68,6 +68,10 @@ plugin_manager install_bundle <path-to-this-repo>
   渲染都从行状态重建，因此状态变化绝不会留下过期选项。动作栏开头的胶囊标签指明
   决定该行的是哪一层，例如 `全局启用` 或 `当前工作区禁用`。
 - 全局动作还会清除工作区覆盖。否则覆盖项会继续决定该行，按钮看起来就像没有生效。
+- **工作区移除不等于配置丢失**：工作区从 GUI 移除后，它的技能配置会保留一段时间
+  （默认 7 天，可在设置里改为 30/60 天或 1–365 天，也可以关闭保留）。重新注册同一
+  目录时，面板会先询问是否恢复旧配置——确认前旧配置**暂停生效**；放弃则删除旧配置。
+  保留期到且没有会话使用该目录时自动删除；有会话仍在使用该目录时会推迟删除。
 
 当技能拥有可写文件时，主按钮作用于全局层：从 `全局启用` 或 `启用工作区` 出发会
 全局禁用，从 `全局禁用` 或 `禁用工作区` 出发会全局启用。随插件或 harness 一起分发
@@ -155,7 +159,7 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 56 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 64 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 

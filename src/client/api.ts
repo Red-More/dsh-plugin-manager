@@ -106,6 +106,8 @@ export interface Api {
   install(body: InstallBody): Promise<InstallResult>
   settings(): Promise<Settings>
   saveSettings(patch: SettingsPatch): Promise<Settings>
+  /** Answer the restore question for a retired workspace configuration. */
+  restore(root: string, restore: boolean): Promise<{ root: string; restored: boolean }>
 }
 
 /**
@@ -171,6 +173,13 @@ export function createApi(): Api {
         method: 'POST',
         body: JSON.stringify({ name, path, workspace }),
       })) as { trashed: string }
+    },
+
+    async restore(root, restore) {
+      return (await request(ROUTES.restore, {
+        method: 'POST',
+        body: JSON.stringify({ root, restore }),
+      })) as { root: string; restored: boolean }
     },
 
     async install(body) {

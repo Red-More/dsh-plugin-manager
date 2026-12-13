@@ -15,6 +15,8 @@ import { countRows, filterGroups } from './catalog-view.js'
 import { FilterRow, SearchBox } from './components/filters.js'
 import { PanelHeader } from './components/header.js'
 import { WorkspaceDisableNotice } from './components/notice-dialog.js'
+import { RestoreDialog } from './components/restore-dialog.js'
+import { RestoreBanner } from './components/restore-banner.js'
 import { SkillGroupSection, rowKey } from './components/skill-group.js'
 import { applyCommand, writesOf, type RowCommand } from './components/split-button.js'
 import { TabPlaceholder, TopNav } from './components/top-nav.js'
@@ -40,6 +42,8 @@ export interface SkillManagerPanelProps {
   readonly noticeEnabled: boolean
   /** Turn the notice off for good. */
   readonly onSilenceNotice: () => void
+  /** Answer the restore question for the workspace's retired configuration. */
+  readonly onRestore: (root: string, restore: boolean) => void
 }
 
 /** Counters shown before the first load. */
@@ -73,12 +77,31 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
   /** The workspace-disable notice for the current occurrence. */
   const [notice, setNotice] = useState(false)
+  /** Whether the restore question is on screen, and whether an answer is in flight. */
+  const [restoreOpen, setRestoreOpen] = useState(false)
+  const [restoreBusy, setRestoreBusy] = useState(false)
+  /** A root whose question was already dismissed this session. */
+  const dismissedRestore = useRef<string | null>(null)
 
   const generation = useRef(0)
   /** The list offset to restore, then the last one seen. */
   const remembered = useRef(initialView.scrollTop)
   const listNode = useRef<HTMLDivElement | null>(null)
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  /** The retired configuration waiting for an answer, when there is one. */
+  const restorable = payload?.restorable ?? null
+
+  /**
+   * Ask once per registration: the question opens automatically unless this
+   * session already dismissed it, and it stops once the user answered.
+   */
+  useEffect(() => {
+    setRestoreBusy(false)
+    if (restorable === null || restorable.prompted) return
+    if (dismissedRestore.current === restorable.root) return
+    setRestoreOpen(true)
+  }, [restorable])
 
   /**
    * Restore the remembered offset as soon as the list exists.
@@ -236,6 +259,12 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
    */
   const runCommand = useCallback(
     (skill: SkillRow, command: RowCommand): void => {
+      // Workspace overrides are paused until the restore question is answered;
+      // the route refuses the write, so ask first instead of surfacing an error.
+      if (restorable !== null) {
+        setRestoreOpen(true)
+        return
+      }
       // Explaining the stricter scope right when it was chosen: this is the only
       // action whose effect can surprise (it also closes `/name`).
       if (command.override === 'disabled' && props.noticeEnabled) setNotice(true)
@@ -272,9 +301,16 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
         writes.override === 'default' && writes.global === undefined,
       )
     },
-    [api, mutate, payload, props.noticeEnabled],
+    [api, mutate, payload, props.noticeEnabled, restorable],
   )
 
+  /** Answer the restore question; closing the dialog only postpones it. */
+  const decideRestore = (root: string, restore: boolean): void => {
+    dismissedRestore.current = root
+    setRestoreOpen(false)
+    setRestoreBusy(true)
+    props.onRestore(root, restore)
+  }
 
   const groups = useMemo(
     () => filterGroups(payload?.groups ?? [], { query, scope, status }),
@@ -378,6 +414,15 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
             onUpload={() => props.onOpenDialog({ kind: 'upload' })}
           />
 
+          {restorable === null ? null : (
+            <RestoreBanner
+              info={restorable}
+              busy={restoreBusy}
+              tt={tt}
+              onDecide={(restore) => decideRestore(restorable.root, restore)}
+            />
+          )}
+
           {topTab !== 'skills' ? (
             <TabPlaceholder tab={topTab} tt={tt} />
           ) : (
@@ -414,6 +459,19 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
             setNotice(false)
             props.onSilenceNotice()
           }}
+        />
+      ) : null}
+
+      {restoreOpen && restorable !== null ? (
+        <RestoreDialog
+          info={restorable}
+          busy={restoreBusy}
+          tt={tt}
+          onClose={() => {
+            dismissedRestore.current = restorable.root
+            setRestoreOpen(false)
+          }}
+          onDecide={(restore) => decideRestore(restorable.root, restore)}
         />
       ) : null}
     </div>

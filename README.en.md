@@ -85,6 +85,13 @@ This is what separates the panel from editing files by hand. Every skill has a
   `当前工作区禁用`.
 - A global action also clears the workspace override. Without that, the override
   would keep deciding the row and the button would appear to do nothing.
+- **Removing a workspace no longer throws its configuration away**: the
+  overrides are kept for a retention window (7 days by default; 30/60 or any
+  value from 1 to 365 in the settings, and retention can be switched off).
+  Registering the same directory again asks whether to restore the old
+  configuration — until you answer, it stays paused; discarding deletes it. Once
+  the window passes and no session uses the directory, it is deleted; a live
+  session in that directory defers the deletion.
 
 The main button acts on the global layer when the skill has a writable file: from
 `全局启用` or `启用工作区` it disables globally, and from `全局禁用` or
@@ -183,7 +190,7 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 56 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 64 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 

@@ -19,6 +19,8 @@ import { Dialog } from '../src/client/components/dialog.js'
 import { PanelHeader } from '../src/client/components/header.js'
 import { SettingsForm } from '../src/client/components/settings-dialog.js'
 import { WorkspaceDisableNotice } from '../src/client/components/notice-dialog.js'
+import { RestoreBanner } from '../src/client/components/restore-banner.js'
+import { RestoreDialog } from '../src/client/components/restore-dialog.js'
 import { DEFAULT_SETTINGS } from '../src/shared/settings.js'
 import { dictionaryFor, format } from '../src/client/hooks.js'
 
@@ -65,6 +67,7 @@ function payload() {
     workspaces: [{ root: '/work/app', name: 'app', active: true, missing: false }],
     stats: { total: 1, enabled: 1, disabled: 0 },
     warnings: [],
+    restorable: null,
     groups: [
       {
         source: 'global-dsh',
@@ -144,6 +147,7 @@ test('the panel renders without violating hook rules', () => {
       onPayload: () => {},
       noticeEnabled: false,
       onSilenceNotice: () => {},
+      onRestore: () => {},
     }),
   )
   assert.ok(html.includes('dsm-root'))
@@ -164,6 +168,7 @@ test('re-rendering with a new revision keeps the hook order stable', () => {
         onPayload: () => {},
         noticeEnabled: false,
         onSilenceNotice: () => {},
+        onRestore: () => {},
       }),
     )
   assert.ok(render(0).length > 0)
@@ -196,6 +201,7 @@ test('the panel starts from the remembered view instead of the workspace bucket'
         onPayload: () => {},
         noticeEnabled: false,
         onSilenceNotice: () => {},
+        onRestore: () => {},
       }),
     )
     // The restored source chip is the active one; the workspace chip is not.
@@ -216,6 +222,7 @@ test('the workspace picker offers only real workspaces', () => {
       onPayload: () => {},
       noticeEnabled: false,
       onSilenceNotice: () => {},
+      onRestore: () => {},
     }),
   )
   // An override belongs to exactly one workspace, so the picker must never
@@ -259,6 +266,46 @@ test('the settings form offers the starting-workspace rule', () => {
   assert.ok(html.includes('工作区禁用会同时关闭'))
   assert.ok(html.includes('aria-pressed="true">显示'))
   assert.ok(html.includes('aria-pressed="false">关闭'))
+  // Retention: presets plus a custom number field, and the warning that there is
+  // no permanent option.
+  assert.ok(html.includes('工作区配置保留'))
+  assert.ok(html.includes('7 天'))
+  assert.ok(html.includes('30 天'))
+  assert.ok(html.includes('60 天'))
+  assert.ok(html.includes('type="number"'))
+  assert.ok(html.includes('不提供永久保留'))
+})
+
+/** A configuration waiting for a restore answer. */
+const RESTORE = {
+  root: '/work/app',
+  title: 'app',
+  retiredAt: 1_700_000_000_000,
+  expiresAt: 1_700_000_000_000 + 3 * 86_400_000,
+  remainingDays: 3,
+  prompted: false,
+}
+
+test('the restore banner offers both answers', () => {
+  const html = renderToStaticMarkup(
+    createElement(RestoreBanner, { info: RESTORE, busy: false, tt, onDecide: () => {} }),
+  )
+  assert.ok(html.includes('还剩 3 天'))
+  assert.ok(html.includes('恢复'))
+  assert.ok(html.includes('放弃'))
+  assert.ok(html.includes('dsm-bannerActions'))
+})
+
+test('the restore dialog asks before re-activating a configuration', () => {
+  const html = renderToStaticMarkup(
+    createElement(RestoreDialog, { info: RESTORE, busy: false, tt, onClose: () => {}, onDecide: () => {} }),
+  )
+  assert.ok(html.includes('恢复工作区配置？'))
+  assert.ok(html.includes('还剩 3 天'))
+  // Both answers plus a "close" that only postpones the decision.
+  assert.ok(html.includes('恢复'))
+  assert.ok(html.includes('放弃'))
+  assert.ok(html.includes('关闭'))
 })
 
 test('the workspace-disable notice explains both scopes and can be silenced', () => {
