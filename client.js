@@ -272,7 +272,6 @@ var zh = {
   "status.label": "\u72B6\u6001\u7B5B\u9009",
   "filter.scope": "\u6765\u6E90\u7B5B\u9009",
   "workspace.label": "\u5DE5\u4F5C\u533A",
-  "workspace.all": "\u5168\u90E8\u5DE5\u4F5C\u533A",
   "workspace.missing": "\u76EE\u5F55\u4E0D\u5B58\u5728",
   "group.workspace-dsh": "\u5F53\u524D\u5DE5\u4F5C\u533A .dsh/skills",
   "group.workspace-agents": "\u5F53\u524D\u5DE5\u4F5C\u533A .agents/skills",
@@ -384,7 +383,6 @@ var en = {
   "status.label": "Status filter",
   "filter.scope": "Source filter",
   "workspace.label": "Workspace",
-  "workspace.all": "All workspaces",
   "workspace.missing": "directory missing",
   "group.workspace-dsh": "Workspace .dsh/skills",
   "group.workspace-agents": "Workspace .agents/skills",
@@ -1707,10 +1705,17 @@ function SkillManagerPanel(props) {
   const [rowErrors, setRowErrors] = (0, import_react8.useState)({});
   const generation = (0, import_react8.useRef)(0);
   const remembered = (0, import_react8.useRef)(initialView.scrollTop);
+  const listNode = (0, import_react8.useRef)(null);
   const scrollTimer = (0, import_react8.useRef)(null);
   const listRef = (0, import_react8.useCallback)((node) => {
+    listNode.current = node;
     if (node === null) return;
     if (remembered.current > 0) node.scrollTop = remembered.current;
+  }, []);
+  const selectWorkspace = (0, import_react8.useCallback)((root) => {
+    setWorkspaceSel(root);
+    remembered.current = 0;
+    if (listNode.current !== null) listNode.current.scrollTop = 0;
   }, []);
   const onListScroll = (0, import_react8.useCallback)((event) => {
     remembered.current = event.currentTarget.scrollTop;
@@ -1733,9 +1738,8 @@ function SkillManagerPanel(props) {
     saveViewState({ topTab, scope, status, workspace: workspaceSel, collapsed });
   }, [topTab, scope, status, workspaceSel, collapsed]);
   (0, import_react8.useEffect)(() => {
-    if (workspaceSel === "" || payload === void 0) return;
-    if (payload.workspaces.some((entry) => entry.root === workspaceSel)) return;
-    setWorkspaceSel("");
+    if (workspaceSel !== "" || payload === void 0) return;
+    setWorkspaceSel(payload.workspace);
   }, [payload, workspaceSel]);
   const fill = (0, import_react8.useCallback)(async () => {
     generation.current += 1;
@@ -1809,7 +1813,8 @@ function SkillManagerPanel(props) {
         description: skill.description,
         whenToUse: skill.whenToUse ?? void 0,
         provider: skill.provider,
-        path: skill.path ?? void 0
+        path: skill.path ?? void 0,
+        source: skill.source
       };
       void mutate(
         skill,
@@ -1886,17 +1891,16 @@ function SkillManagerPanel(props) {
     /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "dsm-topbar", children: [
       /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(TopNav, { active: topTab, tt, onChange: setTopTab }),
       /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "dsm-spacer" }),
-      /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
+      /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
         "select",
         {
           className: "dsm-select",
           "aria-label": tt("workspace.label"),
+          title: workspaceSel,
           value: workspaceSel,
-          onChange: (event) => setWorkspaceSel(event.target.value),
-          children: [
-            /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("option", { value: "", children: tt("workspace.all") }),
-            workspaces.map((workspace) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("option", { value: workspace.root, children: workspace.missing ? `${workspace.name} (${tt("workspace.missing")})` : workspace.name }, workspace.root))
-          ]
+          onChange: (event) => selectWorkspace(event.target.value),
+          disabled: workspaces.length === 0,
+          children: workspaces.map((workspace) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("option", { value: workspace.root, children: workspace.missing ? `${workspace.name} (${tt("workspace.missing")})` : workspace.name }, workspace.root))
         }
       )
     ] }),

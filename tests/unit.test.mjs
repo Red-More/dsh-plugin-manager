@@ -165,12 +165,13 @@ test('placeholder substitution', () => {
 test('every override candidate satisfies the registry contract', async () => {
   const { registerOverrideProvider } = await import('../src/host/enablement/provider.js')
 
-  // A store stub that reports two overrides: one off, one on.
+  // A store stub that reports two overrides: one off, one on. Only the off one
+  // can be served without a body, so it is the one that must survive.
   const store = {
-    entriesFor: () => new Map([
-      ['diagnose-windows-sandbox-acl', 'disabled'],
-      ['alpha', 'enabled'],
-    ]),
+    recordsFor: () => [
+      { workspaceRoot: '/work/app', name: 'diagnose-windows-sandbox-acl', value: 'disabled' },
+      { workspaceRoot: '/work/app', name: 'alpha', value: 'enabled', path: '/nonexistent/alpha/SKILL.md' },
+    ],
   }
 
   const body = {
@@ -193,6 +194,7 @@ test('every override candidate satisfies the registry contract', async () => {
   registerOverrideProvider(ctx, {
     store,
     readSkill: async () => body,
+    homes: () => [],
     ready: Promise.resolve(),
     warn: () => {},
   })
@@ -215,7 +217,7 @@ test('every override candidate satisfies the registry contract', async () => {
 test('a disabled override always reports a non-empty description', async () => {
   const { registerOverrideProvider } = await import('../src/host/enablement/provider.js')
 
-  const store = { entriesFor: () => new Map([['ghost', 'disabled']]) }
+  const store = { recordsFor: () => [{ workspaceRoot: '/work/app', name: 'ghost', value: 'disabled' }] }
   let captured
   const ctx = {
     skills: {
@@ -229,6 +231,7 @@ test('a disabled override always reports a non-empty description', async () => {
   registerOverrideProvider(ctx, {
     store,
     readSkill: async () => undefined,
+    homes: () => [],
     ready: Promise.resolve(),
     warn: () => {},
   })
@@ -241,6 +244,91 @@ test('a disabled override always reports a non-empty description', async () => {
   assert.equal(candidates[0].invocation.modelInvocable, false)
   assert.equal(candidates[0].invocation.userInvocable, false)
 })
+
+test('an enabled override serves the file the record remembers', async () => {
+  const { registerOverrideProvider } = await import('../src/host/enablement/provider.js')
+
+  // A global-agents skill: it is not under the workspace, and DSH_AGENTS_HOME is
+  // not necessarily set, so only the remembered path can find it.
+  const remembered = '/home/u/.agents/skills/find-skills/SKILL.md'
+  const store = {
+    recordsFor: () => [{ workspaceRoot: '/work/app', name: 'find-skills', value: 'enabled', path: remembered }],
+  }
+
+  let captured
+  const ctx = {
+    skills: {
+      registerProvider: (create) => {
+        captured = create({ signal: new AbortController().signal, invalidate: () => {} })
+        return () => {}
+      },
+    },
+  }
+
+  const asked = []
+  registerOverrideProvider(ctx, {
+    store,
+    readSkill: async (name, filePath) => {
+      asked.push(filePath)
+      return filePath === remembered
+        ? { description: 'Find skills', content: '# Find skills', path: filePath }
+        : undefined
+    },
+    homes: () => [],
+    ready: Promise.resolve(),
+    warn: () => {},
+  })
+
+  const candidates = await captured.list({ cwd: '/work/app' })
+  assert.equal(candidates.length, 1)
+  assert.equal(candidates[0].name, 'find-skills')
+  assert.equal(candidates[0].invocation.modelInvocable, true)
+  assert.equal(candidates[0].path, remembered)
+  // The remembered path is used directly; no root search was needed.
+  assert.deepEqual(asked, [remembered])
+})
+
+test('an enabled override without a remembered path searches the configured homes', async () => {
+  const { registerOverrideProvider } = await import('../src/host/enablement/provider.js')
+  const { mkdtemp, mkdir, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  // A home configured on the bundle row is not in the environment; the provider
+  // must still find the skill there.
+  const home = await mkdtemp(nodePath.join(tmpdir(), 'dsm-home-'))
+  const filePath = nodePath.join(home, 'skills', 'demo', 'SKILL.md')
+  await mkdir(nodePath.dirname(filePath), { recursive: true })
+  await writeFile(filePath, '---\nname: demo\ndescription: Demo\n---\n\n# Demo\n', 'utf8')
+
+  const store = {
+    recordsFor: () => [{ workspaceRoot: '/work/app', name: 'demo', value: 'enabled' }],
+  }
+
+  let captured
+  const ctx = {
+    skills: {
+      registerProvider: (create) => {
+        captured = create({ signal: new AbortController().signal, invalidate: () => {} })
+        return () => {}
+      },
+    },
+  }
+
+  registerOverrideProvider(ctx, {
+    store,
+    readSkill: async (name, file) => ({ description: 'Demo', content: '# Demo', path: file }),
+    homes: () => [nodePath.join(home, 'skills')],
+    ready: Promise.resolve(),
+    warn: () => {},
+  })
+
+  const candidates = await captured.list({ cwd: '/work/app' })
+  assert.equal(candidates.length, 1)
+  assert.equal(candidates[0].name, 'demo')
+  assert.equal(candidates[0].path, filePath)
+})
+
 test('override metadata survives a load and rebuilds a hidden row', async () => {
   const { OverrideStore } = await import('../src/host/store/override-store.js')
   const { mkdtemp, readFile } = await import('node:fs/promises')
@@ -366,4 +454,60 @@ test('the remembered view round-trips, merges and rejects stale values', async (
   } finally {
     globalThis.localStorage = previous
   }
+})
+
+test('an override remembers the source of the row that created it', async () => {
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { mkdtemp, readFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-source-'))
+  const filePath = nodePath.join(dir, 'overrides.json')
+
+  const writer = new OverrideStore({ filePath })
+  await writer.load()
+  await writer.set('/work/app', 'plugin-skill', 'disabled', {
+    description: 'Ships inside a plugin',
+    provider: 'p-ext',
+    source: 'extension',
+  })
+
+  const text = await readFile(filePath, 'utf8')
+  assert.ok(text.includes('"source": "extension"'))
+
+  const reader = new OverrideStore({ filePath })
+  await reader.load()
+  assert.equal(reader.recordsFor('/work/app')[0].source, 'extension')
+})
+
+test('a rebuilt row keeps the source group it came from', async () => {
+  const { createCatalog } = await import('../src/host/catalog.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  await store.set('/work/app', 'plugin-skill', 'disabled', {
+    description: 'Ships inside a plugin',
+    provider: 'p-ext',
+    source: 'extension',
+  })
+
+  const catalog = createCatalog({
+    dshHome: '/nonexistent-dsh-home',
+    agentsHome: '/nonexistent-agents-home',
+    customSkillDirs: () => [],
+    store,
+    providedRows: async () => ({ rows: [], complete: true }),
+    listWorkspaces: () => [],
+    warn: () => {},
+  })
+
+  const payload = await catalog.build('/work/app')
+  const rebuilt = payload.groups.flatMap((group) => group.skills).find((row) => row.name === 'plugin-skill')
+  // Without the remembered source this landed under DSH 内置, where the 拓展 chip
+  // could no longer find it.
+  assert.equal(rebuilt?.source, 'extension')
+  assert.equal(rebuilt?.category, 'extension')
+  assert.equal(payload.groups.find((group) => group.source === 'extension')?.skills[0]?.name, 'plugin-skill')
 })

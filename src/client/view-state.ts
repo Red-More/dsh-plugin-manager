@@ -30,7 +30,13 @@ export interface ViewState {
   readonly scope: ScopeFilter
   /** The status filter. */
   readonly status: StatusFilter
-  /** The workspace the panel was scoped to; empty means all workspaces. */
+  /**
+   * The workspace root the panel was scoped to.
+   *
+   * Empty means "not resolved yet": the panel then adopts whichever workspace
+   * the host resolves for the first load. There is deliberately no "all
+   * workspaces" value -- an override belongs to exactly one workspace.
+   */
   readonly workspace: string
   /** Collapsed source groups, keyed by source. Only `true` entries are kept. */
   readonly collapsed: Readonly<Record<string, boolean>>

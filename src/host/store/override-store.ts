@@ -14,7 +14,7 @@
 
 import { mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
-import type { OverrideMemory, OverrideRecord, OverrideValue } from '../../shared/types.js'
+import { isSkillSource, type OverrideMemory, type OverrideRecord, type OverrideValue } from '../../shared/types.js'
 
 /** Version of the on-disk document. */
 const FORMAT_VERSION = 1
@@ -33,6 +33,7 @@ interface StoredDocument {
     whenToUse?: string
     provider?: string
     path?: string
+    source?: string
   }>
 }
 
@@ -43,6 +44,7 @@ function memoryOf(record: OverrideRecord): Record<string, string> {
   if (typeof record.whenToUse === 'string' && record.whenToUse !== '') out['whenToUse'] = record.whenToUse
   if (typeof record.provider === 'string' && record.provider !== '') out['provider'] = record.provider
   if (typeof record.path === 'string' && record.path !== '') out['path'] = record.path
+  if (isSkillSource(record.source)) out['source'] = record.source
   return out
 }
 
@@ -274,7 +276,16 @@ function parseDocument(text: string): OverrideRecord[] {
   const records: OverrideRecord[] = []
   for (const entry of overrides as unknown[]) {
     if (typeof entry !== 'object' || entry === null) continue
-    const { workspaceRoot, name, value, description, whenToUse, provider, path: skillPath } = entry as Record<string, unknown>
+    const {
+      workspaceRoot,
+      name,
+      value,
+      description,
+      whenToUse,
+      provider,
+      path: skillPath,
+      source,
+    } = entry as Record<string, unknown>
     if (typeof workspaceRoot !== 'string' || workspaceRoot === '') continue
     if (typeof name !== 'string' || name === '') continue
     if (value !== 'enabled' && value !== 'disabled') continue
@@ -286,6 +297,7 @@ function parseDocument(text: string): OverrideRecord[] {
       ...(typeof whenToUse === 'string' && whenToUse !== '' ? { whenToUse } : {}),
       ...(typeof provider === 'string' && provider !== '' ? { provider } : {}),
       ...(typeof skillPath === 'string' && skillPath !== '' ? { path: skillPath } : {}),
+      ...(isSkillSource(source) ? { source } : {}),
     })
   }
   return records
@@ -298,6 +310,7 @@ function withoutUndefined(memory: OverrideMemory): OverrideMemory {
   if (typeof memory.whenToUse === 'string' && memory.whenToUse !== '') out['whenToUse'] = memory.whenToUse
   if (typeof memory.provider === 'string' && memory.provider !== '') out['provider'] = memory.provider
   if (typeof memory.path === 'string' && memory.path !== '') out['path'] = memory.path
+  if (isSkillSource(memory.source)) out['source'] = memory.source
   return out as OverrideMemory
 }
 

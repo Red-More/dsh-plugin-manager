@@ -19,6 +19,7 @@ import { createCatalog } from './catalog.js'
 import { registerOverrideProvider, type OverrideProviderHandle, type SkillBody } from './enablement/provider.js'
 import { getLoader, type HostContext } from './cordis.js'
 import { createRoutes } from './routes/index.js'
+import { resolveRoots } from './scan/index.js'
 import { OverrideStore } from './store/override-store.js'
 
 export const name = 'skill-manager'
@@ -160,6 +161,22 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     }
   }
 
+  // ----------------------------------------------------------------- roots
+  /**
+   * The global skill roots, in discovery order.
+   *
+   * The shadow provider needs the same list the scanner uses: a root configured
+   * on this bundle row (or supplied by the filesystem plugin) is not in the
+   * environment, so reading `DSH_HOME` there would miss it.
+   */
+  const skillHomes = (): readonly string[] =>
+    resolveRoots({
+      dshHome,
+      agentsHome,
+      customSkillDirs: customSkillDirs(),
+      workspaceRoot: null,
+    }).map((spec) => spec.root)
+
   // --------------------------------------------------------------- catalog
   const catalog = createCatalog({
     dshHome,
@@ -216,7 +233,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     try {
       provider = registerOverrideProvider(
         { skills: ctx.skills },
-        { store, readSkill, ready: storeReady, warn },
+        { store, readSkill, homes: skillHomes, ready: storeReady, warn },
       )
     } catch (error) {
       warn(`skill-manager: override provider registration failed: ${messageOf(error)}`)

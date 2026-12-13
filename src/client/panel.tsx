@@ -69,6 +69,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   const generation = useRef(0)
   /** The list offset to restore, then the last one seen. */
   const remembered = useRef(initialView.scrollTop)
+  const listNode = useRef<HTMLDivElement | null>(null)
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   /**
@@ -79,8 +80,21 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
    * re-selected, and in both cases the offset must come back with it.
    */
   const listRef = useCallback((node: HTMLDivElement | null): void => {
+    listNode.current = node
     if (node === null) return
     if (remembered.current > 0) node.scrollTop = remembered.current
+  }, [])
+
+  /**
+   * Switch the workspace in view.
+   *
+   * A different workspace is a different catalog, so the old offset would land
+   * in the middle of an unrelated list; the view starts at the top again.
+   */
+  const selectWorkspace = useCallback((root: string): void => {
+    setWorkspaceSel(root)
+    remembered.current = 0
+    if (listNode.current !== null) listNode.current.scrollTop = 0
   }, [])
 
   /** Track the offset; the write is trailing so scrolling stays cheap. */
@@ -111,11 +125,14 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
     saveViewState({ topTab, scope, status, workspace: workspaceSel, collapsed })
   }, [topTab, scope, status, workspaceSel, collapsed])
 
-  // A remembered workspace can have been unregistered since the last visit.
+  // The panel is always scoped to exactly one workspace: the first load lets the
+  // host resolve one, then that root is adopted so the picker can never offer
+  // "all workspaces" -- a scope no override is stored against and no session
+  // reads. Only an unset selector is adopted; a user choice is never reverted
+  // while its own payload is still in flight.
   useEffect(() => {
-    if (workspaceSel === '' || payload === undefined) return
-    if (payload.workspaces.some((entry) => entry.root === workspaceSel)) return
-    setWorkspaceSel('')
+    if (workspaceSel !== '' || payload === undefined) return
+    setWorkspaceSel(payload.workspace)
   }, [payload, workspaceSel])
 
   const fill = useCallback(async (): Promise<void> => {
@@ -220,6 +237,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
         whenToUse: skill.whenToUse ?? undefined,
         provider: skill.provider,
         path: skill.path ?? undefined,
+        source: skill.source,
       }
       void mutate(
         skill,
@@ -323,10 +341,11 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
         <select
           className="dsm-select"
           aria-label={tt('workspace.label')}
+          title={workspaceSel}
           value={workspaceSel}
-          onChange={(event) => setWorkspaceSel(event.target.value)}
+          onChange={(event) => selectWorkspace(event.target.value)}
+          disabled={workspaces.length === 0}
         >
-          <option value="">{tt('workspace.all')}</option>
           {workspaces.map((workspace) => (
             <option key={workspace.root} value={workspace.root}>
               {workspace.missing ? `${workspace.name} (${tt('workspace.missing')})` : workspace.name}

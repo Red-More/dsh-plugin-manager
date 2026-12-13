@@ -194,6 +194,24 @@ test('the panel starts from the remembered view instead of the workspace bucket'
   }
 })
 
+test('the workspace picker offers only real workspaces', () => {
+  const html = renderToStaticMarkup(
+    createElement(SkillManagerPanel, {
+      api: stubApi(),
+      locale: 'zh-CN',
+      revision: 0,
+      onOpenDialog: () => {},
+      onPayload: () => {},
+    }),
+  )
+  // An override belongs to exactly one workspace, so the picker must never
+  // offer an "all workspaces" entry -- it names a scope nothing is stored
+  // against and no session reads.
+  assert.ok(!html.includes('全部工作区'))
+  assert.ok(!html.includes('<option value="">'))
+  assert.ok(html.includes('aria-label="工作区"'))
+})
+
 test('the page shell renders with its stylesheet', () => {
   const html = renderToStaticMarkup(createElement(SkillManagerPage, { api: stubApi(), locale: 'zh-CN' }))
   assert.ok(html.includes('dsm-view'))

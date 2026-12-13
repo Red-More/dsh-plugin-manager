@@ -46,6 +46,19 @@ export const SOURCE_CATEGORY: Readonly<Record<SkillSource, SkillCategory>> = {
   extension: 'extension',
 }
 
+/**
+ * True when a value names a known skill source.
+ *
+ * The override document stores the source of a row so a rebuild can put the row
+ * back in its own group; an older document simply has no value.
+ *
+ * @param value - the raw value.
+ * @returns whether it is a source name.
+ */
+export function isSkillSource(value: unknown): value is SkillSource {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(SOURCE_RANK, value)
+}
+
 /** A per-workspace enablement override. `default` means "no override". */
 export type OverrideValue = 'default' | 'enabled' | 'disabled'
 
@@ -199,6 +212,8 @@ export interface OverrideMemory {
   readonly whenToUse?: string | null | undefined
   readonly provider?: string | undefined
   readonly path?: string | null | undefined
+  /** The source the row came from, so a rebuilt row keeps its own group. */
+  readonly source?: SkillSource | undefined
 }
 
 /** A durable per-workspace override record. */

@@ -41,7 +41,6 @@ export type MessageKey =
   | 'status.label'
   | 'filter.scope'
   | 'workspace.label'
-  | 'workspace.all'
   | 'workspace.missing'
   // groups and rows
   | 'group.workspace-dsh'
@@ -163,7 +162,6 @@ export const zh: Dictionary = {
   'status.label': '状态筛选',
   'filter.scope': '来源筛选',
   'workspace.label': '工作区',
-  'workspace.all': '全部工作区',
   'workspace.missing': '目录不存在',
 
   'group.workspace-dsh': '当前工作区 .dsh/skills',
@@ -283,7 +281,6 @@ export const en: Dictionary = {
   'status.label': 'Status filter',
   'filter.scope': 'Source filter',
   'workspace.label': 'Workspace',
-  'workspace.all': 'All workspaces',
   'workspace.missing': 'directory missing',
 
   'group.workspace-dsh': 'Workspace .dsh/skills',

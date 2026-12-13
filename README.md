@@ -34,7 +34,10 @@ center column:
 - **Tabs across the top** separate 拓展 (extensions), MCP, 技能 (skills) and
   智能体 (agents). Only 技能 is implemented today; the others are placeholders
   that say so instead of doing nothing.
-- **A workspace dropdown** on the right scopes the page to one workspace.
+- **A workspace picker** on the right scopes the page to exactly one workspace.
+  There is no "all workspaces" entry: an override belongs to one workspace, and
+  a scope that nothing is stored against would silently show another
+  workspace's state.
 - **A list grouped by source**, with live counts of total, enabled and disabled
   skills beside a refresh and an upload button.
 
@@ -86,6 +89,11 @@ override needs a file to serve, so the panel never writes one for those rows.)
 The reason (`插件提供的技能只能在本工作区切换`) sits on the same action bar as
 the state, the control and the ⋯ menu — and a skill hidden by its own override
 stays listed, so the switch is always reversible.
+
+An `enabled` override serves the file the override was created from, falling back
+to the same roots the scanner reads (custom directories, `dshHome`, `agentsHome`).
+Looking only at the environment would make an override a silent no-op whenever a
+home is configured on the bundle row instead.
 
 ## Installing a skill
 

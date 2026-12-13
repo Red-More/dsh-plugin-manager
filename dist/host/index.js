@@ -260,6 +260,9 @@ var SOURCE_CATEGORY = {
   builtin: "builtin",
   extension: "extension"
 };
+function isSkillSource(value) {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(SOURCE_RANK, value);
+}
 
 // src/host/enablement/resolve.ts
 function resolveEnablement(input) {
@@ -613,15 +616,16 @@ function createCatalog(deps) {
     for (const record of deps.store.recordsFor(workspaceRoot)) {
       if (record.value !== "disabled" || present.has(record.name)) continue;
       const skillPath = typeof record.path === "string" ? record.path : null;
+      const source = isSkillSource(record.source) ? record.source : "builtin";
       const rebuilt = {
         name: record.name,
         description: typeof record.description === "string" && record.description !== "" ? record.description : `Skill ${record.name}`,
         whenToUse: typeof record.whenToUse === "string" ? record.whenToUse : null,
         path: skillPath,
         dir: skillPath === null ? null : path3.dirname(skillPath),
-        source: "builtin",
-        category: "builtin",
-        rank: SOURCE_RANK["builtin"] ?? 600,
+        source,
+        category: SOURCE_CATEGORY[source] ?? "builtin",
+        rank: SOURCE_RANK[source] ?? 600,
         provider: typeof record.provider === "string" && record.provider !== "" ? record.provider : "unknown",
         hasFile: skillPath !== null,
         linked: false,
@@ -642,8 +646,8 @@ function createCatalog(deps) {
         reason: skillPath === null ? "providerBacked" : null
       };
       present.add(record.name);
-      const bucket = grouped.get("builtin");
-      if (bucket === void 0) grouped.set("builtin", [rebuilt]);
+      const bucket = grouped.get(source);
+      if (bucket === void 0) grouped.set(source, [rebuilt]);
       else bucket.push(rebuilt);
     }
     const groups = [];
@@ -731,8 +735,17 @@ function enabledCandidate(name2, body, workspaceRoot) {
   return candidate;
 }
 function registerOverrideProvider(ctx, options) {
-  const { store, readSkill, ready, warn } = options;
+  const { store, readSkill, homes: readHomes, ready, warn } = options;
   let control = null;
+  const loadBody = async (name2, remembered, workspaceRoot, globalRoots) => {
+    if (remembered !== null) {
+      const body = await readSkill(name2, remembered);
+      if (body !== void 0) return body;
+    }
+    const located = await findInstructionFile(workspaceRoot, name2, globalRoots);
+    if (located === null || located === remembered) return null;
+    return await readSkill(name2, located) ?? null;
+  };
   const provider = {
     name: OVERRIDE_PROVIDER_NAME,
     async list(lookup) {
@@ -742,26 +755,22 @@ function registerOverrideProvider(ctx, options) {
         await ready;
       } catch {
       }
-      const entries = store.entriesFor(cwd);
-      if (entries.size === 0) return [];
+      const records = store.recordsFor(cwd);
+      if (records.length === 0) return [];
       const root = path4.resolve(cwd);
+      const globalRoots = readHomes();
       const candidates = [];
-      for (const [name2, value] of entries) {
-        if (value === "disabled") {
-          candidates.push(disabledCandidate(name2, root));
+      for (const record of records) {
+        if (record.value === "disabled") {
+          candidates.push(disabledCandidate(record.name, root));
           continue;
         }
-        const filePath = await findInstructionFile(root, name2);
-        if (filePath === null) {
-          warn(`skill-manager-overrides: cannot enable "${name2}": no instruction file found in ${root}`);
+        const body = await loadBody(record.name, record.path ?? null, root, globalRoots);
+        if (body === null) {
+          warn(`skill-manager-overrides: cannot enable "${record.name}": no readable instruction file`);
           continue;
         }
-        const body = await readSkill(name2, filePath);
-        if (body === void 0) {
-          warn(`skill-manager-overrides: cannot enable "${name2}": the instruction file is unreadable`);
-          continue;
-        }
-        candidates.push(enabledCandidate(name2, body, root));
+        candidates.push(enabledCandidate(record.name, body, root));
       }
       return candidates;
     },
@@ -798,15 +807,12 @@ function registerOverrideProvider(ctx, options) {
     }
   };
 }
-async function findInstructionFile(workspaceRoot, name2) {
+async function findInstructionFile(workspaceRoot, name2, homes) {
   const { stat: stat6 } = await import("node:fs/promises");
-  const homes = [process.env["DSH_HOME"], process.env["DSH_AGENTS_HOME"]].filter(
-    (value) => typeof value === "string" && value !== ""
-  );
   const roots = [
     path4.join(workspaceRoot, ".dsh", "skills"),
     path4.join(workspaceRoot, ".agents", "skills"),
-    ...homes.flatMap((home) => [path4.join(home, "skills"), path4.join(home, ".agents", "skills")])
+    ...homes
   ];
   for (const root of roots) {
     for (const candidate of [path4.join(root, name2, "SKILL.md"), path4.join(root, `${name2}.md`)]) {
@@ -1325,6 +1331,9 @@ function createRoutes(deps) {
     if (typeof body["path"] === "string" && body["path"] !== "") {
       Object.assign(memory, { path: body["path"] });
     }
+    if (isSkillSource(body["source"])) {
+      Object.assign(memory, { source: body["source"] });
+    }
     await deps.storeReady;
     await deps.store.set(workspace, String(name2), override, memory);
     deps.invalidate();
@@ -1459,6 +1468,7 @@ function memoryOf(record) {
   if (typeof record.whenToUse === "string" && record.whenToUse !== "") out["whenToUse"] = record.whenToUse;
   if (typeof record.provider === "string" && record.provider !== "") out["provider"] = record.provider;
   if (typeof record.path === "string" && record.path !== "") out["path"] = record.path;
+  if (isSkillSource(record.source)) out["source"] = record.source;
   return out;
 }
 function normalizeWorkspaceRoot(workspaceRoot) {
@@ -1649,7 +1659,16 @@ function parseDocument(text) {
   const records = [];
   for (const entry of overrides) {
     if (typeof entry !== "object" || entry === null) continue;
-    const { workspaceRoot, name: name2, value, description, whenToUse, provider, path: skillPath } = entry;
+    const {
+      workspaceRoot,
+      name: name2,
+      value,
+      description,
+      whenToUse,
+      provider,
+      path: skillPath,
+      source
+    } = entry;
     if (typeof workspaceRoot !== "string" || workspaceRoot === "") continue;
     if (typeof name2 !== "string" || name2 === "") continue;
     if (value !== "enabled" && value !== "disabled") continue;
@@ -1660,7 +1679,8 @@ function parseDocument(text) {
       ...typeof description === "string" && description !== "" ? { description } : {},
       ...typeof whenToUse === "string" && whenToUse !== "" ? { whenToUse } : {},
       ...typeof provider === "string" && provider !== "" ? { provider } : {},
-      ...typeof skillPath === "string" && skillPath !== "" ? { path: skillPath } : {}
+      ...typeof skillPath === "string" && skillPath !== "" ? { path: skillPath } : {},
+      ...isSkillSource(source) ? { source } : {}
     });
   }
   return records;
@@ -1671,6 +1691,7 @@ function withoutUndefined(memory) {
   if (typeof memory.whenToUse === "string" && memory.whenToUse !== "") out["whenToUse"] = memory.whenToUse;
   if (typeof memory.provider === "string" && memory.provider !== "") out["provider"] = memory.provider;
   if (typeof memory.path === "string" && memory.path !== "") out["path"] = memory.path;
+  if (isSkillSource(memory.source)) out["source"] = memory.source;
   return out;
 }
 function isMissing2(error) {
@@ -1769,6 +1790,12 @@ function apply(ctx, config = {}) {
       return { rows: [], complete: false };
     }
   };
+  const skillHomes = () => resolveRoots({
+    dshHome,
+    agentsHome,
+    customSkillDirs: customSkillDirs(),
+    workspaceRoot: null
+  }).map((spec) => spec.root);
   const catalog = createCatalog({
     dshHome,
     agentsHome,
@@ -1808,7 +1835,7 @@ function apply(ctx, config = {}) {
     try {
       provider = registerOverrideProvider(
         { skills: ctx.skills },
-        { store, readSkill, ready: storeReady, warn }
+        { store, readSkill, homes: skillHomes, ready: storeReady, warn }
       );
     } catch (error) {
       warn(`skill-manager: override provider registration failed: ${messageOf3(error)}`);

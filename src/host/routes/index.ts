@@ -20,7 +20,7 @@ import {
   ROUTES,
   isSkillName,
 } from '../../shared/constants.js'
-import type { BrowsePayload, OverrideMemory, ReadPayload } from '../../shared/types.js'
+import { isSkillSource, type BrowsePayload, type OverrideMemory, type ReadPayload } from '../../shared/types.js'
 import { parseFrontmatter, serializeFrontmatter, withModelInvocation } from '../frontmatter/index.js'
 import { destinationRoot, prepareFromFolder, prepareFromGithub, prepareFromZip, writeBundle } from '../install/index.js'
 import type { Catalog } from '../catalog.js'
@@ -236,6 +236,9 @@ export function createRoutes(deps: RouteDeps): Route[] {
     }
     if (typeof body['path'] === 'string' && body['path'] !== '') {
       Object.assign(memory, { path: body['path'] })
+    }
+    if (isSkillSource(body['source'])) {
+      Object.assign(memory, { source: body['source'] })
     }
 
     await deps.storeReady

@@ -53,6 +53,14 @@ export interface OverrideProviderOptions {
   readonly store: OverrideStore
   /** Read a skill body for the enable direction. */
   readonly readSkill: (name: string, filePath: string) => Promise<SkillBody | undefined>
+  /**
+   * The global skill roots, in discovery order.
+   *
+   * The scanner and this provider must look in the same places; reading the
+   * environment here instead would miss a root configured on the bundle row and
+   * an `enabled` override would silently do nothing.
+   */
+  readonly homes: () => readonly string[]
   /** Await the store's initial load before the first lookup. */
   readonly ready: Promise<void>
   readonly warn: (message: string) => void
@@ -175,9 +183,38 @@ export function registerOverrideProvider(
   ctx: ProviderContext,
   options: OverrideProviderOptions,
 ): OverrideProviderHandle {
-  const { store, readSkill, ready, warn } = options
+  const { store, readSkill, homes: readHomes, ready, warn } = options
 
   let control: ProviderControl | null = null
+
+  /**
+   * Read the body an `enabled` override has to serve.
+   *
+   * The remembered path is tried first: it is the exact file the override was
+   * created from, which covers a skill whose directory name and skill name
+   * differ, a custom root, and a home configured on the bundle row. Only when
+   * that fails is the conventional layout searched.
+   *
+   * @param name - the skill name.
+   * @param remembered - the path recorded with the override, if any.
+   * @param workspaceRoot - the workspace in view.
+   * @param globalRoots - the configured global roots, searched when the path is unknown.
+   * @returns the body, or null when no readable file backs the override.
+   */
+  const loadBody = async (
+    name: string,
+    remembered: string | null,
+    workspaceRoot: string,
+    globalRoots: readonly string[],
+  ): Promise<SkillBody | null> => {
+    if (remembered !== null) {
+      const body = await readSkill(name, remembered)
+      if (body !== undefined) return body
+    }
+    const located = await findInstructionFile(workspaceRoot, name, globalRoots)
+    if (located === null || located === remembered) return null
+    return (await readSkill(name, located)) ?? null
+  }
 
   const provider: Provider = {
     name: OVERRIDE_PROVIDER_NAME,
@@ -193,28 +230,24 @@ export function registerOverrideProvider(
         // A failed load leaves the store empty, which is the safe answer.
       }
 
-      const entries = store.entriesFor(cwd)
-      if (entries.size === 0) return []
+      const records = store.recordsFor(cwd)
+      if (records.length === 0) return []
 
       const root = path.resolve(cwd)
+      const globalRoots = readHomes()
       const candidates: Candidate[] = []
-      for (const [name, value] of entries) {
-        if (value === 'disabled') {
-          candidates.push(disabledCandidate(name, root))
+      for (const record of records) {
+        if (record.value === 'disabled') {
+          candidates.push(disabledCandidate(record.name, root))
           continue
         }
 
-        const filePath = await findInstructionFile(root, name)
-        if (filePath === null) {
-          warn(`skill-manager-overrides: cannot enable "${name}": no instruction file found in ${root}`)
+        const body = await loadBody(record.name, record.path ?? null, root, globalRoots)
+        if (body === null) {
+          warn(`skill-manager-overrides: cannot enable "${record.name}": no readable instruction file`)
           continue
         }
-        const body = await readSkill(name, filePath)
-        if (body === undefined) {
-          warn(`skill-manager-overrides: cannot enable "${name}": the instruction file is unreadable`)
-          continue
-        }
-        candidates.push(enabledCandidate(name, body, root))
+        candidates.push(enabledCandidate(record.name, body, root))
       }
       return candidates
     },
@@ -266,15 +299,16 @@ export function registerOverrideProvider(
  * @param name - the skill name.
  * @returns the absolute SKILL.md path, or null.
  */
-async function findInstructionFile(workspaceRoot: string, name: string): Promise<string | null> {
+async function findInstructionFile(
+  workspaceRoot: string,
+  name: string,
+  homes: readonly string[],
+): Promise<string | null> {
   const { stat } = await import('node:fs/promises')
-  const homes = [process.env['DSH_HOME'], process.env['DSH_AGENTS_HOME']].filter(
-    (value): value is string => typeof value === 'string' && value !== '',
-  )
   const roots = [
     path.join(workspaceRoot, '.dsh', 'skills'),
     path.join(workspaceRoot, '.agents', 'skills'),
-    ...homes.flatMap((home) => [path.join(home, 'skills'), path.join(home, '.agents', 'skills')]),
+    ...homes,
   ]
 
   for (const root of roots) {

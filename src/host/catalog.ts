@@ -10,7 +10,17 @@
  */
 
 import path from 'node:path'
-import { SOURCE_RANK, type ListPayload, type ScanRow, type SkillGroup, type SkillRow, type SkillSource, type WorkspaceEntry } from '../shared/types.js'
+import {
+  SOURCE_CATEGORY,
+  SOURCE_RANK,
+  isSkillSource,
+  type ListPayload,
+  type ScanRow,
+  type SkillGroup,
+  type SkillRow,
+  type SkillSource,
+  type WorkspaceEntry,
+} from '../shared/types.js'
 import { decorateRow, resolveEnablement } from './enablement/resolve.js'
 import { mergeRows, type ProvidedRow } from './scan/merge.js'
 import { resolveProjectRoot, resolveRoots, scanRoot } from './scan/index.js'
@@ -124,6 +134,9 @@ export function createCatalog(deps: CatalogDeps): Catalog {
     for (const record of deps.store.recordsFor(workspaceRoot)) {
       if (record.value !== 'disabled' || present.has(record.name)) continue
       const skillPath = typeof record.path === 'string' ? record.path : null
+      // The remembered source decides the group the row comes back to; a record
+      // written before the source was stored falls back to the built-in bucket.
+      const source: SkillSource = isSkillSource(record.source) ? record.source : 'builtin'
       const rebuilt: SkillRow = {
         name: record.name,
         description: typeof record.description === 'string' && record.description !== ''
@@ -132,9 +145,9 @@ export function createCatalog(deps: CatalogDeps): Catalog {
         whenToUse: typeof record.whenToUse === 'string' ? record.whenToUse : null,
         path: skillPath,
         dir: skillPath === null ? null : path.dirname(skillPath),
-        source: 'builtin',
-        category: 'builtin',
-        rank: SOURCE_RANK['builtin'] ?? 600,
+        source,
+        category: SOURCE_CATEGORY[source] ?? 'builtin',
+        rank: SOURCE_RANK[source] ?? 600,
         provider: typeof record.provider === 'string' && record.provider !== '' ? record.provider : 'unknown',
         hasFile: skillPath !== null,
         linked: false,
@@ -155,8 +168,8 @@ export function createCatalog(deps: CatalogDeps): Catalog {
         reason: skillPath === null ? 'providerBacked' : null,
       }
       present.add(record.name)
-      const bucket = grouped.get('builtin')
-      if (bucket === undefined) grouped.set('builtin', [rebuilt])
+      const bucket = grouped.get(source)
+      if (bucket === undefined) grouped.set(source, [rebuilt])
       else bucket.push(rebuilt)
     }
 
