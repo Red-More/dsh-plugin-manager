@@ -16,7 +16,7 @@ interface GlyphProps {
 }
 
 /** A skill file. */
-export function SkillGlyph({ size = 12 }: GlyphProps): ReactElement {
+export function SkillGlyph({ size = 10 }: GlyphProps): ReactElement {
   return (
     <svg
       width={size}
@@ -36,7 +36,7 @@ export function SkillGlyph({ size = 12 }: GlyphProps): ReactElement {
 }
 
 /** A folder outline, used in the browser and on folder rows. */
-export function FolderGlyph({ size = 13 }: GlyphProps): ReactElement {
+export function FolderGlyph({ size = 10 }: GlyphProps): ReactElement {
   return (
     <svg
       width={size}
@@ -54,7 +54,7 @@ export function FolderGlyph({ size = 13 }: GlyphProps): ReactElement {
 }
 
 /** A magnifier. */
-export function SearchGlyph({ size = 11 }: GlyphProps): ReactElement {
+export function SearchGlyph({ size = 9 }: GlyphProps): ReactElement {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
       <circle cx="7" cy="7" r="4.2" />
@@ -64,7 +64,7 @@ export function SearchGlyph({ size = 11 }: GlyphProps): ReactElement {
 }
 
 /** A circular arrow. */
-export function RefreshIcon({ size = 13 }: GlyphProps): ReactElement {
+export function RefreshIcon({ size = 10 }: GlyphProps): ReactElement {
   return (
     <svg
       width={size}
@@ -84,7 +84,7 @@ export function RefreshIcon({ size = 13 }: GlyphProps): ReactElement {
 }
 
 /** An arrow leaving a tray. */
-export function UploadIcon({ size = 13 }: GlyphProps): ReactElement {
+export function UploadIcon({ size = 10 }: GlyphProps): ReactElement {
   return (
     <svg
       width={size}

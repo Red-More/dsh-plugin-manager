@@ -13,7 +13,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { SkillManagerPanel } from '../src/client/panel.js'
 import { SkillManagerPage } from '../src/client/page.js'
-import { EnablementSplit } from '../src/client/components/split-button.js'
+import { EnablementSplit, splitChoices } from '../src/client/components/split-button.js'
 import { SkillCard } from '../src/client/components/skill-card.js'
 import { Dialog } from '../src/client/components/dialog.js'
 import { dictionaryFor, format } from '../src/client/hooks.js'
@@ -105,6 +105,7 @@ function cardProps(overrides) {
     tt,
     error: undefined,
     onToggleGlobal: () => {},
+    onSetGlobal: () => {},
     onSetOverride: () => {},
     onEdit: () => {},
     onDuplicate: () => {},
@@ -176,11 +177,12 @@ test('a card renders its controls and tags', () => {
   assert.ok(html.includes('dsm-card'))
   assert.ok(html.includes('dsm-splitMain'))
   assert.ok(html.includes('dsm-toolBtn'))
+  assert.ok(html.includes('dsm-statusPill'))
   // The control reflects the resolved state, not the global one.
   assert.ok(html.includes('已禁用'))
 })
 
-test('the left half labels a workspace override as scoped', () => {
+test('the left half shows only the effective state', () => {
   const plain = renderToStaticMarkup(
     createElement(EnablementSplit, splitProps({ effectiveEnabled: false, globalModelInvocable: false })),
   )
@@ -194,8 +196,8 @@ test('the left half labels a workspace override as scoped', () => {
     ),
   )
   // Globally on, off only in this workspace.
-  assert.ok(scoped.includes('已禁用（工作区）'))
-  assert.ok(scoped.includes('data-scoped="true"'))
+  assert.ok(scoped.includes('已禁用'))
+  assert.ok(!scoped.includes('（工作区）'))
 })
 
 test('flipping the global layer wins when no override is set', () => {
@@ -205,8 +207,74 @@ test('flipping the global layer wins when no override is set', () => {
       splitProps({ globalModelInvocable: true, override: 'enabled', effectiveEnabled: true }),
     ),
   )
-  // An override never loses its marker, even when it agrees with the global state.
-  assert.ok(scoped.includes('已启用（工作区）'))
+  // The label stays short even while an override is in force.
+  assert.ok(scoped.includes('已启用'))
+  assert.ok(!scoped.includes('（工作区）'))
+})
+
+test('the caret offers only the two actions for the current state', () => {
+  const disabled = splitChoices(skill({ effectiveEnabled: false, globalModelInvocable: false }), tt, '')
+  assert.deepEqual(
+    disabled.map((choice) => choice.label),
+    ['启用', '启用（工作区）'],
+  )
+  assert.deepEqual(
+    disabled.map((choice) => choice.targetEnabled),
+    [true, true],
+  )
+
+  const enabled = splitChoices(skill({ effectiveEnabled: true, globalModelInvocable: true }), tt, '')
+  assert.deepEqual(
+    enabled.map((choice) => choice.label),
+    ['禁用', '禁用（工作区）'],
+  )
+  assert.deepEqual(
+    enabled.map((choice) => choice.targetEnabled),
+    [false, false],
+  )
+  // No "follow global" escape hatch is offered by either state.
+  assert.ok(!enabled.some((choice) => choice.label.includes('跟随')))
+})
+
+test('a provider-backed disabled row can still be enabled per workspace', () => {
+  const choices = splitChoices(
+    skill({
+      hasFile: false,
+      path: null,
+      dir: null,
+      reason: 'providerBacked',
+      override: 'disabled',
+      effectiveEnabled: false,
+      overrideWritable: true,
+      fileWritable: false,
+    }),
+    tt,
+    tt('reason.providerBacked'),
+  )
+  // The global direction has no file to rewrite; the workspace direction does.
+  assert.equal(choices[0].disabled, true)
+  assert.equal(choices[1].disabled, false)
+})
+
+test('a global action that is already satisfied is disabled', () => {
+  // Effective on only through the workspace override: disabling globally would
+  // write the value the frontmatter already has.
+  const scopedOn = splitChoices(
+    skill({ globalModelInvocable: false, override: 'enabled', effectiveEnabled: true }),
+    tt,
+    '',
+  )
+  assert.equal(scopedOn[0].disabled, true)
+  assert.equal(scopedOn[0].title, '全局已是此状态')
+
+  // The mirror case: effective off only through the workspace override.
+  const scopedOff = splitChoices(
+    skill({ globalModelInvocable: true, override: 'disabled', effectiveEnabled: false }),
+    tt,
+    '',
+  )
+  assert.equal(scopedOff[0].disabled, true)
+  assert.equal(scopedOff[0].title, '全局已是此状态')
 })
 
 test('a provider-backed row cannot flip its global switch', () => {
@@ -227,13 +295,48 @@ test('a provider-backed row cannot flip its global switch', () => {
   assert.ok(html.includes('disabled'))
 })
 
-test('a constrained card states the reason on its own row', () => {
+test('a constrained card puts the reason pill and the settings trigger together', () => {
   const html = renderToStaticMarkup(
     createElement(SkillCard, cardProps({ hasFile: false, path: null, dir: null, reason: 'providerBacked' })),
   )
-  // The note is a block of its own, never inline with the description.
+  // The note is a pill of its own, never inline with the description.
+  assert.ok(!html.includes('dsm-cardBody'))
+  assert.ok(html.includes('dsm-cardHint'))
   assert.ok(html.includes('dsm-cardNote'))
   assert.ok(html.includes(tt('reason.providerBacked')))
+  const hintStart = html.indexOf('dsm-cardHint')
+  const noteStart = html.indexOf('dsm-cardNote')
+  const noteEnd = html.indexOf('</span>', noteStart)
+  const toolStart = html.indexOf('dsm-toolBtn')
+  // The settings trigger follows the reason pill on the same row.
+  assert.ok(hintStart > 0 && noteStart > hintStart && noteEnd > noteStart)
+  assert.ok(toolStart > noteEnd)
+})
+
+test('the status pill names the layer that decides the row', () => {
+  const globalOn = renderToStaticMarkup(createElement(SkillCard, cardProps({})))
+  assert.ok(globalOn.includes('全局启用'))
+
+  const globalOff = renderToStaticMarkup(
+    createElement(SkillCard, cardProps({ globalModelInvocable: false, effectiveEnabled: false })),
+  )
+  assert.ok(globalOff.includes('全局禁用'))
+
+  const workspaceOn = renderToStaticMarkup(
+    createElement(
+      SkillCard,
+      cardProps({ override: 'enabled', effectiveEnabled: true }),
+    ),
+  )
+  assert.ok(workspaceOn.includes('当前工作区启用'))
+
+  const workspaceOff = renderToStaticMarkup(
+    createElement(
+      SkillCard,
+      cardProps({ override: 'disabled', effectiveEnabled: false }),
+    ),
+  )
+  assert.ok(workspaceOff.includes('当前工作区禁用'))
 })
 
 test('closed menus render nothing inside a card', () => {

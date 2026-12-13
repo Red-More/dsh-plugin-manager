@@ -19,6 +19,7 @@ export interface SkillGroupSectionProps {
   readonly rowErrors: Readonly<Record<string, string>>
   readonly onToggle: () => void
   readonly onToggleGlobal: (skill: SkillRow) => void
+  readonly onSetGlobal: (skill: SkillRow, enabled: boolean) => void
   readonly onSetOverride: (skill: SkillRow, value: OverrideValue) => void
   readonly onEdit: (skill: SkillRow) => void
   readonly onDuplicate: (skill: SkillRow) => void
@@ -66,6 +67,7 @@ export function SkillGroupSection(props: SkillGroupSectionProps): ReactNode {
                 tt={tt}
                 error={props.rowErrors[key]}
                 onToggleGlobal={props.onToggleGlobal}
+                onSetGlobal={props.onSetGlobal}
                 onSetOverride={props.onSetOverride}
                 onEdit={props.onEdit}
                 onDuplicate={props.onDuplicate}

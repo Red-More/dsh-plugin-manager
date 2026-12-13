@@ -129,17 +129,25 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
     [patchRow],
   )
 
-  const toggleGlobal = useCallback(
-    (skill: SkillRow): void => {
+  /** Set the global layer to an explicit value. */
+  const setGlobal = useCallback(
+    (skill: SkillRow, enabled: boolean): void => {
       const skillPath = skill.path
       if (!skill.fileWritable || skillPath === null) return
-      const next = !skill.globalModelInvocable
-      const effective = skill.override === 'enabled' ? true : skill.override === 'disabled' ? false : next
-      void mutate(skill, { globalModelInvocable: next, effectiveEnabled: effective }, () =>
-        api.setGlobal(skill.name, skillPath, next, payload?.workspace),
+      const effective = skill.override === 'enabled' ? true : skill.override === 'disabled' ? false : enabled
+      void mutate(skill, { globalModelInvocable: enabled, effectiveEnabled: effective }, () =>
+        api.setGlobal(skill.name, skillPath, enabled, payload?.workspace),
       )
     },
     [api, mutate, payload],
+  )
+
+  /** The left half of a split control flips the global layer. */
+  const toggleGlobal = useCallback(
+    (skill: SkillRow): void => {
+      setGlobal(skill, !skill.globalModelInvocable)
+    },
+    [setGlobal],
   )
 
   const setOverride = useCallback(
@@ -223,6 +231,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
             rowErrors={rowErrors}
             onToggle={() => toggleGroup(group.source)}
             onToggleGlobal={toggleGlobal}
+            onSetGlobal={setGlobal}
             onSetOverride={setOverride}
             onEdit={(skill) => props.onOpenDialog({ kind: 'edit', row: skill })}
             onDuplicate={(skill) => props.onOpenDialog({ kind: 'duplicate', row: skill })}

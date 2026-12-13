@@ -14,9 +14,9 @@
 export const CSS = `
 .dsm-view{
   /* One control height for the top bar, and one smaller height for the controls
-     that live inside a card row (about 0.7 of it). */
+     that live inside a card row (about 0.75 of it). */
   --dsm-control-h:32px;
-  --dsm-tool-h:22px;
+  --dsm-tool-h:24px;
   --dsm-tool-radius:6px;
   /* One stroke rule for every surface, so nothing melts into the background.
      l2 is the first token that stays visible on both light and dark themes. */
@@ -40,7 +40,7 @@ export const CSS = `
 
 /* body and header */
 .dsm-body{flex:1;min-height:0;display:flex;overflow:hidden}
-.dsm-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:14px;padding:18px 22px;overflow:hidden}
+.dsm-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:16px;padding:14px 22px 18px;overflow:hidden}
 .dsm-titleRow{flex:none;display:flex;align-items:center;gap:12px}
 .dsm-title{margin:0;font-size:22px;font-weight:700;line-height:28px;letter-spacing:-.01em}
 .dsm-actions{flex:none;display:flex;align-items:center;gap:8px}
@@ -58,11 +58,11 @@ export const CSS = `
 .dsm-iconBtn:disabled{opacity:.45;cursor:default}
 /* Card-row icon button: same height, radius and stroke as the split control so
    the two read as one control group. */
-.dsm-toolBtn{appearance:none;flex:none;display:inline-flex;align-items:center;justify-content:center;width:var(--dsm-tool-h);height:var(--dsm-tool-h);padding:0;border-radius:var(--dsm-tool-radius);border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer;box-sizing:border-box}
+.dsm-toolBtn{appearance:none;flex:none;display:inline-flex;align-items:center;justify-content:center;width:var(--dsm-tool-h);height:var(--dsm-tool-h);padding:0;border-radius:var(--dsm-tool-radius);border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font:inherit;font-size:10px;line-height:1;cursor:pointer;box-sizing:border-box}
 .dsm-toolBtn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsm-toolBtn:disabled{opacity:.5;cursor:default}
 .dsm-toolBtn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
-.dsm-spinner{width:12px;height:12px;flex:none;border-radius:50%;border:1.5px solid var(--dsw-alias-border-l2);border-top-color:var(--dsw-alias-label-secondary);animation:dsm-spin .8s linear infinite}
+.dsm-spinner{width:10px;height:10px;flex:none;border-radius:50%;border:1.5px solid var(--dsw-alias-border-l2);border-top-color:var(--dsw-alias-label-secondary);animation:dsm-spin .8s linear infinite}
 @keyframes dsm-spin{to{transform:rotate(360deg)}}
 
 /* search and filters */
@@ -91,26 +91,25 @@ export const CSS = `
 .dsm-emptyHint{max-width:520px;font-size:11.5px;line-height:1.6}
 
 /* list and groups */
-.dsm-list{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;overflow-y:auto;overflow-x:hidden;padding-right:2px}
+.dsm-list{flex:1;min-height:0;display:flex;flex-direction:column;gap:14px;overflow-y:auto;overflow-x:hidden;padding-right:2px}
 .dsm-group{display:flex;flex-direction:column;gap:8px}
 .dsm-groupHead{display:flex;align-items:center;gap:6px;width:100%;padding:2px 2px 0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:600;cursor:pointer;text-align:left}
 .dsm-groupHead:hover{color:var(--dsw-alias-label-primary)}
-.dsm-caret{flex:none;width:5px;height:5px;border-bottom:1.4px solid currentColor;border-right:1.4px solid currentColor;transform:rotate(-45deg);transition:transform .14s}
+.dsm-caret{flex:none;width:4px;height:4px;border-bottom:1.4px solid currentColor;border-right:1.4px solid currentColor;transform:rotate(-45deg);transition:transform .14s}
 .dsm-groupHead[aria-expanded="true"] .dsm-caret{transform:rotate(45deg)}
 .dsm-groupTitle{flex:none;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-groupCount{flex:none;font-size:11px;font-weight:400;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
 .dsm-groupRule{flex:1;height:1px;background:var(--dsw-alias-border-l1)}
 
 /* card grid: fixed geometry, hover changes paint only */
-.dsm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;align-items:stretch}
-.dsm-cardWrap{display:flex;flex-direction:column;gap:4px;min-width:0;height:100%}
-.dsm-card{position:relative;display:grid;grid-template-rows:auto var(--dsm-tool-h);align-content:start;height:100%;gap:6px;padding:12px 14px;border-radius:10px;border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);cursor:default;transition:border-color .12s}
+.dsm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;align-items:stretch}
+.dsm-cardWrap{display:flex;flex-direction:column;gap:6px;min-width:0;height:100%}
+.dsm-card{position:relative;display:flex;flex-direction:column;align-items:stretch;height:100%;gap:12px;padding:10px 16px 12px;border-radius:10px;border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);cursor:default;transition:border-color .12s}
 .dsm-card:hover{border-color:var(--dsm-stroke-strong)}
 .dsm-card[data-shadowed="true"]{opacity:.6}
-.dsm-cardNote{margin:0;grid-column:1/-1;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
 .dsm-card[data-enabled="true"] .dsm-tile{color:var(--dsw-alias-state-success-primary)}
 .dsm-cardHead{display:flex;align-items:center;gap:10px;min-width:0}
-.dsm-tile{flex:none;display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-secondary);background:transparent}
+.dsm-tile{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-secondary);background:transparent}
 .dsm-name{flex:1;min-width:0;font-weight:600;font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-tags{flex:none;display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:nowrap}
 .dsm-tag{flex:none;font-size:10.5px;line-height:16px;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-tertiary);white-space:nowrap}
@@ -118,10 +117,16 @@ export const CSS = `
 .dsm-tag[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 .dsm-tag[data-tone="muted"]{color:var(--dsw-alias-label-tertiary)}
 
-/* body row: description with the controls revealed over reserved space */
-.dsm-cardBody{display:flex;align-items:center;gap:10px;min-width:0;height:var(--dsm-tool-h)}
-.dsm-desc{flex:1;min-width:0;font-size:11.5px;line-height:16px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsm-cardTools{flex:none;display:flex;align-items:center;gap:6px;height:var(--dsm-tool-h)}
+/* description owns a full row; the hint and status rows sit underneath */
+.dsm-desc{display:block;min-width:0;font-size:11.5px;line-height:16px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsm-cardHint{display:flex;align-items:center;gap:8px;min-width:0}
+.dsm-cardNote{flex:0 1 auto;width:max-content;max-width:100%;min-width:0;margin:0;display:flex;align-items:center;padding:2px 10px;border:1px solid var(--dsm-stroke);border-radius:999px;background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
+.dsm-cardFoot{display:flex;align-items:center;gap:8px;min-width:0;min-height:var(--dsm-tool-h);margin-top:auto}
+.dsm-statusPill{flex:none;display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 9px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:1;color:var(--dsw-alias-label-secondary);white-space:nowrap;box-sizing:border-box}
+.dsm-statusPill::before{content:"";width:4px;height:4px;flex:none;border-radius:50%;background:currentColor;opacity:.55}
+.dsm-statusPill[data-on="true"]{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-primary)}
+.dsm-statusPill[data-on="true"]::before{opacity:1}
+.dsm-statusPill[data-scoped="true"]{background:var(--dsw-alias-interactive-bg-hover)}
 
 
 /* split button */
@@ -129,12 +134,12 @@ export const CSS = `
 .dsm-splitMain{appearance:none;font:inherit;font-size:11px;line-height:1;padding:0 8px;border:0;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;box-sizing:border-box;height:100%}
 .dsm-splitMain:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
 .dsm-splitMain:disabled{opacity:.55;cursor:default}
-.dsm-splitDot{width:5px;height:5px;border-radius:50%;flex:none;background:var(--dsw-alias-label-tertiary)}
+.dsm-splitDot{width:4px;height:4px;border-radius:50%;flex:none;background:var(--dsw-alias-label-tertiary)}
 .dsm-splitMain[data-on="true"] .dsm-splitDot{background:var(--dsw-alias-state-success-primary)}
-.dsm-splitCaret{appearance:none;font:inherit;width:20px;padding:0;border:0;border-left:1px solid var(--dsm-stroke);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:100%;box-sizing:border-box}
+.dsm-splitCaret{appearance:none;font:inherit;width:18px;padding:0;border:0;border-left:1px solid var(--dsm-stroke);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:100%;box-sizing:border-box}
 .dsm-splitCaret:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsm-splitCaret:disabled{opacity:.55;cursor:default}
-.dsm-caretGlyph{width:6px;height:6px;border-right:1.2px solid currentColor;border-bottom:1.2px solid currentColor;transform:translateY(-1px) rotate(45deg)}
+.dsm-caretGlyph{width:5px;height:5px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:translateY(-1px) rotate(45deg)}
 
 /* menus */
 /* Rendered at the document root through a portal, so a card can never clip or

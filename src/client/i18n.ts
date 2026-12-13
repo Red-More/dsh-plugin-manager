@@ -53,8 +53,6 @@ export type MessageKey =
   | 'group.extension'
   | 'row.enabled'
   | 'row.disabled'
-  | 'row.enabledScoped'
-  | 'row.disabledScoped'
   | 'row.globalHint'
   | 'row.userOnlyTag'
   | 'row.userOnlyHint'
@@ -76,16 +74,15 @@ export type MessageKey =
   | 'list.clearFilters'
   // switch menu
   | 'switch.submenu'
-  | 'menu.globalLayer'
-  | 'menu.globalOn'
-  | 'menu.globalOff'
-  | 'menu.workspaceLayer'
-  | 'menu.wsDefault'
-  | 'menu.wsOn'
-  | 'menu.wsOff'
-  | 'override.default'
-  | 'override.enabled'
-  | 'override.disabled'
+  | 'split.enable'
+  | 'split.enableWorkspace'
+  | 'split.disable'
+  | 'split.disableWorkspace'
+  | 'split.globalAlready'
+  | 'statusPill.globalEnabled'
+  | 'statusPill.globalDisabled'
+  | 'statusPill.workspaceEnabled'
+  | 'statusPill.workspaceDisabled'
   | 'reason.providerBacked'
   | 'reason.noFile'
   // row actions
@@ -179,8 +176,6 @@ export const zh: Dictionary = {
   'group.extension': '拓展',
   'row.enabled': '已启用',
   'row.disabled': '已禁用',
-  'row.enabledScoped': '已启用（工作区）',
-  'row.disabledScoped': '已禁用（工作区）',
   'row.globalHint': '全局：{global} · 本工作区：{scoped} · 点击切换全局状态',
   'row.userOnlyTag': '仅手动调用',
   'row.userOnlyHint': '该技能关闭了模型调用，仍可在输入框用 /技能名 手动调用',
@@ -202,16 +197,15 @@ export const zh: Dictionary = {
   'list.clearFilters': '清除筛选',
 
   'switch.submenu': '启用方式',
-  'menu.globalLayer': '全局',
-  'menu.globalOn': '全局启用',
-  'menu.globalOff': '全局禁用',
-  'menu.workspaceLayer': '本工作区',
-  'menu.wsDefault': '跟随全局',
-  'menu.wsOn': '本工作区启用',
-  'menu.wsOff': '本工作区禁用',
-  'override.default': '默认',
-  'override.enabled': '启用',
-  'override.disabled': '禁用',
+  'split.enable': '启用',
+  'split.enableWorkspace': '启用（工作区）',
+  'split.disable': '禁用',
+  'split.disableWorkspace': '禁用（工作区）',
+  'split.globalAlready': '全局已是此状态',
+  'statusPill.globalEnabled': '全局启用',
+  'statusPill.globalDisabled': '全局禁用',
+  'statusPill.workspaceEnabled': '当前工作区启用',
+  'statusPill.workspaceDisabled': '当前工作区禁用',
   'reason.providerBacked': '插件提供的技能只能在本工作区禁用',
   'reason.noFile': '该技能没有可写的文件',
 
@@ -303,8 +297,6 @@ export const en: Dictionary = {
   'group.extension': 'Extensions',
   'row.enabled': 'Enabled',
   'row.disabled': 'Disabled',
-  'row.enabledScoped': 'Enabled (workspace)',
-  'row.disabledScoped': 'Disabled (workspace)',
   'row.globalHint': 'Global: {global} · this workspace: {scoped} · click to toggle global',
   'row.userOnlyTag': 'Manual only',
   'row.userOnlyHint': 'Model invocation is off; it still loads when you type /name',
@@ -326,16 +318,15 @@ export const en: Dictionary = {
   'list.clearFilters': 'Clear filters',
 
   'switch.submenu': 'How to enable',
-  'menu.globalLayer': 'Global',
-  'menu.globalOn': 'Enable globally',
-  'menu.globalOff': 'Disable globally',
-  'menu.workspaceLayer': 'This workspace',
-  'menu.wsDefault': 'Follow global',
-  'menu.wsOn': 'Enable here',
-  'menu.wsOff': 'Disable here',
-  'override.default': 'default',
-  'override.enabled': 'on',
-  'override.disabled': 'off',
+  'split.enable': 'Enable',
+  'split.enableWorkspace': 'Enable (workspace)',
+  'split.disable': 'Disable',
+  'split.disableWorkspace': 'Disable (workspace)',
+  'split.globalAlready': 'Already set globally',
+  'statusPill.globalEnabled': 'Globally enabled',
+  'statusPill.globalDisabled': 'Globally disabled',
+  'statusPill.workspaceEnabled': 'Enabled in this workspace',
+  'statusPill.workspaceDisabled': 'Disabled in this workspace',
   'reason.providerBacked': 'A provider skill can only be disabled per workspace',
   'reason.noFile': 'This skill has no writable file',
 

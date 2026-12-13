@@ -116,6 +116,7 @@ const section = (group) =>
       rowErrors: {},
       onToggle: noop,
       onToggleGlobal: noop,
+      onSetGlobal: noop,
       onSetOverride: noop,
       onEdit: noop,
       onDuplicate: noop,
