@@ -29,6 +29,7 @@ import type { Catalog } from '../catalog.js'
 import type { Cleanup } from '../cleanup.js'
 import type { Lifecycle } from '../lifecycle.js'
 import type { OverrideStore } from '../store/override-store.js'
+import { canonicalWorkspaceRoot } from '../store/override-store.js'
 import type { SettingsStore } from '../store/settings-store.js'
 import {
   RouteError,
@@ -295,9 +296,11 @@ export function createRoutes(deps: RouteDeps): Route[] {
     }
 
     const workspace = await resolveWorkspace(deps, body['workspace'])
+    // Override keys are canonical; the paused check must use the same spelling.
+    const scope = await canonicalWorkspaceRoot(workspace)
     // A retired configuration is paused until the user answers; writing now
     // would create an override nobody can see take effect.
-    if (deps.lifecycle.isPaused(workspace)) {
+    if (deps.lifecycle.isPaused(scope)) {
       throw new RouteError(409, 'this workspace has a retired configuration; restore or discard it first')
     }
     // Enabling per workspace needs a body the shadow provider can serve; it

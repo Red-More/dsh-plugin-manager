@@ -1026,8 +1026,8 @@ test('the catalog pauses overrides and reports a pending restore', async () => {
 
 test('a paused workspace contributes no override candidates', async () => {
   const { registerOverrideProvider } = await import('../src/host/enablement/provider.js')
-  const { OverrideStore } = await import('../src/host/store/override-store.js')
-  const nodePath = await import('node:path')
+  const { OverrideStore, canonicalWorkspaceRoot } = await import('../src/host/store/override-store.js')
+  const pausedRoot = await canonicalWorkspaceRoot('/work/app')
 
   const store = new OverrideStore({ filePath: null })
   await store.load()
@@ -1047,8 +1047,8 @@ test('a paused workspace contributes no override candidates', async () => {
     store,
     readSkill: async () => null,
     homes: () => [],
-    // The provider hands over a resolved root, so the predicate must resolve too.
-    paused: (root) => root === nodePath.resolve('/work/app'),
+    // The provider hands over a canonical root, so the predicate must match it.
+    paused: (root) => root === pausedRoot,
     ready: Promise.resolve(),
     warn: () => {},
   })
@@ -1160,4 +1160,72 @@ test('every declared route is mounted', async () => {
 
   const mounted = new Set(routes.map((entry) => entry.path))
   for (const path of Object.values(ROUTES)) assert.ok(mounted.has(path), `missing route ${path}`)
+})
+
+test('a symlinked spelling shares the override record', async () => {
+  const { OverrideStore, canonicalWorkspaceRoot } = await import('../src/host/store/override-store.js')
+  const { mkdir, mkdtemp, symlink } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const base = await mkdtemp(nodePath.join(tmpdir(), 'dsm-link-'))
+  const real = nodePath.join(base, 'real')
+  await mkdir(real)
+  const link = nodePath.join(base, 'link')
+  // A junction needs no elevation on Windows; POSIX uses a plain directory link.
+  await symlink(real, link, process.platform === 'win32' ? 'junction' : 'dir')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  await store.set(link, 'alpha', 'disabled', { description: 'Alpha' })
+
+  // Written through the link, visible through the target and the link.
+  assert.equal(store.get(real, 'alpha'), 'disabled')
+  assert.equal(store.get(link, 'alpha'), 'disabled')
+  assert.deepEqual(
+    store.recordsFor(real).map((record) => record.name),
+    ['alpha'],
+  )
+
+  // Bookkeeping is shared too, so retention cannot orphan one spelling.
+  await store.updateRoot(link, { registeredAt: 1 })
+  assert.equal(store.rootOf(real)?.registeredAt, 1)
+  assert.equal(await canonicalWorkspaceRoot(link), await canonicalWorkspaceRoot(real))
+})
+
+test('the catalog reads overrides through a symlinked workspace', async () => {
+  const { createCatalog } = await import('../src/host/catalog.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { mkdir, mkdtemp, symlink } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const base = await mkdtemp(nodePath.join(tmpdir(), 'dsm-link-catalog-'))
+  const real = nodePath.join(base, 'real')
+  await mkdir(real)
+  const link = nodePath.join(base, 'link')
+  await symlink(real, link, process.platform === 'win32' ? 'junction' : 'dir')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  await store.set(real, 'ghost-skill', 'disabled', { description: 'Ghost', source: 'global-dsh' })
+
+  const catalog = createCatalog({
+    dshHome: '/nonexistent-dsh-home',
+    agentsHome: '/nonexistent-agents-home',
+    customSkillDirs: () => [],
+    store,
+    paused: () => false,
+    restorable: () => null,
+    providedRows: async () => ({ rows: [], complete: true }),
+    listWorkspaces: () => [],
+    warn: () => {},
+  })
+
+  // Built for the link spelling, the ghost row still comes from the record.
+  const payload = await catalog.build(link)
+  assert.deepEqual(
+    payload.groups.flatMap((group) => group.skills).map((row) => row.name),
+    ['ghost-skill'],
+  )
 })

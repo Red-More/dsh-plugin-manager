@@ -195,7 +195,7 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 68 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 70 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -233,9 +233,9 @@ cannot drift from what users see.
 - Retention and the restore question are **lazy**: they run on host start or when
   the panel/settings opens, so "expired" and "actually deleted" can be up to one
   opening apart.
-- Paths are normalized literally (resolve, separators, Windows case), not through
-  symlinks; two spellings of the same directory count as two workspaces
-  (realpath normalization is still undecided).
+- Paths are normalized through `realpath`: a symlink or junction shares the same
+  configuration as its target; only a missing or unresolvable directory falls
+  back to literal normalization.
 
 ## License
 

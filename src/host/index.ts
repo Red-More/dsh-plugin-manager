@@ -250,6 +250,16 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     warn,
   })
 
+  /**
+   * The first reconciliation pass.
+   *
+   * The provider awaits this so a workspace whose configuration is paused can
+   * never be served before the restore state has been read.
+   */
+  const lifecycleReady = Promise.all([storeReady, settingsReady])
+    .then(() => lifecycle.run())
+    .catch((error: unknown) => warn(`skill-manager: lifecycle failed: ${messageOf(error)}`))
+
   const cleanup = createCleanup({ store, settings: settingsStore, now: () => Date.now() })
 
   const catalog = createCatalog({
@@ -314,7 +324,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
           readSkill,
           homes: skillHomes,
           paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
-          ready: storeReady,
+          ready: lifecycleReady,
           warn,
         },
       )
@@ -331,19 +341,6 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       provider = null
     }
   }, 'skill-manager: override provider')
-
-  // ---------------------------------------------------------------- routes
-  // Reconcile once the durable documents are in memory: a workspace removed
-  // while the host was down still starts its retention clock on the next start.
-  ctx.effect(() => {
-    let alive = true
-    void Promise.all([storeReady, settingsReady])
-      .then(() => (alive ? lifecycle.run() : undefined))
-      .catch((error: unknown) => warn(`skill-manager: lifecycle failed: ${messageOf(error)}`))
-    return () => {
-      alive = false
-    }
-  }, 'skill-manager: lifecycle')
 
   ctx.effect(() => {
     const routes = createRoutes({

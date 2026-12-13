@@ -25,7 +25,7 @@
 
 import type { RestorableInfo } from '../shared/types.js'
 import type { OverrideStore, RootRecord } from './store/override-store.js'
-import { normalizeWorkspaceRoot } from './store/override-store.js'
+import { canonicalWorkspaceRoot, normalizeWorkspaceRoot } from './store/override-store.js'
 import type { SettingsStore } from './store/settings-store.js'
 
 /** One day, the unit retention is expressed in. */
@@ -73,22 +73,33 @@ function messageOf(error: unknown): string {
  * @returns the lifecycle surface.
  */
 export function createLifecycle(deps: LifecycleDeps): Lifecycle {
-  /** Registered workspaces keyed by their normalized root. */
-  const registered = (): Map<string, RegistryWorkspace> => {
+  /**
+   * Registered workspaces keyed by their canonical root.
+   *
+   * Refreshed by every reconciliation; the synchronous `isPaused`/`restorable`
+   * readers use the last snapshot. Before the first pass nothing is paused, and
+   * the provider awaits that pass before serving a catalog, so the window is
+   * closed by construction.
+   */
+  let registrySnapshot = new Map<string, RegistryWorkspace>()
+
+  /** Resolve the registry to canonical keys. */
+  const readRegistry = async (): Promise<Map<string, RegistryWorkspace>> => {
     const map = new Map<string, RegistryWorkspace>()
     for (const entry of deps.registry()) {
       if (typeof entry.root !== 'string' || entry.root === '') continue
-      map.set(normalizeWorkspaceRoot(entry.root), entry)
+      const key = await canonicalWorkspaceRoot(entry.root)
+      if (!map.has(key)) map.set(key, entry)
     }
     return map
   }
 
   /** Live session directories, normalized. */
-  const liveDirectories = (): Set<string> => {
+  const liveDirectories = async (): Promise<Set<string>> => {
     const set = new Set<string>()
     for (const cwd of deps.sessionCwds()) {
       if (typeof cwd !== 'string' || cwd === '') continue
-      set.add(normalizeWorkspaceRoot(cwd))
+      set.add(await canonicalWorkspaceRoot(cwd))
     }
     return set
   }
@@ -100,8 +111,9 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
   }
 
   const reconcile = async (): Promise<void> => {
-    const registry = registered()
-    const sessions = liveDirectories()
+    const registry = await readRegistry()
+    const sessions = await liveDirectories()
+    registrySnapshot = registry
     const now = deps.now()
     const retaining = retainMs()
 
@@ -109,9 +121,9 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     // it still counts, so a v1 document (or a direct API write) is adopted
     // instead of being invisible to retention forever.
     const known = new Map<string, RootRecord>()
-    for (const record of deps.store.roots()) known.set(normalizeWorkspaceRoot(record.root), record)
+    for (const record of deps.store.roots()) known.set(await canonicalWorkspaceRoot(record.root), record)
     for (const record of deps.store.all()) {
-      const key = normalizeWorkspaceRoot(record.workspaceRoot)
+      const key = await canonicalWorkspaceRoot(record.workspaceRoot)
       if (!known.has(key)) known.set(key, { root: record.workspaceRoot })
     }
 
@@ -165,13 +177,13 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     isPaused(workspaceRoot: string): boolean {
       const record = deps.store.rootOf(workspaceRoot)
       if (record === undefined || record.retiredAt === undefined) return false
-      return registered().has(normalizeWorkspaceRoot(workspaceRoot))
+      return registrySnapshot.has(normalizeWorkspaceRoot(workspaceRoot))
     },
 
     restorable(workspaceRoot: string): RestorableInfo | null {
       const record = deps.store.rootOf(workspaceRoot)
       if (record === undefined || record.retiredAt === undefined) return null
-      if (!registered().has(normalizeWorkspaceRoot(workspaceRoot))) return null
+      if (!registrySnapshot.has(normalizeWorkspaceRoot(workspaceRoot))) return null
       const { retention } = deps.settings.get()
       // With retention off there is nothing to restore.
       if (!retention.enabled) return null
@@ -188,18 +200,19 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     },
 
     async decide(workspaceRoot: string, restore: boolean): Promise<void> {
-      const record = deps.store.rootOf(workspaceRoot)
+      const canonical = await canonicalWorkspaceRoot(workspaceRoot)
+      const record = deps.store.rootOf(canonical)
       if (record === undefined) return
       const now = deps.now()
       if (restore) {
-        await deps.store.updateRoot(workspaceRoot, { retiredAt: null, promptedAt: null, registeredAt: now })
+        await deps.store.updateRoot(canonical, { retiredAt: null, promptedAt: null, registeredAt: now })
         return
       }
       // Declining means the old configuration is not wanted. Deleting it now is
       // the honest reading: keeping it would leave a workspace whose overrides
       // are paused (invisible) and whose writes are refused (unusable). The
       // retention clock only matters while the workspace stays unregistered.
-      await deps.store.deleteRoot(workspaceRoot)
+      await deps.store.deleteRoot(canonical)
     },
   }
 }

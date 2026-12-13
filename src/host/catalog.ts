@@ -27,6 +27,7 @@ import { decorateRow, resolveEnablement } from './enablement/resolve.js'
 import { mergeRows, type ProvidedRow } from './scan/merge.js'
 import { resolveProjectRoot, resolveRoots, scanRoot } from './scan/index.js'
 import type { OverrideStore } from './store/override-store.js'
+import { canonicalWorkspaceRoot } from './store/override-store.js'
 
 /** Source labels for the group headers. */
 const SOURCE_LABELS: Readonly<Record<SkillSource, { zh: string; en: string }>> = {
@@ -109,10 +110,13 @@ export function createCatalog(deps: CatalogDeps): Catalog {
 
   const build = async (workspaceRoot: string): Promise<ListPayload> => {
     const warnings: string[] = []
+    // Override keys are canonical, so a workspace reached through a symlink reads
+    // and writes the same records as its target.
+    const scope = await canonicalWorkspaceRoot(workspaceRoot)
     // A workspace whose old configuration is waiting for a restore answer is
     // shown as if no override existed: keeping the switch flipped while the user
     // has not decided would answer the question for them.
-    const paused = deps.paused(workspaceRoot)
+    const paused = deps.paused(scope)
 
     // Workspace scope is the nearest `.git` ancestor, matching the harness.
     const projectRoot = await resolveProjectRoot(workspaceRoot)
@@ -137,7 +141,7 @@ export function createCatalog(deps: CatalogDeps): Catalog {
 
     const grouped = new Map<SkillSource, SkillRow[]>()
     for (const row of merged) {
-      const override = paused ? undefined : deps.store.get(workspaceRoot, row.name)
+      const override = paused ? undefined : deps.store.get(scope, row.name)
       const decorated = decorateRow(row, resolveEnablement({ row, override }))
       const bucket = grouped.get(row.source)
       if (bucket === undefined) grouped.set(row.source, [decorated])
@@ -151,7 +155,7 @@ export function createCatalog(deps: CatalogDeps): Catalog {
     // record would otherwise be unreachable.
     const present = new Set<string>()
     for (const bucket of grouped.values()) for (const skill of bucket) present.add(skill.name)
-    for (const record of paused ? [] : deps.store.recordsFor(workspaceRoot)) {
+    for (const record of paused ? [] : deps.store.recordsFor(scope)) {
       if (present.has(record.name)) continue
       const skillPath = typeof record.path === 'string' ? record.path : null
       // A provider-backed record has no file to check; it stays a normal
@@ -228,7 +232,7 @@ export function createCatalog(deps: CatalogDeps): Catalog {
       stats: { total, enabled, disabled: total - enabled },
       groups,
       warnings,
-      restorable: deps.restorable(workspaceRoot),
+      restorable: deps.restorable(scope),
     }
   }
 

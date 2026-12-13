@@ -244,8 +244,8 @@ function withModelInvocation(text, enabled) {
 }
 
 // src/host/catalog.ts
-import { stat as stat2 } from "node:fs/promises";
-import path3 from "node:path";
+import { stat as stat3 } from "node:fs/promises";
+import path5 from "node:path";
 
 // src/shared/types.ts
 var SOURCE_RANK = {
@@ -558,315 +558,15 @@ function describeError(error) {
   return String(error);
 }
 
-// src/host/catalog.ts
-var SOURCE_LABELS = {
-  "workspace-dsh": { zh: "\u5F53\u524D\u5DE5\u4F5C\u533A .dsh/skills", en: "Workspace .dsh/skills" },
-  "workspace-agents": { zh: "\u5F53\u524D\u5DE5\u4F5C\u533A .agents/skills", en: "Workspace .agents/skills" },
-  custom: { zh: "\u81EA\u5B9A\u4E49\u76EE\u5F55", en: "Custom directories" },
-  "global-dsh": { zh: "\u5168\u5C40 ~/.dsh/skills", en: "Global ~/.dsh/skills" },
-  "global-agents": { zh: "\u5168\u5C40 ~/.agents/skills", en: "Global ~/.agents/skills" },
-  builtin: { zh: "DSH \u5185\u7F6E", en: "DSH built-in" },
-  extension: { zh: "\u62D3\u5C55", en: "Extensions" }
-};
-async function fileExists(target) {
-  try {
-    return (await stat2(target)).isFile();
-  } catch {
-    return false;
-  }
-}
-function createCatalog(deps) {
-  const workspaceRows = async (activeRoot) => {
-    const seen = /* @__PURE__ */ new Set();
-    const rows = [];
-    for (const entry of deps.listWorkspaces()) {
-      const root = path3.resolve(entry.root);
-      const key = root.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const exists = await stat2(root).then((info) => info.isDirectory()).catch(() => false);
-      rows.push({
-        root,
-        name: entry.name !== "" ? entry.name : path3.basename(root) || root,
-        active: key === activeRoot.toLowerCase(),
-        missing: !exists
-      });
-    }
-    if (!seen.has(activeRoot.toLowerCase())) {
-      const exists = await stat2(activeRoot).then((info) => info.isDirectory()).catch(() => false);
-      rows.unshift({ root: activeRoot, name: path3.basename(activeRoot) || activeRoot, active: true, missing: !exists });
-    }
-    rows.sort((a, b) => Number(b.active) - Number(a.active));
-    return rows;
-  };
-  const build = async (workspaceRoot) => {
-    const warnings = [];
-    const paused = deps.paused(workspaceRoot);
-    const projectRoot = await resolveProjectRoot(workspaceRoot);
-    const roots = resolveRoots({
-      dshHome: deps.dshHome,
-      agentsHome: deps.agentsHome,
-      customSkillDirs: deps.customSkillDirs(),
-      workspaceRoot: projectRoot === "" ? workspaceRoot : projectRoot
-    });
-    const scanned = [];
-    const rootBySource = /* @__PURE__ */ new Map();
-    for (const spec of roots) {
-      rootBySource.set(spec.source, spec.root);
-      const result = await scanRoot(spec);
-      scanned.push(...result.rows);
-      warnings.push(...result.warnings);
-    }
-    const provided = await deps.providedRows(workspaceRoot);
-    const merged = mergeRows({ scanned, provided: provided.rows });
-    const grouped = /* @__PURE__ */ new Map();
-    for (const row of merged) {
-      const override = paused ? void 0 : deps.store.get(workspaceRoot, row.name);
-      const decorated = decorateRow(row, resolveEnablement({ row, override }));
-      const bucket = grouped.get(row.source);
-      if (bucket === void 0) grouped.set(row.source, [decorated]);
-      else bucket.push(decorated);
-    }
-    const present = /* @__PURE__ */ new Set();
-    for (const bucket of grouped.values()) for (const skill of bucket) present.add(skill.name);
-    for (const record of paused ? [] : deps.store.recordsFor(workspaceRoot)) {
-      if (present.has(record.name)) continue;
-      const skillPath = typeof record.path === "string" ? record.path : null;
-      const orphaned = skillPath !== null && !await fileExists(skillPath);
-      const source = isSkillSource(record.source) ? record.source : "builtin";
-      const rebuilt = {
-        name: record.name,
-        description: typeof record.description === "string" && record.description !== "" ? record.description : `Skill ${record.name}`,
-        whenToUse: typeof record.whenToUse === "string" ? record.whenToUse : null,
-        path: skillPath,
-        dir: skillPath === null ? null : path3.dirname(skillPath),
-        source,
-        category: SOURCE_CATEGORY[source] ?? "builtin",
-        rank: SOURCE_RANK[source] ?? 600,
-        provider: typeof record.provider === "string" && record.provider !== "" ? record.provider : "unknown",
-        hasFile: skillPath !== null,
-        linked: false,
-        modelInvocable: false,
-        userInvocable: false,
-        workspaceRoot: null,
-        workspaceName: null,
-        shadowedBy: null,
-        root: null,
-        globalModelInvocable: false,
-        globalUserInvocable: false,
-        override: record.value,
-        effectiveEnabled: false,
-        userOnly: false,
-        fileWritable: false,
-        // Enabling here needs a readable body the shadow provider can serve.
-        overrideWritable: skillPath !== null,
-        reason: skillPath === null ? "providerBacked" : orphaned ? "noFile" : null,
-        orphaned
-      };
-      present.add(record.name);
-      const bucket = grouped.get(source);
-      if (bucket === void 0) grouped.set(source, [rebuilt]);
-      else bucket.push(rebuilt);
-    }
-    const groups = [];
-    for (const [source, skills] of grouped) {
-      const rank = SOURCE_RANK[source] ?? 600;
-      groups.push({
-        source,
-        category: skills[0]?.category ?? "global",
-        rank,
-        root: rootBySource.get(source) ?? null,
-        label: SOURCE_LABELS[source] ?? { zh: source, en: source },
-        skills: [...skills].sort((a, b) => a.name.localeCompare(b.name))
-      });
-    }
-    groups.sort((a, b) => a.rank - b.rank || a.source.localeCompare(b.source));
-    let total = 0;
-    let enabled = 0;
-    for (const group of groups) {
-      for (const skill of group.skills) {
-        total += 1;
-        if (skill.effectiveEnabled) enabled += 1;
-      }
-    }
-    return {
-      complete: provided.complete,
-      workspace: workspaceRoot,
-      workspaces: await workspaceRows(workspaceRoot),
-      stats: { total, enabled, disabled: total - enabled },
-      groups,
-      warnings,
-      restorable: deps.restorable(workspaceRoot)
-    };
-  };
-  const find = async (workspaceRoot, name2, skillPath) => {
-    const payload = await build(workspaceRoot);
-    for (const group of payload.groups) {
-      for (const skill of group.skills) {
-        if (skill.name !== name2) continue;
-        if (skillPath !== void 0 && skill.path !== skillPath) continue;
-        return skill;
-      }
-    }
-    return void 0;
-  };
-  return { build, find, workspaces: workspaceRows };
-}
-
-// src/host/enablement/provider.ts
-import path4 from "node:path";
-var DISABLED_DESCRIPTION = "Disabled for this workspace by the skill manager.";
-function isOverrideLocator(value) {
-  return typeof value === "object" && value !== null && value.kind === "override";
-}
-function invocationOff() {
-  return { modelInvocable: false, userInvocable: false };
-}
-function invocationOn() {
-  return { modelInvocable: true, userInvocable: true };
-}
-function disabledCandidate(name2, workspaceRoot) {
-  return {
-    name: name2,
-    description: DISABLED_DESCRIPTION,
-    invocation: invocationOff(),
-    source: "runtime",
-    provider: OVERRIDE_PROVIDER_NAME,
-    rank: OVERRIDE_RANK,
-    locator: { kind: "override", name: name2, value: "disabled", filePath: null, workspaceRoot }
-  };
-}
-function enabledCandidate(name2, body, workspaceRoot) {
-  const candidate = {
-    name: name2,
-    description: body.description,
-    invocation: invocationOn(),
-    source: "runtime",
-    provider: OVERRIDE_PROVIDER_NAME,
-    rank: OVERRIDE_RANK,
-    locator: { kind: "override", name: name2, value: "enabled", filePath: body.path, workspaceRoot },
-    path: body.path,
-    resourceBase: { kind: "directory", path: path4.dirname(body.path) }
-  };
-  if (typeof body.whenToUse === "string" && body.whenToUse !== "") {
-    return { ...candidate, whenToUse: body.whenToUse };
-  }
-  return candidate;
-}
-function registerOverrideProvider(ctx, options) {
-  const { store, readSkill, homes: readHomes, paused, ready, warn } = options;
-  let control = null;
-  const loadBody = async (name2, remembered, workspaceRoot, globalRoots) => {
-    if (remembered !== null) {
-      const body = await readSkill(name2, remembered);
-      if (body !== void 0) return body;
-    }
-    const located = await findInstructionFile(workspaceRoot, name2, globalRoots);
-    if (located === null || located === remembered) return null;
-    return await readSkill(name2, located) ?? null;
-  };
-  const provider = {
-    name: OVERRIDE_PROVIDER_NAME,
-    async list(lookup) {
-      const cwd = lookup.cwd;
-      if (typeof cwd !== "string" || cwd === "") return [];
-      try {
-        await ready;
-      } catch {
-      }
-      const records = store.recordsFor(cwd);
-      if (records.length === 0) return [];
-      const root = path4.resolve(cwd);
-      if (paused(root)) return [];
-      const globalRoots = readHomes();
-      const candidates = [];
-      for (const record of records) {
-        if (record.value === "disabled") {
-          candidates.push(disabledCandidate(record.name, root));
-          continue;
-        }
-        const body = await loadBody(record.name, record.path ?? null, root, globalRoots);
-        if (body === null) {
-          warn(`skill-manager-overrides: cannot enable "${record.name}": no readable instruction file`);
-          continue;
-        }
-        candidates.push(enabledCandidate(record.name, body, root));
-      }
-      return candidates;
-    },
-    async get(candidate) {
-      const locator = candidate.locator;
-      if (!isOverrideLocator(locator)) return void 0;
-      if (locator.value === "disabled" || locator.filePath === null) return void 0;
-      const body = await readSkill(locator.name, locator.filePath);
-      if (body === void 0) return void 0;
-      return {
-        name: locator.name,
-        description: body.description,
-        content: body.content,
-        invocation: invocationOn(),
-        source: "runtime",
-        provider: OVERRIDE_PROVIDER_NAME,
-        path: locator.filePath,
-        resourceBase: { kind: "directory", path: path4.dirname(locator.filePath) }
-      };
-    }
-  };
-  const dispose = ctx.skills.registerProvider((registrationControl) => {
-    control = registrationControl;
-    return provider;
-  });
-  return {
-    dispose,
-    invalidate: () => {
-      try {
-        control?.invalidate();
-      } catch (error) {
-        warn(`skill-manager-overrides: invalidate failed: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
-  };
-}
-async function findInstructionFile(workspaceRoot, name2, homes) {
-  const { stat: stat9 } = await import("node:fs/promises");
-  const roots = [
-    path4.join(workspaceRoot, ".dsh", "skills"),
-    path4.join(workspaceRoot, ".agents", "skills"),
-    ...homes
-  ];
-  for (const root of roots) {
-    for (const candidate of [path4.join(root, name2, "SKILL.md"), path4.join(root, `${name2}.md`)]) {
-      const info = await stat9(candidate).catch(() => void 0);
-      if (info?.isFile() === true) return candidate;
-    }
-  }
-  return null;
-}
-
-// src/host/cordis.ts
-function getLoader(context) {
-  try {
-    const loader = context.get("loader", false);
-    if (typeof loader === "object" && loader !== null && typeof loader.entries === "function") {
-      return loader;
-    }
-  } catch {
-  }
-  return void 0;
-}
-
-// src/host/cleanup.ts
-import { stat as stat4 } from "node:fs/promises";
-
 // src/host/store/override-store.ts
-import { readFile as readFile2, stat as stat3 } from "node:fs/promises";
-import path6 from "node:path";
+import { readFile as readFile2, realpath as realpath2, stat as stat2 } from "node:fs/promises";
+import path4 from "node:path";
 
 // src/host/store/atomic.ts
 import { mkdir, open, rename, unlink } from "node:fs/promises";
-import path5 from "node:path";
+import path3 from "node:path";
 async function writeDocumentAtomic(filePath, payload) {
-  const directory = path5.dirname(filePath);
+  const directory = path3.dirname(filePath);
   await mkdir(directory, { recursive: true });
   const temp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   const handle = await open(temp, "w");
@@ -902,12 +602,19 @@ function normalizeWorkspaceRoot(workspaceRoot) {
   if (trimmed === "") return "";
   let resolved;
   try {
-    resolved = path6.resolve(trimmed);
+    resolved = path4.resolve(trimmed);
   } catch {
     resolved = trimmed;
   }
   const unified = resolved.replace(/\\/g, "/").replace(/\/+$/, "");
   return process.platform === "win32" ? unified.toLowerCase() : unified;
+}
+async function canonicalWorkspaceRoot(workspaceRoot) {
+  try {
+    return normalizeWorkspaceRoot(await realpath2(path4.resolve(workspaceRoot)));
+  } catch {
+    return normalizeWorkspaceRoot(workspaceRoot);
+  }
 }
 function recordKey(workspaceRoot, name2) {
   return `${normalizeWorkspaceRoot(workspaceRoot)}\0${name2}`;
@@ -917,6 +624,15 @@ var OverrideStore = class {
   records = /* @__PURE__ */ new Map();
   /** Workspace-level bookkeeping, keyed by the normalized root. */
   rootRecords = /* @__PURE__ */ new Map();
+  /**
+   * Spellings that resolved to a canonical root.
+   *
+   * The lookup path is synchronous, so the async resolution happens on load and
+   * on every write, and the answer is remembered here; a fresh spelling only
+   * needs one async entry point (catalog build, provider list, route write) to be
+   * recognized afterwards.
+   */
+  aliases = /* @__PURE__ */ new Map();
   /** Entries that load collapsed because they described the same override. */
   collapsedCount = 0;
   loaded = false;
@@ -954,7 +670,7 @@ var OverrideStore = class {
     if (this.filePath === null) return;
     let text;
     try {
-      const info = await stat3(this.filePath);
+      const info = await stat2(this.filePath);
       if (info.size > MAX_FILE_BYTES) {
         this.lastError = `overrides file is too large (${info.size} bytes)`;
         return;
@@ -967,14 +683,26 @@ var OverrideStore = class {
     }
     const parsed = parseDocument(text);
     this.records.clear();
+    this.aliases.clear();
+    const canonicalOf = async (root) => {
+      const base = normalizeWorkspaceRoot(root);
+      const known = this.aliases.get(base);
+      if (known !== void 0) return known;
+      const canonical = await canonicalWorkspaceRoot(root);
+      this.aliases.set(base, canonical);
+      return canonical;
+    };
     for (const record of parsed.records) {
-      this.records.set(recordKey(record.workspaceRoot, record.name), record);
+      const canonical = await canonicalOf(record.workspaceRoot);
+      this.records.set(recordKey(canonical, record.name), record);
     }
     this.collapsedCount = Math.max(0, parsed.records.length - this.records.size);
     this.rootRecords.clear();
     for (const root of parsed.roots) {
-      if (!this.hasRecordsFor(root.root)) continue;
-      this.rootRecords.set(normalizeWorkspaceRoot(root.root), root);
+      const canonical = await canonicalOf(root.root);
+      if (!this.hasRecordsFor(canonical)) continue;
+      const existing = this.rootRecords.get(canonical);
+      this.rootRecords.set(canonical, existing === void 0 ? root : mergeRoots(existing, root));
     }
   }
   /**
@@ -985,7 +713,25 @@ var OverrideStore = class {
    * @returns the override value, or undefined when none is recorded.
    */
   get(workspaceRoot, name2) {
-    return this.records.get(recordKey(workspaceRoot, name2))?.value;
+    return this.records.get(recordKey(this.keyFor(workspaceRoot), name2))?.value;
+  }
+  /** Canonical key for a spelling, when one has already been resolved. */
+  keyFor(workspaceRoot) {
+    const base = normalizeWorkspaceRoot(workspaceRoot);
+    return this.aliases.get(base) ?? base;
+  }
+  /**
+   * Resolve a spelling to its canonical key and remember the mapping.
+   *
+   * @param workspaceRoot - the spelling to resolve.
+   */
+  async canonicalKey(workspaceRoot) {
+    const base = normalizeWorkspaceRoot(workspaceRoot);
+    const known = this.aliases.get(base);
+    if (known !== void 0) return known;
+    const canonical = await canonicalWorkspaceRoot(workspaceRoot);
+    this.aliases.set(base, canonical);
+    return canonical;
   }
   /**
    * Record, change or clear one override.
@@ -996,10 +742,11 @@ var OverrideStore = class {
    */
   async set(workspaceRoot, name2, value, memory = {}) {
     const run = async () => {
-      const key = recordKey(workspaceRoot, name2);
+      const canonical = await this.canonicalKey(workspaceRoot);
+      const key = recordKey(canonical, name2);
       if (value === "default") {
         if (!this.records.delete(key)) return;
-        if (!this.hasRecordsFor(workspaceRoot)) this.rootRecords.delete(normalizeWorkspaceRoot(workspaceRoot));
+        if (!this.hasRecordsFor(canonical)) this.rootRecords.delete(canonical);
       } else {
         const existing = this.records.get(key);
         if (existing !== void 0 && existing.value === value) {
@@ -1010,7 +757,8 @@ var OverrideStore = class {
           return;
         }
         this.records.set(key, {
-          workspaceRoot: path6.resolve(workspaceRoot),
+          // The key is canonical; the stored spelling stays human-readable.
+          workspaceRoot: path4.resolve(workspaceRoot),
           name: name2,
           value,
           ...withoutUndefined(memory)
@@ -1030,10 +778,10 @@ var OverrideStore = class {
    * @returns the matching records, empty when nothing is recorded.
    */
   recordsFor(workspaceRoot) {
-    const wanted = normalizeWorkspaceRoot(workspaceRoot);
+    const wanted = this.keyFor(workspaceRoot);
     const result = [];
     for (const record of this.records.values()) {
-      if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue;
+      if (this.keyFor(record.workspaceRoot) !== wanted) continue;
       result.push(record);
     }
     return result;
@@ -1052,7 +800,7 @@ var OverrideStore = class {
   }
   /** The bookkeeping for one workspace, when it has any. */
   rootOf(workspaceRoot) {
-    return this.rootRecords.get(normalizeWorkspaceRoot(workspaceRoot));
+    return this.rootRecords.get(this.keyFor(workspaceRoot));
   }
   /**
    * Change one root's bookkeeping and persist it.
@@ -1062,9 +810,9 @@ var OverrideStore = class {
    */
   async updateRoot(workspaceRoot, patch) {
     await this.runQueued(async () => {
-      const key = normalizeWorkspaceRoot(workspaceRoot);
+      const key = await this.canonicalKey(workspaceRoot);
       const current = this.rootRecords.get(key);
-      const base = current ?? { root: path6.resolve(workspaceRoot) };
+      const base = current ?? { root: path4.resolve(workspaceRoot) };
       const next = applyRootPatch(base, patch);
       if (current !== void 0 && JSON.stringify(next) === JSON.stringify(current)) return;
       this.rootRecords.set(key, next);
@@ -1078,10 +826,10 @@ var OverrideStore = class {
    */
   async deleteRoot(workspaceRoot) {
     await this.runQueued(async () => {
-      const wanted = normalizeWorkspaceRoot(workspaceRoot);
+      const wanted = await this.canonicalKey(workspaceRoot);
       let changed = false;
       for (const [key, record] of [...this.records]) {
-        if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue;
+        if (this.keyFor(record.workspaceRoot) !== wanted) continue;
         this.records.delete(key);
         changed = true;
       }
@@ -1100,9 +848,9 @@ var OverrideStore = class {
   }
   /** Whether any override is recorded for a root. */
   hasRecordsFor(workspaceRoot) {
-    const wanted = normalizeWorkspaceRoot(workspaceRoot);
+    const wanted = this.keyFor(workspaceRoot);
     for (const record of this.records.values()) {
-      if (normalizeWorkspaceRoot(record.workspaceRoot) === wanted) return true;
+      if (this.keyFor(record.workspaceRoot) === wanted) return true;
     }
     return false;
   }
@@ -1113,10 +861,10 @@ var OverrideStore = class {
    * @returns a name → value map, empty when nothing is recorded.
    */
   entriesFor(workspaceRoot) {
-    const wanted = normalizeWorkspaceRoot(workspaceRoot);
+    const wanted = this.keyFor(workspaceRoot);
     const result = /* @__PURE__ */ new Map();
     for (const record of this.records.values()) {
-      if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue;
+      if (this.keyFor(record.workspaceRoot) !== wanted) continue;
       result.set(record.name, record.value);
     }
     return result;
@@ -1201,6 +949,21 @@ function applyRootPatch(base, patch) {
   }
   return next;
 }
+function mergeRoots(a, b) {
+  const latest = (x, y) => x === void 0 ? y : y === void 0 ? x : Math.max(x, y);
+  const earliest = (x, y) => x === void 0 ? y : y === void 0 ? x : Math.min(x, y);
+  const registeredAt = earliest(a.registeredAt, b.registeredAt);
+  const retiredAt = latest(a.retiredAt, b.retiredAt);
+  const promptedAt = latest(a.promptedAt, b.promptedAt);
+  const title = a.title ?? b.title;
+  return {
+    root: a.root,
+    ...title !== void 0 ? { title } : {},
+    ...registeredAt !== void 0 ? { registeredAt } : {},
+    ...retiredAt !== void 0 ? { retiredAt } : {},
+    ...promptedAt !== void 0 ? { promptedAt } : {}
+  };
+}
 function withoutUndefined(memory) {
   const out = {};
   if (typeof memory.description === "string" && memory.description !== "") out["description"] = memory.description;
@@ -1217,7 +980,306 @@ function messageOf(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
+// src/host/catalog.ts
+var SOURCE_LABELS = {
+  "workspace-dsh": { zh: "\u5F53\u524D\u5DE5\u4F5C\u533A .dsh/skills", en: "Workspace .dsh/skills" },
+  "workspace-agents": { zh: "\u5F53\u524D\u5DE5\u4F5C\u533A .agents/skills", en: "Workspace .agents/skills" },
+  custom: { zh: "\u81EA\u5B9A\u4E49\u76EE\u5F55", en: "Custom directories" },
+  "global-dsh": { zh: "\u5168\u5C40 ~/.dsh/skills", en: "Global ~/.dsh/skills" },
+  "global-agents": { zh: "\u5168\u5C40 ~/.agents/skills", en: "Global ~/.agents/skills" },
+  builtin: { zh: "DSH \u5185\u7F6E", en: "DSH built-in" },
+  extension: { zh: "\u62D3\u5C55", en: "Extensions" }
+};
+async function fileExists(target) {
+  try {
+    return (await stat3(target)).isFile();
+  } catch {
+    return false;
+  }
+}
+function createCatalog(deps) {
+  const workspaceRows = async (activeRoot) => {
+    const seen = /* @__PURE__ */ new Set();
+    const rows = [];
+    for (const entry of deps.listWorkspaces()) {
+      const root = path5.resolve(entry.root);
+      const key = root.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const exists = await stat3(root).then((info) => info.isDirectory()).catch(() => false);
+      rows.push({
+        root,
+        name: entry.name !== "" ? entry.name : path5.basename(root) || root,
+        active: key === activeRoot.toLowerCase(),
+        missing: !exists
+      });
+    }
+    if (!seen.has(activeRoot.toLowerCase())) {
+      const exists = await stat3(activeRoot).then((info) => info.isDirectory()).catch(() => false);
+      rows.unshift({ root: activeRoot, name: path5.basename(activeRoot) || activeRoot, active: true, missing: !exists });
+    }
+    rows.sort((a, b) => Number(b.active) - Number(a.active));
+    return rows;
+  };
+  const build = async (workspaceRoot) => {
+    const warnings = [];
+    const scope = await canonicalWorkspaceRoot(workspaceRoot);
+    const paused = deps.paused(scope);
+    const projectRoot = await resolveProjectRoot(workspaceRoot);
+    const roots = resolveRoots({
+      dshHome: deps.dshHome,
+      agentsHome: deps.agentsHome,
+      customSkillDirs: deps.customSkillDirs(),
+      workspaceRoot: projectRoot === "" ? workspaceRoot : projectRoot
+    });
+    const scanned = [];
+    const rootBySource = /* @__PURE__ */ new Map();
+    for (const spec of roots) {
+      rootBySource.set(spec.source, spec.root);
+      const result = await scanRoot(spec);
+      scanned.push(...result.rows);
+      warnings.push(...result.warnings);
+    }
+    const provided = await deps.providedRows(workspaceRoot);
+    const merged = mergeRows({ scanned, provided: provided.rows });
+    const grouped = /* @__PURE__ */ new Map();
+    for (const row of merged) {
+      const override = paused ? void 0 : deps.store.get(scope, row.name);
+      const decorated = decorateRow(row, resolveEnablement({ row, override }));
+      const bucket = grouped.get(row.source);
+      if (bucket === void 0) grouped.set(row.source, [decorated]);
+      else bucket.push(decorated);
+    }
+    const present = /* @__PURE__ */ new Set();
+    for (const bucket of grouped.values()) for (const skill of bucket) present.add(skill.name);
+    for (const record of paused ? [] : deps.store.recordsFor(scope)) {
+      if (present.has(record.name)) continue;
+      const skillPath = typeof record.path === "string" ? record.path : null;
+      const orphaned = skillPath !== null && !await fileExists(skillPath);
+      const source = isSkillSource(record.source) ? record.source : "builtin";
+      const rebuilt = {
+        name: record.name,
+        description: typeof record.description === "string" && record.description !== "" ? record.description : `Skill ${record.name}`,
+        whenToUse: typeof record.whenToUse === "string" ? record.whenToUse : null,
+        path: skillPath,
+        dir: skillPath === null ? null : path5.dirname(skillPath),
+        source,
+        category: SOURCE_CATEGORY[source] ?? "builtin",
+        rank: SOURCE_RANK[source] ?? 600,
+        provider: typeof record.provider === "string" && record.provider !== "" ? record.provider : "unknown",
+        hasFile: skillPath !== null,
+        linked: false,
+        modelInvocable: false,
+        userInvocable: false,
+        workspaceRoot: null,
+        workspaceName: null,
+        shadowedBy: null,
+        root: null,
+        globalModelInvocable: false,
+        globalUserInvocable: false,
+        override: record.value,
+        effectiveEnabled: false,
+        userOnly: false,
+        fileWritable: false,
+        // Enabling here needs a readable body the shadow provider can serve.
+        overrideWritable: skillPath !== null,
+        reason: skillPath === null ? "providerBacked" : orphaned ? "noFile" : null,
+        orphaned
+      };
+      present.add(record.name);
+      const bucket = grouped.get(source);
+      if (bucket === void 0) grouped.set(source, [rebuilt]);
+      else bucket.push(rebuilt);
+    }
+    const groups = [];
+    for (const [source, skills] of grouped) {
+      const rank = SOURCE_RANK[source] ?? 600;
+      groups.push({
+        source,
+        category: skills[0]?.category ?? "global",
+        rank,
+        root: rootBySource.get(source) ?? null,
+        label: SOURCE_LABELS[source] ?? { zh: source, en: source },
+        skills: [...skills].sort((a, b) => a.name.localeCompare(b.name))
+      });
+    }
+    groups.sort((a, b) => a.rank - b.rank || a.source.localeCompare(b.source));
+    let total = 0;
+    let enabled = 0;
+    for (const group of groups) {
+      for (const skill of group.skills) {
+        total += 1;
+        if (skill.effectiveEnabled) enabled += 1;
+      }
+    }
+    return {
+      complete: provided.complete,
+      workspace: workspaceRoot,
+      workspaces: await workspaceRows(workspaceRoot),
+      stats: { total, enabled, disabled: total - enabled },
+      groups,
+      warnings,
+      restorable: deps.restorable(scope)
+    };
+  };
+  const find = async (workspaceRoot, name2, skillPath) => {
+    const payload = await build(workspaceRoot);
+    for (const group of payload.groups) {
+      for (const skill of group.skills) {
+        if (skill.name !== name2) continue;
+        if (skillPath !== void 0 && skill.path !== skillPath) continue;
+        return skill;
+      }
+    }
+    return void 0;
+  };
+  return { build, find, workspaces: workspaceRows };
+}
+
+// src/host/enablement/provider.ts
+import path6 from "node:path";
+var DISABLED_DESCRIPTION = "Disabled for this workspace by the skill manager.";
+function isOverrideLocator(value) {
+  return typeof value === "object" && value !== null && value.kind === "override";
+}
+function invocationOff() {
+  return { modelInvocable: false, userInvocable: false };
+}
+function invocationOn() {
+  return { modelInvocable: true, userInvocable: true };
+}
+function disabledCandidate(name2, workspaceRoot) {
+  return {
+    name: name2,
+    description: DISABLED_DESCRIPTION,
+    invocation: invocationOff(),
+    source: "runtime",
+    provider: OVERRIDE_PROVIDER_NAME,
+    rank: OVERRIDE_RANK,
+    locator: { kind: "override", name: name2, value: "disabled", filePath: null, workspaceRoot }
+  };
+}
+function enabledCandidate(name2, body, workspaceRoot) {
+  const candidate = {
+    name: name2,
+    description: body.description,
+    invocation: invocationOn(),
+    source: "runtime",
+    provider: OVERRIDE_PROVIDER_NAME,
+    rank: OVERRIDE_RANK,
+    locator: { kind: "override", name: name2, value: "enabled", filePath: body.path, workspaceRoot },
+    path: body.path,
+    resourceBase: { kind: "directory", path: path6.dirname(body.path) }
+  };
+  if (typeof body.whenToUse === "string" && body.whenToUse !== "") {
+    return { ...candidate, whenToUse: body.whenToUse };
+  }
+  return candidate;
+}
+function registerOverrideProvider(ctx, options) {
+  const { store, readSkill, homes: readHomes, paused, ready, warn } = options;
+  let control = null;
+  const loadBody = async (name2, remembered, workspaceRoot, globalRoots) => {
+    if (remembered !== null) {
+      const body = await readSkill(name2, remembered);
+      if (body !== void 0) return body;
+    }
+    const located = await findInstructionFile(workspaceRoot, name2, globalRoots);
+    if (located === null || located === remembered) return null;
+    return await readSkill(name2, located) ?? null;
+  };
+  const provider = {
+    name: OVERRIDE_PROVIDER_NAME,
+    async list(lookup) {
+      const cwd = lookup.cwd;
+      if (typeof cwd !== "string" || cwd === "") return [];
+      try {
+        await ready;
+      } catch {
+      }
+      const root = await canonicalWorkspaceRoot(cwd);
+      if (paused(root)) return [];
+      const records = store.recordsFor(root);
+      if (records.length === 0) return [];
+      const globalRoots = readHomes();
+      const candidates = [];
+      for (const record of records) {
+        if (record.value === "disabled") {
+          candidates.push(disabledCandidate(record.name, root));
+          continue;
+        }
+        const body = await loadBody(record.name, record.path ?? null, root, globalRoots);
+        if (body === null) {
+          warn(`skill-manager-overrides: cannot enable "${record.name}": no readable instruction file`);
+          continue;
+        }
+        candidates.push(enabledCandidate(record.name, body, root));
+      }
+      return candidates;
+    },
+    async get(candidate) {
+      const locator = candidate.locator;
+      if (!isOverrideLocator(locator)) return void 0;
+      if (locator.value === "disabled" || locator.filePath === null) return void 0;
+      const body = await readSkill(locator.name, locator.filePath);
+      if (body === void 0) return void 0;
+      return {
+        name: locator.name,
+        description: body.description,
+        content: body.content,
+        invocation: invocationOn(),
+        source: "runtime",
+        provider: OVERRIDE_PROVIDER_NAME,
+        path: locator.filePath,
+        resourceBase: { kind: "directory", path: path6.dirname(locator.filePath) }
+      };
+    }
+  };
+  const dispose = ctx.skills.registerProvider((registrationControl) => {
+    control = registrationControl;
+    return provider;
+  });
+  return {
+    dispose,
+    invalidate: () => {
+      try {
+        control?.invalidate();
+      } catch (error) {
+        warn(`skill-manager-overrides: invalidate failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  };
+}
+async function findInstructionFile(workspaceRoot, name2, homes) {
+  const { stat: stat9 } = await import("node:fs/promises");
+  const roots = [
+    path6.join(workspaceRoot, ".dsh", "skills"),
+    path6.join(workspaceRoot, ".agents", "skills"),
+    ...homes
+  ];
+  for (const root of roots) {
+    for (const candidate of [path6.join(root, name2, "SKILL.md"), path6.join(root, `${name2}.md`)]) {
+      const info = await stat9(candidate).catch(() => void 0);
+      if (info?.isFile() === true) return candidate;
+    }
+  }
+  return null;
+}
+
+// src/host/cordis.ts
+function getLoader(context) {
+  try {
+    const loader = context.get("loader", false);
+    if (typeof loader === "object" && loader !== null && typeof loader.entries === "function") {
+      return loader;
+    }
+  } catch {
+  }
+  return void 0;
+}
+
 // src/host/cleanup.ts
+import { stat as stat4 } from "node:fs/promises";
 var DAY_MS = 24 * 60 * 60 * 1e3;
 async function isDirectory2(target) {
   try {
@@ -1301,19 +1363,21 @@ function messageOf2(error) {
   return error instanceof Error ? error.message : String(error);
 }
 function createLifecycle(deps) {
-  const registered = () => {
+  let registrySnapshot = /* @__PURE__ */ new Map();
+  const readRegistry = async () => {
     const map = /* @__PURE__ */ new Map();
     for (const entry of deps.registry()) {
       if (typeof entry.root !== "string" || entry.root === "") continue;
-      map.set(normalizeWorkspaceRoot(entry.root), entry);
+      const key = await canonicalWorkspaceRoot(entry.root);
+      if (!map.has(key)) map.set(key, entry);
     }
     return map;
   };
-  const liveDirectories = () => {
+  const liveDirectories = async () => {
     const set = /* @__PURE__ */ new Set();
     for (const cwd of deps.sessionCwds()) {
       if (typeof cwd !== "string" || cwd === "") continue;
-      set.add(normalizeWorkspaceRoot(cwd));
+      set.add(await canonicalWorkspaceRoot(cwd));
     }
     return set;
   };
@@ -1322,14 +1386,15 @@ function createLifecycle(deps) {
     return retention.enabled ? Math.max(1, retention.days) * DAY_MS2 : 0;
   };
   const reconcile = async () => {
-    const registry = registered();
-    const sessions = liveDirectories();
+    const registry = await readRegistry();
+    const sessions = await liveDirectories();
+    registrySnapshot = registry;
     const now = deps.now();
     const retaining = retainMs();
     const known = /* @__PURE__ */ new Map();
-    for (const record of deps.store.roots()) known.set(normalizeWorkspaceRoot(record.root), record);
+    for (const record of deps.store.roots()) known.set(await canonicalWorkspaceRoot(record.root), record);
     for (const record of deps.store.all()) {
-      const key = normalizeWorkspaceRoot(record.workspaceRoot);
+      const key = await canonicalWorkspaceRoot(record.workspaceRoot);
       if (!known.has(key)) known.set(key, { root: record.workspaceRoot });
     }
     for (const record of known.values()) {
@@ -1367,12 +1432,12 @@ function createLifecycle(deps) {
     isPaused(workspaceRoot) {
       const record = deps.store.rootOf(workspaceRoot);
       if (record === void 0 || record.retiredAt === void 0) return false;
-      return registered().has(normalizeWorkspaceRoot(workspaceRoot));
+      return registrySnapshot.has(normalizeWorkspaceRoot(workspaceRoot));
     },
     restorable(workspaceRoot) {
       const record = deps.store.rootOf(workspaceRoot);
       if (record === void 0 || record.retiredAt === void 0) return null;
-      if (!registered().has(normalizeWorkspaceRoot(workspaceRoot))) return null;
+      if (!registrySnapshot.has(normalizeWorkspaceRoot(workspaceRoot))) return null;
       const { retention } = deps.settings.get();
       if (!retention.enabled) return null;
       const expiresAt = record.retiredAt + Math.max(1, retention.days) * DAY_MS2;
@@ -1387,14 +1452,15 @@ function createLifecycle(deps) {
       };
     },
     async decide(workspaceRoot, restore) {
-      const record = deps.store.rootOf(workspaceRoot);
+      const canonical = await canonicalWorkspaceRoot(workspaceRoot);
+      const record = deps.store.rootOf(canonical);
       if (record === void 0) return;
       const now = deps.now();
       if (restore) {
-        await deps.store.updateRoot(workspaceRoot, { retiredAt: null, promptedAt: null, registeredAt: now });
+        await deps.store.updateRoot(canonical, { retiredAt: null, promptedAt: null, registeredAt: now });
         return;
       }
-      await deps.store.deleteRoot(workspaceRoot);
+      await deps.store.deleteRoot(canonical);
     }
   };
 }
@@ -2014,7 +2080,8 @@ function createRoutes(deps) {
       throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'");
     }
     const workspace = await resolveWorkspace(deps, body["workspace"]);
-    if (deps.lifecycle.isPaused(workspace)) {
+    const scope = await canonicalWorkspaceRoot(workspace);
+    if (deps.lifecycle.isPaused(scope)) {
       throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
     }
     if (override === "enabled") {
@@ -2414,6 +2481,7 @@ function apply(ctx, config = {}) {
     now: () => Date.now(),
     warn
   });
+  const lifecycleReady = Promise.all([storeReady, settingsReady]).then(() => lifecycle.run()).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf5(error)}`));
   const cleanup = createCleanup({ store, settings: settingsStore, now: () => Date.now() });
   const catalog = createCatalog({
     dshHome,
@@ -2461,7 +2529,7 @@ function apply(ctx, config = {}) {
           readSkill,
           homes: skillHomes,
           paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
-          ready: storeReady,
+          ready: lifecycleReady,
           warn
         }
       );
@@ -2477,13 +2545,6 @@ function apply(ctx, config = {}) {
       provider = null;
     };
   }, "skill-manager: override provider");
-  ctx.effect(() => {
-    let alive = true;
-    void Promise.all([storeReady, settingsReady]).then(() => alive ? lifecycle.run() : void 0).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf5(error)}`));
-    return () => {
-      alive = false;
-    };
-  }, "skill-manager: lifecycle");
   ctx.effect(() => {
     const routes = createRoutes({
       catalog,

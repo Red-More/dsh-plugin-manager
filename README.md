@@ -163,7 +163,7 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 68 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 70 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -194,8 +194,8 @@ npm run test       # 68 assertions: parsing, merging, enablement, provider contr
 - 所有路由仅限 loopback。远程或经代理的浏览器会话会被拒绝。
 - 回收与恢复询问是**懒执行**的：发生在宿主启动或打开面板/设置时，因此“到期”与
   “真正删除”之间最多差一个“下次打开”的间隔。
-- 路径按字面归一（resolve、分隔符、Windows 大小写），不解析符号链接；指向同一目录的两种
-  写法会被视为两个工作区（`realpath` 归一仍待定）。
+- 路径按 `realpath` 归一：符号链接 / 目录联接与目标目录共享同一份配置；只有目录已不存在、
+  无法解析时才回退到字面归一。
 
 ## 许可证
 

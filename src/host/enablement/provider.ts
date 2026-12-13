@@ -27,6 +27,7 @@ import path from 'node:path'
 import { OVERRIDE_PROVIDER_NAME, OVERRIDE_RANK } from '../../shared/constants.js'
 import type { OverrideValue } from '../../shared/types.js'
 import type { OverrideStore } from '../store/override-store.js'
+import { canonicalWorkspaceRoot } from '../store/override-store.js'
 
 /** The neutral description a disabled shadow carries; never empty. */
 const DISABLED_DESCRIPTION = 'Disabled for this workspace by the skill manager.'
@@ -238,11 +239,13 @@ export function registerOverrideProvider(
         // A failed load leaves the store empty, which is the safe answer.
       }
 
-      const records = store.recordsFor(cwd)
+      // Keys are canonical, so a symlinked cwd must resolve before the lookup.
+      const root = await canonicalWorkspaceRoot(cwd)
+      if (paused(root)) return []
+
+      const records = store.recordsFor(root)
       if (records.length === 0) return []
 
-      const root = path.resolve(cwd)
-      if (paused(root)) return []
       const globalRoots = readHomes()
       const candidates: Candidate[] = []
       for (const record of records) {

@@ -12,7 +12,7 @@
  * @module dsh-plugin-manager/host/store/override-store
  */
 
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { isSkillSource, type OverrideMemory, type OverrideRecord, type OverrideValue } from '../../shared/types.js'
 import { writeDocumentAtomic } from './atomic.js'
@@ -105,6 +105,26 @@ export function normalizeWorkspaceRoot(workspaceRoot: unknown): string {
   return process.platform === 'win32' ? unified.toLowerCase() : unified
 }
 
+/**
+ * Resolve a workspace root through symlinks, then normalize it.
+ *
+ * Two spellings of the same directory — a junction, a symlinked parent, a
+ * different case — are the same workspace, so override keys are built from this
+ * canonical form. A path that does not exist (or cannot be resolved) falls back
+ * to the literal normalization, which keeps "workspace directory was deleted"
+ * cases keyed exactly as they were written.
+ *
+ * @param workspaceRoot - a user-supplied or registry-provided path.
+ * @returns the comparison key shared by every spelling of that directory.
+ */
+export async function canonicalWorkspaceRoot(workspaceRoot: string): Promise<string> {
+  try {
+    return normalizeWorkspaceRoot(await realpath(path.resolve(workspaceRoot)))
+  } catch {
+    return normalizeWorkspaceRoot(workspaceRoot)
+  }
+}
+
 /** Map key for one (workspace, skill) pair. */
 function recordKey(workspaceRoot: string, name: string): string {
   return `${normalizeWorkspaceRoot(workspaceRoot)}\u0000${name}`
@@ -123,6 +143,15 @@ export class OverrideStore {
   private readonly records = new Map<string, OverrideRecord>()
   /** Workspace-level bookkeeping, keyed by the normalized root. */
   private readonly rootRecords = new Map<string, RootRecord>()
+  /**
+   * Spellings that resolved to a canonical root.
+   *
+   * The lookup path is synchronous, so the async resolution happens on load and
+   * on every write, and the answer is remembered here; a fresh spelling only
+   * needs one async entry point (catalog build, provider list, route write) to be
+   * recognized afterwards.
+   */
+  private readonly aliases = new Map<string, string>()
   /** Entries that load collapsed because they described the same override. */
   private collapsedCount = 0
   private loaded = false
@@ -180,16 +209,32 @@ export class OverrideStore {
 
     const parsed = parseDocument(text)
     this.records.clear()
+    this.aliases.clear()
+
+    /** Canonical key for a recorded root, remembering the spelling. */
+    const canonicalOf = async (root: string): Promise<string> => {
+      const base = normalizeWorkspaceRoot(root)
+      const known = this.aliases.get(base)
+      if (known !== undefined) return known
+      const canonical = await canonicalWorkspaceRoot(root)
+      this.aliases.set(base, canonical)
+      return canonical
+    }
+
     for (const record of parsed.records) {
-      this.records.set(recordKey(record.workspaceRoot, record.name), record)
+      const canonical = await canonicalOf(record.workspaceRoot)
+      this.records.set(recordKey(canonical, record.name), record)
     }
     this.collapsedCount = Math.max(0, parsed.records.length - this.records.size)
+
     this.rootRecords.clear()
     for (const root of parsed.roots) {
+      const canonical = await canonicalOf(root.root)
       // Metadata without overrides has nothing to retain; drop it so a cleared
       // workspace never leaves a tombstone behind.
-      if (!this.hasRecordsFor(root.root)) continue
-      this.rootRecords.set(normalizeWorkspaceRoot(root.root), root)
+      if (!this.hasRecordsFor(canonical)) continue
+      const existing = this.rootRecords.get(canonical)
+      this.rootRecords.set(canonical, existing === undefined ? root : mergeRoots(existing, root))
     }
   }
 
@@ -201,7 +246,27 @@ export class OverrideStore {
    * @returns the override value, or undefined when none is recorded.
    */
   get(workspaceRoot: string, name: string): Exclude<OverrideValue, 'default'> | undefined {
-    return this.records.get(recordKey(workspaceRoot, name))?.value
+    return this.records.get(recordKey(this.keyFor(workspaceRoot), name))?.value
+  }
+
+  /** Canonical key for a spelling, when one has already been resolved. */
+  private keyFor(workspaceRoot: string): string {
+    const base = normalizeWorkspaceRoot(workspaceRoot)
+    return this.aliases.get(base) ?? base
+  }
+
+  /**
+   * Resolve a spelling to its canonical key and remember the mapping.
+   *
+   * @param workspaceRoot - the spelling to resolve.
+   */
+  private async canonicalKey(workspaceRoot: string): Promise<string> {
+    const base = normalizeWorkspaceRoot(workspaceRoot)
+    const known = this.aliases.get(base)
+    if (known !== undefined) return known
+    const canonical = await canonicalWorkspaceRoot(workspaceRoot)
+    this.aliases.set(base, canonical)
+    return canonical
   }
 
   /**
@@ -218,10 +283,11 @@ export class OverrideStore {
     memory: OverrideMemory = {},
   ): Promise<void> {
     const run = async (): Promise<void> => {
-      const key = recordKey(workspaceRoot, name)
+      const canonical = await this.canonicalKey(workspaceRoot)
+      const key = recordKey(canonical, name)
       if (value === 'default') {
         if (!this.records.delete(key)) return
-        if (!this.hasRecordsFor(workspaceRoot)) this.rootRecords.delete(normalizeWorkspaceRoot(workspaceRoot))
+        if (!this.hasRecordsFor(canonical)) this.rootRecords.delete(canonical)
       } else {
         const existing = this.records.get(key)
         if (existing !== undefined && existing.value === value) {
@@ -233,6 +299,7 @@ export class OverrideStore {
           return
         }
         this.records.set(key, {
+          // The key is canonical; the stored spelling stays human-readable.
           workspaceRoot: path.resolve(workspaceRoot),
           name,
           value,
@@ -255,10 +322,10 @@ export class OverrideStore {
    * @returns the matching records, empty when nothing is recorded.
    */
   recordsFor(workspaceRoot: string): OverrideRecord[] {
-    const wanted = normalizeWorkspaceRoot(workspaceRoot)
+    const wanted = this.keyFor(workspaceRoot)
     const result: OverrideRecord[] = []
     for (const record of this.records.values()) {
-      if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue
+      if (this.keyFor(record.workspaceRoot) !== wanted) continue
       result.push(record)
     }
     return result
@@ -280,7 +347,7 @@ export class OverrideStore {
 
   /** The bookkeeping for one workspace, when it has any. */
   rootOf(workspaceRoot: string): RootRecord | undefined {
-    return this.rootRecords.get(normalizeWorkspaceRoot(workspaceRoot))
+    return this.rootRecords.get(this.keyFor(workspaceRoot))
   }
 
   /**
@@ -291,7 +358,7 @@ export class OverrideStore {
    */
   async updateRoot(workspaceRoot: string, patch: RootPatch): Promise<void> {
     await this.runQueued(async () => {
-      const key = normalizeWorkspaceRoot(workspaceRoot)
+      const key = await this.canonicalKey(workspaceRoot)
       const current = this.rootRecords.get(key)
       const base: RootRecord = current ?? { root: path.resolve(workspaceRoot) }
       const next = applyRootPatch(base, patch)
@@ -308,10 +375,10 @@ export class OverrideStore {
    */
   async deleteRoot(workspaceRoot: string): Promise<void> {
     await this.runQueued(async () => {
-      const wanted = normalizeWorkspaceRoot(workspaceRoot)
+      const wanted = await this.canonicalKey(workspaceRoot)
       let changed = false
       for (const [key, record] of [...this.records]) {
-        if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue
+        if (this.keyFor(record.workspaceRoot) !== wanted) continue
         this.records.delete(key)
         changed = true
       }
@@ -332,9 +399,9 @@ export class OverrideStore {
 
   /** Whether any override is recorded for a root. */
   private hasRecordsFor(workspaceRoot: string): boolean {
-    const wanted = normalizeWorkspaceRoot(workspaceRoot)
+    const wanted = this.keyFor(workspaceRoot)
     for (const record of this.records.values()) {
-      if (normalizeWorkspaceRoot(record.workspaceRoot) === wanted) return true
+      if (this.keyFor(record.workspaceRoot) === wanted) return true
     }
     return false
   }
@@ -346,10 +413,10 @@ export class OverrideStore {
    * @returns a name → value map, empty when nothing is recorded.
    */
   entriesFor(workspaceRoot: string): Map<string, Exclude<OverrideValue, 'default'>> {
-    const wanted = normalizeWorkspaceRoot(workspaceRoot)
+    const wanted = this.keyFor(workspaceRoot)
     const result = new Map<string, Exclude<OverrideValue, 'default'>>()
     for (const record of this.records.values()) {
-      if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue
+      if (this.keyFor(record.workspaceRoot) !== wanted) continue
       result.set(record.name, record.value)
     }
     return result
@@ -447,6 +514,31 @@ function applyRootPatch(base: RootRecord, patch: RootPatch): RootRecord {
     else if (value !== undefined) next[field] = value
   }
   return next as unknown as RootRecord
+}
+
+/**
+ * Combine two bookkeeping records that collapsed onto one canonical root.
+ *
+ * Registration keeps the earliest stamp (the first time the directory was a
+ * workspace), while the retention stamps keep the latest: both records describe
+ * the same workspace, so the window must not restart.
+ */
+function mergeRoots(a: RootRecord, b: RootRecord): RootRecord {
+  const latest = (x?: number, y?: number): number | undefined =>
+    x === undefined ? y : y === undefined ? x : Math.max(x, y)
+  const earliest = (x?: number, y?: number): number | undefined =>
+    x === undefined ? y : y === undefined ? x : Math.min(x, y)
+  const registeredAt = earliest(a.registeredAt, b.registeredAt)
+  const retiredAt = latest(a.retiredAt, b.retiredAt)
+  const promptedAt = latest(a.promptedAt, b.promptedAt)
+  const title = a.title ?? b.title
+  return {
+    root: a.root,
+    ...(title !== undefined ? { title } : {}),
+    ...(registeredAt !== undefined ? { registeredAt } : {}),
+    ...(retiredAt !== undefined ? { retiredAt } : {}),
+    ...(promptedAt !== undefined ? { promptedAt } : {}),
+  }
 }
 
 /** Strip explicit undefined members so a spread cannot erase a known value. */
