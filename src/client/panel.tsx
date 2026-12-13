@@ -22,6 +22,7 @@ import { loadViewState, saveViewState, type ViewState } from './view-state.js'
 
 /** Which dialog is open, and for which row. */
 export type DialogState =
+  | { readonly kind: 'settings' }
   | { readonly kind: 'upload' }
   | { readonly kind: 'edit'; readonly row: SkillRow }
   | { readonly kind: 'duplicate'; readonly row: SkillRow }
@@ -361,6 +362,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
             loading={loading}
             tt={tt}
             onRefresh={() => void fill()}
+            onOpenSettings={() => props.onOpenDialog({ kind: 'settings' })}
             onUpload={() => props.onOpenDialog({ kind: 'upload' })}
           />
 

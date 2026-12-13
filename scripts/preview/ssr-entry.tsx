@@ -128,6 +128,7 @@ const header = renderToStaticMarkup(
     loading: false,
     tt,
     onRefresh: noop,
+    onOpenSettings: noop,
     onUpload: noop,
   }),
 )

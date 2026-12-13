@@ -511,3 +511,170 @@ test('a rebuilt row keeps the source group it came from', async () => {
   assert.equal(rebuilt?.category, 'extension')
   assert.equal(payload.groups.find((group) => group.source === 'extension')?.skills[0]?.name, 'plugin-skill')
 })
+
+test('settings start from the defaults and merge patches', async () => {
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const { DEFAULT_SETTINGS } = await import('../src/shared/settings.js')
+
+  const store = new SettingsStore({ filePath: null })
+  // Defaults are readable before the document is loaded.
+  assert.deepEqual(store.get(), DEFAULT_SETTINGS)
+  await store.load()
+  assert.deepEqual(store.get(), DEFAULT_SETTINGS)
+
+  const next = await store.update({ workspaceRule: 'latest-session', retention: { days: 30 } })
+  assert.equal(next.workspaceRule, 'latest-session')
+  assert.equal(next.retention.days, 30)
+  // A partial patch keeps the other fields.
+  assert.equal(next.retention.enabled, true)
+  assert.equal(next.notices.workspaceDisable, true)
+})
+
+test('settings round-trip through disk and survive a corrupt file', async () => {
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const { DEFAULT_SETTINGS } = await import('../src/shared/settings.js')
+  const { mkdtemp, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-settings-'))
+  const filePath = nodePath.join(dir, 'settings.json')
+
+  const writer = new SettingsStore({ filePath })
+  await writer.load()
+  await writer.update({ workspaceRule: 'latest-session', notices: { workspaceDisable: false } })
+
+  const reader = new SettingsStore({ filePath })
+  await reader.load()
+  assert.equal(reader.get().workspaceRule, 'latest-session')
+  assert.equal(reader.get().notices.workspaceDisable, false)
+
+  // A damaged document must not take the panel down.
+  await writeFile(filePath, '{not json', 'utf8')
+  const broken = new SettingsStore({ filePath })
+  await broken.load()
+  assert.deepEqual(broken.get(), DEFAULT_SETTINGS)
+
+  // Field-level repair: the usable field survives, the unusable one falls back.
+  await writeFile(
+    filePath,
+    JSON.stringify({ workspaceRule: 'nowhere', retention: { enabled: 'yes', days: 9999 } }),
+    'utf8',
+  )
+  const repaired = new SettingsStore({ filePath })
+  await repaired.load()
+  assert.equal(repaired.get().workspaceRule, DEFAULT_SETTINGS.workspaceRule)
+  assert.equal(repaired.get().retention.enabled, DEFAULT_SETTINGS.retention.enabled)
+  assert.equal(repaired.get().retention.days, DEFAULT_SETTINGS.retention.days)
+})
+
+test('settings patches are validated strictly', async () => {
+  const { parseSettingsPatch } = await import('../src/shared/settings.js')
+
+  const ok = parseSettingsPatch({ workspaceRule: 'latest-session', retention: { days: 60 } })
+  assert.equal(ok.ok, true)
+  assert.deepEqual(ok.patch, { workspaceRule: 'latest-session', retention: { days: 60 } })
+
+  // Unknown keys are ignored so a newer client cannot break an older host.
+  assert.deepEqual(parseSettingsPatch({ future: true }), { ok: true, patch: {} })
+
+  for (const body of [
+    { workspaceRule: 'somewhere' },
+    { retention: { days: 0 } },
+    { retention: { days: 366 } },
+    { retention: { days: 1.5 } },
+    { retention: { days: '30' } },
+    { retention: { enabled: 'yes' } },
+    { notices: { workspaceDisable: 1 } },
+    { cleanup: { dedupeOnLoad: 'on' } },
+  ]) {
+    const result = parseSettingsPatch(body)
+    assert.equal(result.ok, false, JSON.stringify(body))
+    assert.equal(typeof result.error, 'string')
+  }
+  assert.equal(parseSettingsPatch(null).ok, false)
+  assert.equal(parseSettingsPatch([]).ok, false)
+})
+
+test('the starting workspace follows the configured rule', async () => {
+  const { chooseDefaultWorkspace } = await import('../src/host/workspace-choice.js')
+  const nodePath = await import('node:path')
+
+  const a = nodePath.resolve('/work/a')
+  const b = nodePath.resolve('/work/b')
+  const c = nodePath.resolve('/work/c')
+
+  // registry-first ignores sessions entirely.
+  assert.equal(chooseDefaultWorkspace({ rule: 'registry-first', registry: [a, b], sessionCwd: b }), a)
+
+  // latest-session answers the registered spelling of the newest session's cwd.
+  assert.equal(chooseDefaultWorkspace({ rule: 'latest-session', registry: [a, b], sessionCwd: b }), b)
+  // Normalization is shared with the override store: a trailing separator still
+  // names the same workspace.
+  assert.equal(chooseDefaultWorkspace({ rule: 'latest-session', registry: [a, b], sessionCwd: `${b}${nodePath.sep}` }), b)
+
+  // A session outside the registry is used as-is.
+  assert.equal(chooseDefaultWorkspace({ rule: 'latest-session', registry: [a, b], sessionCwd: c }), c)
+  // Nothing to go on falls back to the registry order.
+  assert.equal(chooseDefaultWorkspace({ rule: 'latest-session', registry: [a, b], sessionCwd: null }), a)
+  assert.equal(chooseDefaultWorkspace({ rule: 'latest-session', registry: [], sessionCwd: c }), c)
+  assert.equal(chooseDefaultWorkspace({ rule: 'registry-first', registry: [], sessionCwd: null }), null)
+})
+
+test('the settings route reads and writes preferences', async () => {
+  const { createRoutes } = await import('../src/host/routes/index.js')
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const { ROUTES } = await import('../src/shared/constants.js')
+  const { Readable } = await import('node:stream')
+
+  const settingsStore = new SettingsStore({ filePath: null })
+  await settingsStore.load()
+
+  const routes = createRoutes({
+    // The settings handler touches neither the catalog nor the override store.
+    catalog: {},
+    store: {},
+    storeReady: Promise.resolve(),
+    settingsStore,
+    settingsReady: Promise.resolve(),
+    dshHome: '/nonexistent-dsh',
+    agentsHome: '/nonexistent-agents',
+    defaultWorkspace: () => '/work/app',
+    invalidate: () => {},
+    warn: () => {},
+  })
+  const route = routes.find((entry) => entry.path === ROUTES.settings)
+  assert.ok(route, 'the settings route is registered')
+
+  /** Call the handler with a fake request/response pair. */
+  const call = async (method, body) => {
+    const payload = body === undefined ? [] : [Buffer.from(JSON.stringify(body))]
+    const request = Object.assign(Readable.from(payload), { method, url: ROUTES.settings })
+    const response = {
+      status: 0,
+      payload: '',
+      writeHead(status) {
+        this.status = status
+      },
+      end(text) {
+        this.payload = text ?? ''
+      },
+    }
+    await route.handler(request, response)
+    return { status: response.status, body: JSON.parse(response.payload) }
+  }
+
+  const read = await call('GET')
+  assert.equal(read.status, 200)
+  assert.equal(read.body.workspaceRule, 'registry-first')
+
+  const written = await call('POST', { workspaceRule: 'latest-session' })
+  assert.equal(written.status, 200)
+  assert.equal(written.body.workspaceRule, 'latest-session')
+  // The write reached the in-memory store the next request will read.
+  assert.equal(settingsStore.get().workspaceRule, 'latest-session')
+
+  const refused = await call('POST', { retention: { days: 0 } })
+  assert.equal(refused.status, 400)
+  assert.ok(String(refused.body.error).includes('retention.days'))
+})

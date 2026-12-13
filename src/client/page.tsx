@@ -12,6 +12,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import type { ListPayload } from '../shared/types.js'
 import type { Api } from './api.js'
 import { CreateDialog, ConfirmDeleteDialog, EditDialog } from './components/form-dialogs.js'
+import { SettingsDialog } from './components/settings-dialog.js'
 import { UploadDialog } from './components/upload-dialog.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
 import { SkillManagerPanel, type DialogState } from './panel.js'
@@ -58,7 +59,9 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
         onPayload={setPayload}
       />
 
-      {dialog === undefined ? null : dialog.kind === 'upload' ? (
+      {dialog === undefined ? null : dialog.kind === 'settings' ? (
+        <SettingsDialog api={api} tt={tt} onClose={close} />
+      ) : dialog.kind === 'upload' ? (
         <UploadDialog api={api} tt={tt} payload={payload} onClose={close} onInstalled={refresh} />
       ) : dialog.kind === 'edit' ? (
         <EditDialog api={api} tt={tt} row={dialog.row} workspace={workspace} onClose={close} onSaved={done} />

@@ -10,6 +10,7 @@
  */
 
 import { ROUTES } from '../shared/constants.js'
+import type { Settings, SettingsPatch } from '../shared/settings.js'
 import type {
   BrowsePayload,
   InstallResult,
@@ -103,6 +104,8 @@ export interface Api {
   update(body: UpdateBody): Promise<{ name: string; path: string }>
   remove(name: string, path: string, workspace?: string): Promise<{ trashed: string }>
   install(body: InstallBody): Promise<InstallResult>
+  settings(): Promise<Settings>
+  saveSettings(patch: SettingsPatch): Promise<Settings>
 }
 
 /**
@@ -172,6 +175,14 @@ export function createApi(): Api {
 
     async install(body) {
       return (await request(ROUTES.install, { method: 'POST', body: JSON.stringify(body) })) as InstallResult
+    },
+
+    async settings() {
+      return (await request(ROUTES.settings)) as Settings
+    },
+
+    async saveSettings(patch) {
+      return (await request(ROUTES.settings, { method: 'POST', body: JSON.stringify(patch) })) as Settings
     },
   }
 }

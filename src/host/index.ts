@@ -12,7 +12,7 @@
 
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { OVERRIDE_FILE_NAME, STATE_DIR_NAME } from '../shared/constants.js'
+import { OVERRIDE_FILE_NAME, SETTINGS_FILE_NAME, STATE_DIR_NAME } from '../shared/constants.js'
 import type { ProvidedRow } from './scan/merge.js'
 import { parseFrontmatter } from './frontmatter/index.js'
 import { createCatalog } from './catalog.js'
@@ -21,6 +21,8 @@ import { getLoader, type HostContext } from './cordis.js'
 import { createRoutes } from './routes/index.js'
 import { resolveRoots } from './scan/index.js'
 import { OverrideStore } from './store/override-store.js'
+import { SettingsStore } from './store/settings-store.js'
+import { chooseDefaultWorkspace } from './workspace-choice.js'
 
 export const name = 'skill-manager'
 
@@ -78,6 +80,13 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   // consumer awaits this barrier, and a reload picks up the previous generation.
   const storeReady = store.load().catch((error: unknown) => warn(`skill-manager: cannot load overrides: ${messageOf(error)}`))
 
+  // Preferences drive host decisions (the default workspace), so they load the
+  // same way and never fail the request that needed them.
+  const settingsStore = new SettingsStore({ filePath: path.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) })
+  const settingsReady = settingsStore.load().catch((error: unknown) =>
+    warn(`skill-manager: cannot load settings: ${messageOf(error)}`),
+  )
+
   /** Custom skill roots: this plugin's own config plus live filesystem rows. */
   const customSkillDirs = (): string[] => {
     const collected = new Set<string>()
@@ -95,6 +104,23 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   }
 
   // ------------------------------------------------------------- workspaces
+  /** Registered workspaces, in the GUI's display order. */
+  const registryEntries = (): Array<{ root: string; name: string }> => {
+    const rows: Array<{ root: string; name: string }> = []
+    try {
+      for (const workspace of ctx.workspaceRegistry?.list() ?? []) {
+        if (typeof workspace.path !== 'string' || workspace.path === '') continue
+        rows.push({
+          root: workspace.path,
+          name: typeof workspace.title === 'string' && workspace.title !== '' ? workspace.title : path.basename(workspace.path),
+        })
+      }
+    } catch (error) {
+      warn(`skill-manager: cannot list workspaces: ${messageOf(error)}`)
+    }
+    return rows
+  }
+
   /**
    * The user's workspaces. The registry is the durable project list the GUI
    * shows, so it is the correct source: a workspace exists whether or not a
@@ -104,19 +130,15 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     const rows: Array<{ root: string; name: string }> = []
     const seen = new Set<string>()
 
-    const push = (root: unknown, title: unknown): void => {
+    const push = (root: unknown, name: unknown): void => {
       if (typeof root !== 'string' || root === '') return
       const key = root.replace(/[\\/]+$/, '').toLowerCase()
       if (seen.has(key)) return
       seen.add(key)
-      rows.push({ root, name: typeof title === 'string' && title !== '' ? title : path.basename(root) })
+      rows.push({ root, name: typeof name === 'string' && name !== '' ? name : path.basename(root) })
     }
 
-    try {
-      for (const workspace of ctx.workspaceRegistry?.list() ?? []) push(workspace.path, workspace.title)
-    } catch (error) {
-      warn(`skill-manager: cannot list workspaces: ${messageOf(error)}`)
-    }
+    for (const entry of registryEntries()) push(entry.root, entry.name)
     try {
       for (const session of ctx.sessions?.list() ?? []) push(session.header?.cwd, undefined)
     } catch {
@@ -125,12 +147,37 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     return rows
   }
 
-  /** The workspace shown when a caller names none: the first that exists. */
-  const defaultWorkspace = (): string => {
-    for (const row of listWorkspaces()) {
-      if (path.isAbsolute(row.root)) return path.resolve(row.root)
+  /**
+   * The cwd of the newest session, by its header's creation stamp.
+   *
+   * `SessionHeader` carries `createdAt` but no last-activity stamp, so this is
+   * "the workspace of the most recently created session" -- deliberately not
+   * called "most recently active".
+   */
+  const newestSessionCwd = (): string | null => {
+    let best: { cwd: string; at: number } | null = null
+    try {
+      for (const session of ctx.sessions?.list() ?? []) {
+        const cwd = session.header?.cwd
+        const at = session.header?.createdAt
+        if (typeof cwd !== 'string' || cwd === '') continue
+        if (typeof at !== 'number' || !Number.isFinite(at)) continue
+        if (best === null || at > best.at) best = { cwd, at }
+      }
+    } catch {
+      // A composition without sessions simply has no "latest" hint.
     }
-    return process.cwd()
+    return best?.cwd ?? null
+  }
+
+  /** The workspace shown when a caller names none, following the settings rule. */
+  const defaultWorkspace = (): string => {
+    const chosen = chooseDefaultWorkspace({
+      rule: settingsStore.get().workspaceRule,
+      registry: registryEntries().map((entry) => entry.root),
+      sessionCwd: newestSessionCwd(),
+    })
+    return chosen === null ? process.cwd() : path.resolve(chosen)
   }
 
   // --------------------------------------------------------- provider skills
@@ -255,6 +302,8 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       catalog,
       store,
       storeReady,
+      settingsStore,
+      settingsReady,
       dshHome,
       agentsHome,
       defaultWorkspace,

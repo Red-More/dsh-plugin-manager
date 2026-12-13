@@ -104,6 +104,29 @@ export function UploadIcon({ size = 10 }: GlyphProps): ReactElement {
   )
 }
 
+/** Three sliders, for the settings entry. */
+export function SlidersGlyph({ size = 10 }: GlyphProps): ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M2.6 4.4h10.8" />
+      <path d="M2.6 8h10.8" />
+      <path d="M2.6 11.6h10.8" />
+      <circle cx="5.8" cy="4.4" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="10.2" cy="8" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="7" cy="11.6" r="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
 /**
  * The sidebar row glyph.
  *

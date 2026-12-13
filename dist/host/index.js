@@ -1,6 +1,6 @@
 // src/host/index.ts
 import { homedir } from "node:os";
-import path9 from "node:path";
+import path11 from "node:path";
 
 // src/shared/constants.ts
 var API_PREFIX = "/api/dsh-plugin-manager";
@@ -15,6 +15,7 @@ var ROUTES = {
   update: `${API_PREFIX}/update`,
   delete: `${API_PREFIX}/delete`,
   install: `${API_PREFIX}/install`,
+  settings: `${API_PREFIX}/settings`,
   health: `${API_PREFIX}/health`
 };
 var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -23,6 +24,7 @@ function isSkillName(value) {
 }
 var STATE_DIR_NAME = "dsh-plugin-manager";
 var OVERRIDE_FILE_NAME = "overrides.json";
+var SETTINGS_FILE_NAME = "settings.json";
 var OVERRIDE_PROVIDER_NAME = "skill-manager-overrides";
 var OVERRIDE_RANK = 50;
 var JSON_BODY_MAX = 256 * 1024;
@@ -387,11 +389,11 @@ function resolveRoots(input) {
 }
 async function resolveProjectRoot(workspaceRoot) {
   if (typeof workspaceRoot !== "string" || workspaceRoot === "") return "";
-  const { stat: stat6 } = await import("node:fs/promises");
+  const { stat: stat7 } = await import("node:fs/promises");
   const start = path.resolve(workspaceRoot);
   const exists = async (candidate) => {
     try {
-      await stat6(candidate);
+      await stat7(candidate);
       return true;
     } catch {
       return false;
@@ -561,7 +563,7 @@ var SOURCE_LABELS = {
 };
 function createCatalog(deps) {
   const workspaceRows = async (activeRoot) => {
-    const { stat: stat6 } = await import("node:fs/promises");
+    const { stat: stat7 } = await import("node:fs/promises");
     const seen = /* @__PURE__ */ new Set();
     const rows = [];
     for (const entry of deps.listWorkspaces()) {
@@ -569,7 +571,7 @@ function createCatalog(deps) {
       const key = root.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      const exists = await stat6(root).then((info) => info.isDirectory()).catch(() => false);
+      const exists = await stat7(root).then((info) => info.isDirectory()).catch(() => false);
       rows.push({
         root,
         name: entry.name !== "" ? entry.name : path3.basename(root) || root,
@@ -578,7 +580,7 @@ function createCatalog(deps) {
       });
     }
     if (!seen.has(activeRoot.toLowerCase())) {
-      const exists = await stat6(activeRoot).then((info) => info.isDirectory()).catch(() => false);
+      const exists = await stat7(activeRoot).then((info) => info.isDirectory()).catch(() => false);
       rows.unshift({ root: activeRoot, name: path3.basename(activeRoot) || activeRoot, active: true, missing: !exists });
     }
     rows.sort((a, b) => Number(b.active) - Number(a.active));
@@ -808,7 +810,7 @@ function registerOverrideProvider(ctx, options) {
   };
 }
 async function findInstructionFile(workspaceRoot, name2, homes) {
-  const { stat: stat6 } = await import("node:fs/promises");
+  const { stat: stat7 } = await import("node:fs/promises");
   const roots = [
     path4.join(workspaceRoot, ".dsh", "skills"),
     path4.join(workspaceRoot, ".agents", "skills"),
@@ -816,7 +818,7 @@ async function findInstructionFile(workspaceRoot, name2, homes) {
   ];
   for (const root of roots) {
     for (const candidate of [path4.join(root, name2, "SKILL.md"), path4.join(root, `${name2}.md`)]) {
-      const info = await stat6(candidate).catch(() => void 0);
+      const info = await stat7(candidate).catch(() => void 0);
       if (info?.isFile() === true) return candidate;
     }
   }
@@ -839,6 +841,109 @@ function getLoader(context) {
 import { existsSync } from "node:fs";
 import { mkdir as mkdir2, readFile as readFile3, readdir as readdir3, rename, stat as stat4, writeFile as writeFile2 } from "node:fs/promises";
 import path7 from "node:path";
+
+// src/shared/settings.ts
+var WORKSPACE_RULES = ["registry-first", "latest-session"];
+var SETTINGS_VERSION = 1;
+var RETENTION_DAYS_MIN = 1;
+var RETENTION_DAYS_MAX = 365;
+var DEFAULT_SETTINGS = {
+  workspaceRule: "registry-first",
+  notices: { workspaceDisable: true },
+  retention: { enabled: true, days: RETENTION_DAYS_MIN },
+  cleanup: { dedupeOnLoad: true }
+};
+function isWorkspaceRule(value) {
+  return typeof value === "string" && WORKSPACE_RULES.includes(value);
+}
+function recordOf(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return value;
+}
+function daysOf(value) {
+  if (typeof value !== "number" || !Number.isInteger(value)) return void 0;
+  if (value < RETENTION_DAYS_MIN || value > RETENTION_DAYS_MAX) return void 0;
+  return value;
+}
+function sanitizeSettings(raw) {
+  const source = recordOf(raw);
+  const notices = recordOf(source["notices"]);
+  const retention = recordOf(source["retention"]);
+  const cleanup = recordOf(source["cleanup"]);
+  const days = daysOf(retention["days"]);
+  return {
+    workspaceRule: isWorkspaceRule(source["workspaceRule"]) ? source["workspaceRule"] : DEFAULT_SETTINGS.workspaceRule,
+    notices: {
+      workspaceDisable: typeof notices["workspaceDisable"] === "boolean" ? notices["workspaceDisable"] : DEFAULT_SETTINGS.notices.workspaceDisable
+    },
+    retention: {
+      enabled: typeof retention["enabled"] === "boolean" ? retention["enabled"] : DEFAULT_SETTINGS.retention.enabled,
+      days: days ?? DEFAULT_SETTINGS.retention.days
+    },
+    cleanup: {
+      dedupeOnLoad: typeof cleanup["dedupeOnLoad"] === "boolean" ? cleanup["dedupeOnLoad"] : DEFAULT_SETTINGS.cleanup.dedupeOnLoad
+    }
+  };
+}
+function mergeSettings(base, patch) {
+  return {
+    workspaceRule: patch.workspaceRule ?? base.workspaceRule,
+    notices: { ...base.notices, ...patch.notices },
+    retention: { ...base.retention, ...patch.retention },
+    cleanup: { ...base.cleanup, ...patch.cleanup }
+  };
+}
+function parseSettingsPatch(raw) {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { ok: false, error: "expected a settings object" };
+  }
+  const source = raw;
+  const patch = {};
+  if (source["workspaceRule"] !== void 0) {
+    if (!isWorkspaceRule(source["workspaceRule"])) {
+      return { ok: false, error: `workspaceRule must be one of ${WORKSPACE_RULES.join(", ")}` };
+    }
+    patch.workspaceRule = source["workspaceRule"];
+  }
+  if (source["notices"] !== void 0) {
+    const notices = recordOf(source["notices"]);
+    if (notices["workspaceDisable"] !== void 0) {
+      if (typeof notices["workspaceDisable"] !== "boolean") {
+        return { ok: false, error: "notices.workspaceDisable must be a boolean" };
+      }
+      patch.notices = { workspaceDisable: notices["workspaceDisable"] };
+    }
+  }
+  if (source["retention"] !== void 0) {
+    const retention = recordOf(source["retention"]);
+    if (retention["enabled"] !== void 0) {
+      if (typeof retention["enabled"] !== "boolean") {
+        return { ok: false, error: "retention.enabled must be a boolean" };
+      }
+      patch.retention = { enabled: retention["enabled"] };
+    }
+    if (retention["days"] !== void 0) {
+      const days = daysOf(retention["days"]);
+      if (days === void 0) {
+        return {
+          ok: false,
+          error: `retention.days must be a whole number between ${RETENTION_DAYS_MIN} and ${RETENTION_DAYS_MAX}`
+        };
+      }
+      patch.retention = { ...patch.retention ?? {}, days };
+    }
+  }
+  if (source["cleanup"] !== void 0) {
+    const cleanup = recordOf(source["cleanup"]);
+    if (cleanup["dedupeOnLoad"] !== void 0) {
+      if (typeof cleanup["dedupeOnLoad"] !== "boolean") {
+        return { ok: false, error: "cleanup.dedupeOnLoad must be a boolean" };
+      }
+      patch.cleanup = { dedupeOnLoad: cleanup["dedupeOnLoad"] };
+    }
+  }
+  return { ok: true, patch };
+}
 
 // src/host/install/sources.ts
 import { readdir as readdir2, readFile as readFile2, stat as stat2 } from "node:fs/promises";
@@ -1214,16 +1319,30 @@ function createRoutes(deps) {
     }
   };
   const list = wrap(async (_request, response, url) => {
+    await deps.settingsReady;
     const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
     await deps.storeReady;
     writeJson(response, 200, await deps.catalog.build(workspace));
   });
   const workspaces = wrap(async (_request, response, url) => {
+    await deps.settingsReady;
     const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
     writeJson(response, 200, {
       workspace,
       workspaces: await deps.catalog.workspaces(workspace)
     });
+  });
+  const settings = wrap(async (request, response) => {
+    await deps.settingsReady;
+    if (request.method === "POST") {
+      const body = await readJsonBody(request, JSON_BODY_MAX);
+      if (body === null) throw new RouteError(400, "invalid JSON body");
+      const parsed = parseSettingsPatch(body);
+      if (!parsed.ok) throw new RouteError(400, parsed.error);
+      writeJson(response, 200, await deps.settingsStore.update(parsed.patch));
+      return;
+    }
+    writeJson(response, 200, deps.settingsStore.get());
   });
   const read = wrap(async (_request, response, url) => {
     const name2 = queryParam(url.searchParams, "name");
@@ -1445,6 +1564,7 @@ ${description.trim()}
     { path: ROUTES.health, handler: health },
     { path: ROUTES.list, handler: list },
     { path: ROUTES.workspaces, handler: workspaces },
+    { path: ROUTES.settings, handler: settings },
     { path: ROUTES.read, handler: read },
     { path: ROUTES.browse, handler: browse },
     { path: ROUTES.setGlobal, handler: setGlobal },
@@ -1458,8 +1578,32 @@ ${description.trim()}
 }
 
 // src/host/store/override-store.ts
-import { mkdir as mkdir3, open, readFile as readFile4, rename as rename2, stat as stat5, unlink } from "node:fs/promises";
+import { readFile as readFile4, stat as stat5 } from "node:fs/promises";
+import path9 from "node:path";
+
+// src/host/store/atomic.ts
+import { mkdir as mkdir3, open, rename as rename2, unlink } from "node:fs/promises";
 import path8 from "node:path";
+async function writeDocumentAtomic(filePath, payload) {
+  const directory = path8.dirname(filePath);
+  await mkdir3(directory, { recursive: true });
+  const temp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const handle = await open(temp, "w");
+  try {
+    await handle.writeFile(payload, "utf8");
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  try {
+    await rename2(temp, filePath);
+  } catch (error) {
+    await unlink(temp).catch(() => void 0);
+    throw error;
+  }
+}
+
+// src/host/store/override-store.ts
 var FORMAT_VERSION = 1;
 var MAX_FILE_BYTES = 4 * 1024 * 1024;
 function memoryOf(record) {
@@ -1477,7 +1621,7 @@ function normalizeWorkspaceRoot(workspaceRoot) {
   if (trimmed === "") return "";
   let resolved;
   try {
-    resolved = path8.resolve(trimmed);
+    resolved = path9.resolve(trimmed);
   } catch {
     resolved = trimmed;
   }
@@ -1563,7 +1707,7 @@ var OverrideStore = class {
           return;
         }
         this.records.set(key, {
-          workspaceRoot: path8.resolve(workspaceRoot),
+          workspaceRoot: path9.resolve(workspaceRoot),
           name: name2,
           value,
           ...withoutUndefined(memory)
@@ -1628,22 +1772,7 @@ var OverrideStore = class {
     };
     const payload = `${JSON.stringify(document, null, 2)}
 `;
-    const directory = path8.dirname(this.filePath);
-    await mkdir3(directory, { recursive: true });
-    const temp = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
-    const handle = await open(temp, "w");
-    try {
-      await handle.writeFile(payload, "utf8");
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    try {
-      await rename2(temp, this.filePath);
-    } catch (error) {
-      await unlink(temp).catch(() => void 0);
-      throw error;
-    }
+    await writeDocumentAtomic(this.filePath, payload);
   }
 };
 function parseDocument(text) {
@@ -1701,6 +1830,109 @@ function messageOf2(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
+// src/host/store/settings-store.ts
+import { readFile as readFile5, stat as stat6 } from "node:fs/promises";
+var MAX_FILE_BYTES2 = 256 * 1024;
+var SettingsStore = class {
+  filePath;
+  current = DEFAULT_SETTINGS;
+  loaded = false;
+  lastError = null;
+  /** Serializes writes so two panels cannot interleave a read-modify-write. */
+  queue = Promise.resolve();
+  /**
+   * @param options.filePath - where the document lives; null keeps it memory-only.
+   */
+  constructor(options) {
+    this.filePath = options.filePath;
+  }
+  /** The most recent load or write problem, for diagnostics. */
+  get error() {
+    return this.lastError;
+  }
+  /** The current preferences. Safe before {@link load}: defaults are in place. */
+  get() {
+    return this.current;
+  }
+  /**
+   * Read the durable document. Idempotent.
+   *
+   * @returns resolves when the in-memory view matches disk (or the defaults on failure).
+   */
+  async load() {
+    if (this.loaded) return;
+    this.loaded = true;
+    if (this.filePath === null) return;
+    let text;
+    try {
+      const info = await stat6(this.filePath);
+      if (info.size > MAX_FILE_BYTES2) {
+        this.lastError = `settings file is too large (${info.size} bytes)`;
+        return;
+      }
+      text = await readFile5(this.filePath, "utf8");
+    } catch (error) {
+      if (isMissing3(error)) return;
+      this.lastError = messageOf3(error);
+      return;
+    }
+    try {
+      this.current = sanitizeSettings(JSON.parse(text));
+    } catch (error) {
+      this.lastError = messageOf3(error);
+      this.current = DEFAULT_SETTINGS;
+    }
+  }
+  /**
+   * Merge a validated patch and persist it.
+   *
+   * The write is queued so two callers cannot lose each other's change, and the
+   * in-memory value only advances after the document reached disk.
+   *
+   * @param patch - the fields to change.
+   * @returns the resulting preferences.
+   */
+  async update(patch) {
+    const run = async () => {
+      const next2 = mergeSettings(this.current, patch);
+      if (this.filePath !== null) {
+        const document = { version: SETTINGS_VERSION, ...next2 };
+        await writeDocumentAtomic(this.filePath, `${JSON.stringify(document, null, 2)}
+`);
+      }
+      this.current = next2;
+    };
+    const next = this.queue.then(run, run);
+    this.queue = next.then(
+      () => void 0,
+      () => void 0
+    );
+    await next;
+    return this.current;
+  }
+};
+function isMissing3(error) {
+  return typeof error === "object" && error !== null && error.code === "ENOENT";
+}
+function messageOf3(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// src/host/workspace-choice.ts
+import path10 from "node:path";
+function chooseDefaultWorkspace(input) {
+  const roots = input.registry.filter((root) => typeof root === "string" && root !== "");
+  const first = roots[0] ?? null;
+  if (input.rule !== "latest-session") return first;
+  const cwd = input.sessionCwd;
+  if (cwd === null || cwd === "" || !path10.isAbsolute(cwd)) return first;
+  const wanted = normalizeWorkspaceRoot(cwd);
+  for (const root of roots) {
+    if (normalizeWorkspaceRoot(root) === wanted) return root;
+  }
+  return cwd;
+}
+
 // src/host/index.ts
 var name = "skill-manager";
 var inject = ["webServer", "skills", "sessions", "workspaceRegistry"];
@@ -1708,9 +1940,9 @@ function resolveHome(explicit, envName, folder) {
   if (typeof explicit === "string" && explicit !== "") return explicit;
   const fromEnv = process.env[envName];
   if (typeof fromEnv === "string" && fromEnv !== "") return fromEnv;
-  return path9.join(homedir(), folder);
+  return path11.join(homedir(), folder);
 }
-function messageOf3(error) {
+function messageOf4(error) {
   return error instanceof Error ? error.message : String(error);
 }
 function apply(ctx, config = {}) {
@@ -1723,8 +1955,12 @@ function apply(ctx, config = {}) {
     } catch {
     }
   };
-  const store = new OverrideStore({ filePath: path9.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
-  const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf3(error)}`));
+  const store = new OverrideStore({ filePath: path11.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
+  const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf4(error)}`));
+  const settingsStore = new SettingsStore({ filePath: path11.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
+  const settingsReady = settingsStore.load().catch(
+    (error) => warn(`skill-manager: cannot load settings: ${messageOf4(error)}`)
+  );
   const customSkillDirs = () => {
     const collected = /* @__PURE__ */ new Set();
     for (const dir of config.customSkillDirs ?? []) {
@@ -1739,32 +1975,59 @@ function apply(ctx, config = {}) {
     }
     return [...collected];
   };
+  const registryEntries = () => {
+    const rows = [];
+    try {
+      for (const workspace of ctx.workspaceRegistry?.list() ?? []) {
+        if (typeof workspace.path !== "string" || workspace.path === "") continue;
+        rows.push({
+          root: workspace.path,
+          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path11.basename(workspace.path)
+        });
+      }
+    } catch (error) {
+      warn(`skill-manager: cannot list workspaces: ${messageOf4(error)}`);
+    }
+    return rows;
+  };
   const listWorkspaces = () => {
     const rows = [];
     const seen = /* @__PURE__ */ new Set();
-    const push = (root, title) => {
+    const push = (root, name2) => {
       if (typeof root !== "string" || root === "") return;
       const key = root.replace(/[\\/]+$/, "").toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
-      rows.push({ root, name: typeof title === "string" && title !== "" ? title : path9.basename(root) });
+      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path11.basename(root) });
     };
-    try {
-      for (const workspace of ctx.workspaceRegistry?.list() ?? []) push(workspace.path, workspace.title);
-    } catch (error) {
-      warn(`skill-manager: cannot list workspaces: ${messageOf3(error)}`);
-    }
+    for (const entry of registryEntries()) push(entry.root, entry.name);
     try {
       for (const session of ctx.sessions?.list() ?? []) push(session.header?.cwd, void 0);
     } catch {
     }
     return rows;
   };
-  const defaultWorkspace = () => {
-    for (const row of listWorkspaces()) {
-      if (path9.isAbsolute(row.root)) return path9.resolve(row.root);
+  const newestSessionCwd = () => {
+    let best = null;
+    try {
+      for (const session of ctx.sessions?.list() ?? []) {
+        const cwd = session.header?.cwd;
+        const at = session.header?.createdAt;
+        if (typeof cwd !== "string" || cwd === "") continue;
+        if (typeof at !== "number" || !Number.isFinite(at)) continue;
+        if (best === null || at > best.at) best = { cwd, at };
+      }
+    } catch {
     }
-    return process.cwd();
+    return best?.cwd ?? null;
+  };
+  const defaultWorkspace = () => {
+    const chosen = chooseDefaultWorkspace({
+      rule: settingsStore.get().workspaceRule,
+      registry: registryEntries().map((entry) => entry.root),
+      sessionCwd: newestSessionCwd()
+    });
+    return chosen === null ? process.cwd() : path11.resolve(chosen);
   };
   const providedRows = async (workspaceRoot) => {
     try {
@@ -1786,7 +2049,7 @@ function apply(ctx, config = {}) {
       }
       return { rows, complete: snapshot.complete };
     } catch (error) {
-      warn(`skill-manager: registry snapshot failed: ${messageOf3(error)}`);
+      warn(`skill-manager: registry snapshot failed: ${messageOf4(error)}`);
       return { rows: [], complete: false };
     }
   };
@@ -1810,7 +2073,7 @@ function apply(ctx, config = {}) {
     try {
       provider?.invalidate();
     } catch (error) {
-      warn(`skill-manager: invalidate failed: ${messageOf3(error)}`);
+      warn(`skill-manager: invalidate failed: ${messageOf4(error)}`);
     }
     try {
       ctx.emit("skills/change");
@@ -1819,15 +2082,15 @@ function apply(ctx, config = {}) {
   };
   const readSkill = async (skillName, filePath) => {
     try {
-      const { readFile: readFile5 } = await import("node:fs/promises");
-      const parsed = parseFrontmatter(await readFile5(filePath, "utf8"));
+      const { readFile: readFile6 } = await import("node:fs/promises");
+      const parsed = parseFrontmatter(await readFile6(filePath, "utf8"));
       const rawDescription = parsed.data["description"];
       const description = typeof rawDescription === "string" && rawDescription.trim() !== "" ? rawDescription.trim() : skillName;
       const rawWhenToUse = parsed.data["whenToUse"] ?? parsed.data["when-to-use"];
       const whenToUse = typeof rawWhenToUse === "string" && rawWhenToUse.trim() !== "" ? rawWhenToUse.trim() : void 0;
       return { description, whenToUse, content: parsed.body, path: filePath };
     } catch (error) {
-      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf3(error)}`);
+      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf4(error)}`);
       return void 0;
     }
   };
@@ -1838,7 +2101,7 @@ function apply(ctx, config = {}) {
         { store, readSkill, homes: skillHomes, ready: storeReady, warn }
       );
     } catch (error) {
-      warn(`skill-manager: override provider registration failed: ${messageOf3(error)}`);
+      warn(`skill-manager: override provider registration failed: ${messageOf4(error)}`);
       provider = null;
     }
     return () => {
@@ -1854,6 +2117,8 @@ function apply(ctx, config = {}) {
       catalog,
       store,
       storeReady,
+      settingsStore,
+      settingsReady,
       dshHome,
       agentsHome,
       defaultWorkspace,

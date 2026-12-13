@@ -12,9 +12,10 @@
  * @module dsh-plugin-manager/host/store/override-store
  */
 
-import { mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { isSkillSource, type OverrideMemory, type OverrideRecord, type OverrideValue } from '../../shared/types.js'
+import { writeDocumentAtomic } from './atomic.js'
 
 /** Version of the on-disk document. */
 const FORMAT_VERSION = 1
@@ -241,23 +242,7 @@ export class OverrideStore {
       })),
     }
     const payload = `${JSON.stringify(document, null, 2)}\n`
-    const directory = path.dirname(this.filePath)
-    await mkdir(directory, { recursive: true })
-
-    const temp = `${this.filePath}.${process.pid}.${Date.now()}.tmp`
-    const handle = await open(temp, 'w')
-    try {
-      await handle.writeFile(payload, 'utf8')
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    try {
-      await rename(temp, this.filePath)
-    } catch (error) {
-      await unlink(temp).catch(() => undefined)
-      throw error
-    }
+    await writeDocumentAtomic(this.filePath, payload)
   }
 }
 

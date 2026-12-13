@@ -42,6 +42,17 @@ export type MessageKey =
   | 'filter.scope'
   | 'workspace.label'
   | 'workspace.missing'
+  // settings
+  | 'settings.title'
+  | 'settings.workspaceRule'
+  | 'settings.workspaceRuleHint'
+  | 'settings.rule.registryFirst'
+  | 'settings.rule.registryFirstHint'
+  | 'settings.rule.latestSession'
+  | 'settings.rule.latestSessionHint'
+  | 'settings.storageHint'
+  | 'settings.loadFailed'
+  | 'settings.saveFailed'
   // groups and rows
   | 'group.workspace-dsh'
   | 'group.workspace-agents'
@@ -164,6 +175,17 @@ export const zh: Dictionary = {
   'workspace.label': '工作区',
   'workspace.missing': '目录不存在',
 
+  'settings.title': '设置',
+  'settings.workspaceRule': '初始工作区',
+  'settings.workspaceRuleHint': '面板会先恢复上次停留的工作区；只有在没有记录时（首次使用，或原工作区已不存在），才按下面的规则选择。',
+  'settings.rule.registryFirst': '第一个工作区',
+  'settings.rule.registryFirstHint': '按 GUI 工作区列表的显示顺序取第一个。',
+  'settings.rule.latestSession': '最近会话的工作区',
+  'settings.rule.latestSessionHint': '取最近创建的会话所在的工作区；找不到时回退到第一个。',
+  'settings.storageHint': '设置保存在 DSH 状态目录的 settings.json，重载插件后依然有效。',
+  'settings.loadFailed': '读取设置失败：{error}',
+  'settings.saveFailed': '保存失败：{error}',
+
   'group.workspace-dsh': '当前工作区 .dsh/skills',
   'group.workspace-agents': '当前工作区 .agents/skills',
   'group.custom': '自定义目录',
@@ -282,6 +304,17 @@ export const en: Dictionary = {
   'filter.scope': 'Source filter',
   'workspace.label': 'Workspace',
   'workspace.missing': 'directory missing',
+
+  'settings.title': 'Settings',
+  'settings.workspaceRule': 'Starting workspace',
+  'settings.workspaceRuleHint': 'The panel first restores the workspace you were last on. This rule only decides the first load: a fresh browser, or after that workspace is gone.',
+  'settings.rule.registryFirst': 'First in the list',
+  'settings.rule.registryFirstHint': 'Follows the order the GUI lists workspaces in.',
+  'settings.rule.latestSession': 'Workspace of the latest session',
+  'settings.rule.latestSessionHint': 'Uses the workspace of the most recently created session; falls back to the first one.',
+  'settings.storageHint': 'Preferences live in settings.json in the DSH state directory and survive a plugin reload.',
+  'settings.loadFailed': 'Failed to read settings: {error}',
+  'settings.saveFailed': 'Failed to save: {error}',
 
   'group.workspace-dsh': 'Workspace .dsh/skills',
   'group.workspace-agents': 'Workspace .agents/skills',

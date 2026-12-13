@@ -1,136 +1,117 @@
-# Skill manager for DeepSeek Harness
+[English](README.en.md) | 中文
 
-One place to see every skill the harness can load, install new ones, and decide
-which workspace gets which skill.
+# DeepSeek Harness 技能管理器
 
-DeepSeek Harness discovers skills from several places at once — the project you
-are in, your home directory, the harness itself, and any plugin that ships its
-own. This plugin puts all of that in one panel, and lets a single workspace
-disagree with the global configuration without touching anyone else's.
+一个集中的地方，查看 harness 能加载的所有技能、安装新技能，并决定哪个工作区
+使用哪个技能。
+
+DeepSeek Harness 会同时从多个位置发现技能 —— 当前所在的项目、你的主目录、
+harness 自身，以及任何自带技能的插件。本插件把这一切汇总到一个面板中，并允许
+单个工作区与全局配置不一致，而不影响其他人。
 
 ![The skills panel](docs/screenshot.png)
 
 > 一个技能管理面板：按来源汇总所有技能、从 GitHub／本地文件夹／ZIP 安装新技能，并支持按工作区独立覆盖启用状态。
 
-## Install
+## 安装
 
-The plugin is a DSH bundle, so it is installed into your profile rather than
-copied by hand. Point the plugin manager at this repository, or install it from
-a local checkout:
+本插件是一个 DSH bundle，因此会安装进你的 profile，而不是手工复制。把插件管理器
+指向本仓库，或从本地检出安装：
 
 ```
 plugin_manager install_bundle <path-to-this-repo>
 ```
 
-The built artifacts (`dist/host/index.js` and `client.js`) are committed, so
-installing from a git URL does not require a build step. Reload the profile
-after installing; the **技能管理** row appears in the sidebar.
+构建产物（`dist/host/index.js` 与 `client.js`）已提交到仓库，因此从 git URL 安装
+不需要构建步骤。安装后重新加载 profile；侧边栏会出现 **技能管理** 一行。
 
-## What it does
+## 功能
 
-The **Skill manager** row sits in the sidebar. Selecting it opens a page in the
-center column:
+**技能管理**行位于侧边栏。选中它会在中栏打开一个页面：
 
-- **Tabs across the top** separate 拓展 (extensions), MCP, 技能 (skills) and
-  智能体 (agents). Only 技能 is implemented today; the others are placeholders
-  that say so instead of doing nothing.
-- **A workspace picker** on the right scopes the page to exactly one workspace.
-  There is no "all workspaces" entry: an override belongs to one workspace, and
-  a scope that nothing is stored against would silently show another
-  workspace's state.
-- **A list grouped by source**, with live counts of total, enabled and disabled
-  skills beside a refresh and an upload button.
+- **顶部的标签页**区分拓展、MCP、技能与智能体。目前只实现了技能；其余是占位页，
+  会明确说明尚未实现，而不是毫无反应。
+- **工作区选择器** 位于右侧，把页面限定为恰好一个工作区。没有“全部工作区”这一项：
+  覆盖项只属于单个工作区，而一个没有任何存储内容的范围会悄悄显示另一个工作区的
+  状态。
+- **标题行右侧的设置**：决定面板没有上次记录时如何选择初始工作区（列表第一个，或
+  最近创建的会话所在的工作区）；选择结果保存在 DSH 状态目录的 `settings.json`。
+- **按来源分组的列表**，在刷新与上传按钮旁实时显示技能的总数、已启用数与已禁用数。
 
-Filter by search text, by source category (全部 / 全局 / 工作区 / 拓展 / 内置),
-and by enabled state. Filters combine; the default category is the current
-workspace. The panel remembers the view it was left in — source and status
-filters, workspace, collapsed groups, the open tab and the list offset — so
-opening it again, or coming back to it from another page, resumes there instead
-of jumping back to 工作区. The search text is not remembered: it is a transient
-query, and restoring it would hide rows for no visible reason.
+可按搜索文本、来源类别（全部 / 全局 / 工作区 / 拓展 / 内置）和启用状态过滤。各过滤器
+可组合；默认类别是当前工作区。面板会记住离开时的视图 —— 来源与状态过滤、工作区、
+折叠的分组、打开的标签页以及列表偏移量 —— 因此再次打开它，或从其他页面返回时，
+会恢复到原处，而不是跳回“工作区”。搜索文本不会被记住：它是一次临时查询，恢复它会在
+没有可见原因的情况下隐藏行。
 
-## The two enablement layers
+## 两层启用状态
 
-This is what separates the panel from editing files by hand. Every skill has a
-**global** switch and an optional **workspace override**:
+这正是本面板与手工修改文件的区别。每个技能都有一个**全局**开关和一个可选的
+**工作区覆盖**：
 
-| global | workspace override | what the model gets |
+| 全局 | 工作区覆盖 | 模型得到的状态 |
 | --- | --- | --- |
-| enabled | — | enabled |
-| enabled | disabled | disabled |
-| disabled | — | disabled |
-| disabled | enabled | enabled |
+| 启用 | — | 启用 |
+| 启用 | 禁用 | 禁用 |
+| 禁用 | — | 禁用 |
+| 禁用 | 启用 | 启用 |
 
-- The **global** switch rewrites `disable-model-invocation` in the skill's own
-  `SKILL.md`, so it applies everywhere.
-- The **workspace override** is stored by this plugin, per workspace, in
-  `~/.dsh/dsh-plugin-manager/overrides.json`. It takes effect through a skill
-  provider that outranks the filesystem provider, so the model roster and the
-  `skill` tool both follow it. It never rewrites the skill file and never
-  affects another workspace.
-- The control shows **one action per row, and it is always the reverse of what
-  the row currently does**: `禁用` while the skill is enabled anywhere, `启用`
-  while it is disabled anywhere. The caret beside it offers exactly the two
-  directions for that state — `禁用（工作区）` and `禁用`, or `启用` and
-  `启用（工作区）` — and everything is rebuilt from the row on each render, so a
-  state change can never leave a stale option behind. The pill at the start of
-  the action bar names the layer that decides the row, e.g. `全局启用` or
-  `当前工作区禁用`.
-- A global action also clears the workspace override. Without that, the override
-  would keep deciding the row and the button would appear to do nothing.
+- **全局**开关会改写技能自身 `SKILL.md` 中的 `disable-model-invocation`，因此在所有
+  地方生效。
+- **工作区覆盖**由本插件按工作区存储在 `~/.dsh/dsh-plugin-manager/overrides.json`。
+  它通过一个优先级高于文件系统 provider 的技能 provider 生效，因此模型的技能清单
+  和 `skill` 工具都会遵循它。它从不改写技能文件，也从不影响其他工作区。
+- 控件**每行只显示一个动作，且它始终与当前行的状态相反**：技能在任一地方启用时
+  显示 `禁用`，在任一地方禁用时显示 `启用`。它旁边的下拉箭头恰好提供该状态下的
+  两个方向 —— `禁用（工作区）` 与 `禁用`，或 `启用` 与 `启用（工作区）` —— 并且每次
+  渲染都从行状态重建，因此状态变化绝不会留下过期选项。动作栏开头的胶囊标签指明
+  决定该行的是哪一层，例如 `全局启用` 或 `当前工作区禁用`。
+- 全局动作还会清除工作区覆盖。否则覆盖项会继续决定该行，按钮看起来就像没有生效。
 
-The main button acts on the global layer when the skill has a writable file: from
-`全局启用` or `启用工作区` it disables globally, and from `全局禁用` or
-`禁用工作区` it enables globally. A skill that ships inside a plugin or the
-harness has no file to rewrite, so its control stays on the workspace layer:
-disabling records a `disabled` override, and enabling **clears** that override,
-which hands the row back to the provider that owns the body. (An `enabled`
-override needs a file to serve, so the panel never writes one for those rows.)
-The reason (`插件提供的技能只能在本工作区切换`) sits on the same action bar as
-the state, the control and the ⋯ menu — and a skill hidden by its own override
-stays listed, so the switch is always reversible.
+当技能拥有可写文件时，主按钮作用于全局层：从 `全局启用` 或 `启用工作区` 出发会
+全局禁用，从 `全局禁用` 或 `禁用工作区` 出发会全局启用。随插件或 harness 一起分发
+的技能没有可改写的文件，因此它的控件停留在工作区层：禁用会记录一个 `disabled`
+覆盖，而启用会**清除**该覆盖，从而把该行交还给持有技能主体的 provider。（`enabled`
+覆盖需要有一个可提供的文件，因此面板从不为这些行写入它。）原因说明（`插件提供的技能
+只能在本工作区切换`）与状态、控件及 ⋯ 菜单位于同一条动作栏 —— 并且
+因自身覆盖而被隐藏的技能仍会留在列表中，所以切换始终可逆。
 
-An `enabled` override serves the file the override was created from, falling back
-to the same roots the scanner reads (custom directories, `dshHome`, `agentsHome`).
-Looking only at the environment would make an override a silent no-op whenever a
-home is configured on the bundle row instead.
+`enabled` 覆盖会提供创建该覆盖时所依据的那个文件，找不到时回退到扫描器读取的
+同一批根目录（自定义目录、`dshHome`、`agentsHome`）。如果只看环境，那么当 home 配置
+在 bundle 行上而不是来自环境时，覆盖就会悄悄变成空操作。
 
-## Installing a skill
+## 安装技能
 
-The upload button opens a dialog with three sources:
+上传按钮会打开一个包含三种来源的对话框：
 
-- **GitHub** — paste a `blob`, `tree` or `raw` URL. Sibling resources in the same
-  directory are fetched when available.
-- **本地文件夹** — type a host path, or press 从本地选择文件夹 to browse the
-  host's directories in-app.
-- **ZIP** — choose an archive. The shallowest `SKILL.md` inside becomes the
-  bundle, and its sibling resources come along. Archives are read in-app with a
-  zero-dependency reader: zip64, encrypted entries, unknown compression methods,
-  absolute paths and `..` escapes are rejected.
+- **GitHub** —— 粘贴 `blob`、`tree` 或 `raw` URL。同目录下的同级资源在可用时会一并
+  获取。
+- **本地文件夹** —— 输入主机路径，或点击“从本地选择文件夹”，在应用内浏览主机目录。
+- **ZIP** —— 选择一个压缩包。其中层级最浅的 `SKILL.md` 会成为技能包，其同级资源会
+  一并带上。压缩包由应用内的零依赖读取器读取：zip64、加密条目、未知压缩方法、
+  绝对路径以及 `..` 逃逸都会被拒绝。
 
-Choose an install location (global `~/.dsh/skills`, or a workspace's
-`.dsh/skills`) and a name (kebab-case, prefilled from the source). Installing
-never overwrites: a name that already exists is reported as skipped.
+选择安装位置（全局 `~/.dsh/skills`，或某个工作区的 `.dsh/skills`）和名称（kebab-case，
+从来源预填）。安装从不覆盖：已存在的名称会被报告为已跳过。
 
-## Where skills come from
+## 技能来源
 
-| source | location | rank |
+| 来源 | 位置 | 优先级 |
 | --- | --- | --- |
-| workspace | `<workspace>/.dsh/skills` | 100 |
-| workspace | `<workspace>/.agents/skills` | 200 |
-| extension | a plugin's own provider | 250 |
-| custom | configured `customSkillDirs` | 300 |
-| global | `~/.dsh/skills` | 400 |
-| global | `~/.agents/skills` | 500 |
-| built-in | shipped with the harness | 600 |
+| 工作区 | `<workspace>/.dsh/skills` | 100 |
+| 工作区 | `<workspace>/.agents/skills` | 200 |
+| 拓展 | 插件自带的 provider | 250 |
+| 自定义 | 配置的 `customSkillDirs` | 300 |
+| 全局 | `~/.dsh/skills` | 400 |
+| 全局 | `~/.agents/skills` | 500 |
+| 内置 | 随 harness 分发 | 600 |
 
-Lower rank wins a duplicate name. The panel shows shadowed rows greyed with the
-winning source named, so a project copy overriding a global skill is visible
-rather than mysterious.
+重名时优先级数字较小者胜出。面板会把被遮蔽的行置灰，并标注胜出的来源，因此项目内
+副本覆盖全局技能这件事是可见的，而不是个谜。
 
-## Configuration
+## 配置
 
-The bundle row accepts the usual optional config:
+bundle 行接受常规的可选配置：
 
 ```yaml
 - id: skill-manager
@@ -142,10 +123,9 @@ The bundle row accepts the usual optional config:
     enabled: true            # set false to mount nothing
 ```
 
-`customSkillDirs` also picks up rows from `@deepseek-ai/dsh-skill-filesystem`
-when that plugin is mounted.
+当 `@deepseek-ai/dsh-skill-filesystem` 被挂载时，`customSkillDirs` 也会纳入该插件的行。
 
-## Layout
+## 目录结构
 
 ```
 src/shared/     types and constants shared by both halves
@@ -155,50 +135,51 @@ tests/          unit tests for the pure logic, render tests for the components
 scripts/        esbuild pipelines (host ESM, client CJS envelope, test bundles)
 ```
 
-The Host half and the browser half never import each other's internals; they
-meet only at `src/shared`. Every module has one job and stays small, which is
-what makes the panel safe to change: a card restyle cannot break discovery, and
-a parsing fix cannot move a button.
+Host 侧与浏览器侧从不互相导入对方的内部实现；它们只在 `src/shared` 处相遇。每个模块
+只负责一件事并保持小巧，这正是面板可以安全修改的原因：改一次卡片样式不会破坏技能
+发现，修一个解析问题也不会挪动按钮位置。
 
-## Development
+## 开发
 
 ```bash
 npm install
 npm run verify     # typecheck → build → tests
 ```
 
-Individual steps:
+单独执行各步骤：
 
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 36 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 49 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
-Two build-time guarantees are worth knowing about:
+有两个构建期保证值得了解：
 
-- The client bundle keeps `react` and `react-dom` **external**. Bundling either
-  would ship a second React and produce "Invalid hook call" at runtime; the build
-  asserts nothing of the sort sneaks in.
-- The stylesheet uses only `--dsw-alias-*` host tokens, with zero literal colors,
-  so light and dark themes both work without per-theme rules.
+- 客户端 bundle 将 `react` 与 `react-dom` 保持为 **external**。打包其中任何一个都会
+  带入第二份 React，并在运行时产生 “Invalid hook call”；构建会断言没有这类东西混入。
+- 样式表只使用宿主 token `--dsw-alias-*`，没有任何字面颜色值，因此浅色与深色主题
+  都无需按主题写规则即可工作。
 
-`scripts/preview/build-preview.mjs` renders the real components to a static page
-for visual checks — the preview is generated from the shipped components, so it
-cannot drift from what users see.
+`scripts/preview/build-preview.mjs` 会把真实组件渲染成静态页面以便目视检查 —— 预览由
+实际发布的组件生成，因此不会与用户看到的内容产生偏差。
 
-## Limitations
+## 设计文档
 
-- Only the 技能 tab is functional. 拓展, MCP and 智能体 are visible entry slots
-  with no behavior yet.
-- Provider-backed skills cannot be deleted or edited from the panel; the file
-  belongs to a package.
-- Symlinked skills can be toggled but not deleted or edited in place.
-- Deletion moves a bundle into a `.trash` directory beside it; nothing is
-  destroyed.
-- Every route is loopback-only. A remote or proxied browser session is refused.
+- [docs/skill-fields.md](docs/skill-fields.md) —— 技能行的每个字段、四种 scope × state
+  组合，以及其中哪些会让 `/name` 保持可用。
+- [docs/plan-workspace-config-lifecycle.md](docs/plan-workspace-config-lifecycle.md)
+  —— 计划中的设置界面、工作区配置生命周期（保留、恢复提示、显式清理）及其实现计划（中文）。
 
-## License
+## 限制
+
+- 只有“技能”标签页可用。拓展、MCP 与智能体是可见的入口占位，尚无行为。
+- 由 provider 提供的技能无法从面板删除或编辑；其文件属于某个包。
+- 符号链接的技能可以切换启用状态，但不能就地删除或编辑。
+- 删除会把技能包移动到它旁边的 `.trash` 目录；不会真正销毁任何内容。
+- 所有路由仅限 loopback。远程或经代理的浏览器会话会被拒绝。
+
+## 许可证
 
 MIT

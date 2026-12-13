@@ -25,6 +25,7 @@ export const ROUTES = {
   update: `${API_PREFIX}/update`,
   delete: `${API_PREFIX}/delete`,
   install: `${API_PREFIX}/install`,
+  settings: `${API_PREFIX}/settings`,
   health: `${API_PREFIX}/health`,
 } as const
 
@@ -41,6 +42,9 @@ export const STATE_DIR_NAME = 'dsh-plugin-manager'
 
 /** File name of the durable override document. */
 export const OVERRIDE_FILE_NAME = 'overrides.json'
+
+/** File name of the durable preferences document. */
+export const SETTINGS_FILE_NAME = 'settings.json'
 
 /** The provider name this plugin registers its shadow candidates under. */
 export const OVERRIDE_PROVIDER_NAME = 'skill-manager-overrides'

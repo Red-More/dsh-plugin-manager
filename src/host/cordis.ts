@@ -72,7 +72,13 @@ export interface WorkspaceRegistryService {
 
 /** A live session, only the part this plugin reads. */
 export interface SessionLike {
-  readonly header?: { readonly cwd?: string | undefined } | undefined
+  readonly header?:
+    | {
+        readonly cwd?: string | undefined
+        /** Unix epoch milliseconds the session was created at. */
+        readonly createdAt?: number | undefined
+      }
+    | undefined
 }
 
 /** The session store service (`ctx.sessions`). */

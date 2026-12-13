@@ -1,5 +1,6 @@
 /**
- * The panel header: title, counters, and the two actions.
+ * The panel header: title, counters, and the three actions (refresh, settings,
+ * upload).
  *
  * The title and both buttons share one row and one height, which is why the
  * buttons take their height from `--dsm-control-h` rather than local padding.
@@ -10,7 +11,7 @@
 import type { ReactNode } from 'react'
 import type { CatalogStats } from '../../shared/types.js'
 import type { Translate } from '../hooks.js'
-import { RefreshIcon, UploadIcon } from './icons.js'
+import { RefreshIcon, SlidersGlyph, UploadIcon } from './icons.js'
 
 /** Props for {@link PanelHeader}. */
 export interface PanelHeaderProps {
@@ -19,6 +20,7 @@ export interface PanelHeaderProps {
   readonly tt: Translate
   readonly onRefresh: () => void
   readonly onUpload: () => void
+  readonly onOpenSettings: () => void
 }
 
 /**
@@ -45,6 +47,15 @@ export function PanelHeader(props: PanelHeaderProps): ReactNode {
           >
             {loading ? <span className="dsm-spinner" /> : <RefreshIcon />}
             <span>{loading ? tt('refreshing') : tt('refresh')}</span>
+          </button>
+          <button
+            type="button"
+            className="dsm-btn"
+            title={tt('settings.title')}
+            onClick={props.onOpenSettings}
+          >
+            <SlidersGlyph />
+            <span>{tt('settings.title')}</span>
           </button>
           <button type="button" className="dsm-btn dsm-btnPrimary" title={tt('upload')} onClick={props.onUpload}>
             <UploadIcon />

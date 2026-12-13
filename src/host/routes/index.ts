@@ -21,10 +21,12 @@ import {
   isSkillName,
 } from '../../shared/constants.js'
 import { isSkillSource, type BrowsePayload, type OverrideMemory, type ReadPayload } from '../../shared/types.js'
+import { parseSettingsPatch } from '../../shared/settings.js'
 import { parseFrontmatter, serializeFrontmatter, withModelInvocation } from '../frontmatter/index.js'
 import { destinationRoot, prepareFromFolder, prepareFromGithub, prepareFromZip, writeBundle } from '../install/index.js'
 import type { Catalog } from '../catalog.js'
 import type { OverrideStore } from '../store/override-store.js'
+import type { SettingsStore } from '../store/settings-store.js'
 import {
   RouteError,
   messageOf,
@@ -38,6 +40,8 @@ export interface RouteDeps {
   readonly catalog: Catalog
   readonly store: OverrideStore
   readonly storeReady: Promise<void>
+  readonly settingsStore: SettingsStore
+  readonly settingsReady: Promise<void>
   readonly dshHome: string
   readonly agentsHome: string
   /** The workspace the panel is showing, before an explicit override. */
@@ -96,17 +100,40 @@ export function createRoutes(deps: RouteDeps): Route[] {
   // ------------------------------------------------------------------ catalog
 
   const list = wrap(async (_request, response, url) => {
+    await deps.settingsReady
     const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, 'workspace'))
     await deps.storeReady
     writeJson(response, 200, await deps.catalog.build(workspace))
   })
 
   const workspaces = wrap(async (_request, response, url) => {
+    await deps.settingsReady
     const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, 'workspace'))
     writeJson(response, 200, {
       workspace,
       workspaces: await deps.catalog.workspaces(workspace),
     })
+  })
+
+  // ---------------------------------------------------------------- settings
+
+  /**
+   * Read or replace preferences.
+   *
+   * One path serves both verbs because the route table is addressed by path
+   * only; `GET` reads, any write verb posts a validated patch.
+   */
+  const settings = wrap(async (request, response) => {
+    await deps.settingsReady
+    if (request.method === 'POST') {
+      const body = await readJsonBody(request, JSON_BODY_MAX)
+      if (body === null) throw new RouteError(400, 'invalid JSON body')
+      const parsed = parseSettingsPatch(body)
+      if (!parsed.ok) throw new RouteError(400, parsed.error)
+      writeJson(response, 200, await deps.settingsStore.update(parsed.patch))
+      return
+    }
+    writeJson(response, 200, deps.settingsStore.get())
   })
 
   const read = wrap(async (_request, response, url) => {
@@ -373,6 +400,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
     { path: ROUTES.health, handler: health },
     { path: ROUTES.list, handler: list },
     { path: ROUTES.workspaces, handler: workspaces },
+    { path: ROUTES.settings, handler: settings },
     { path: ROUTES.read, handler: read },
     { path: ROUTES.browse, handler: browse },
     { path: ROUTES.setGlobal, handler: setGlobal },

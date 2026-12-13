@@ -16,6 +16,9 @@ import { SkillManagerPage } from '../src/client/page.js'
 import { EnablementSplit, applyCommand, rowActions, writesOf } from '../src/client/components/split-button.js'
 import { SkillCard } from '../src/client/components/skill-card.js'
 import { Dialog } from '../src/client/components/dialog.js'
+import { PanelHeader } from '../src/client/components/header.js'
+import { SettingsForm } from '../src/client/components/settings-dialog.js'
+import { DEFAULT_SETTINGS } from '../src/shared/settings.js'
 import { dictionaryFor, format } from '../src/client/hooks.js'
 
 const tt = (key, values) => format(key, values, dictionaryFor('zh'))
@@ -218,6 +221,58 @@ test('the page shell renders with its stylesheet', () => {
   assert.ok(html.includes('--dsm-control-h'))
   // The card-row controls use their own, smaller height.
   assert.ok(html.includes('--dsm-tool-h'))
+})
+
+test('the settings form offers the starting-workspace rule', () => {
+  const html = renderToStaticMarkup(
+    createElement(SettingsForm, {
+      settings: DEFAULT_SETTINGS,
+      busy: false,
+      error: undefined,
+      tt,
+      onChange: () => {},
+    }),
+  )
+  assert.ok(html.includes('初始工作区'))
+  // The configured rule is the pressed one.
+  assert.ok(html.includes('aria-pressed="true">第一个工作区'))
+  assert.ok(html.includes('aria-pressed="false">最近会话的工作区'))
+  // The hint explains when the rule applies at all.
+  assert.ok(html.includes('面板会先恢复上次停留的工作区'))
+  // The dialog says where the value is stored.
+  assert.ok(html.includes('settings.json'))
+})
+
+test('a settings error is shown inline', () => {
+  const html = renderToStaticMarkup(
+    createElement(SettingsForm, {
+      settings: DEFAULT_SETTINGS,
+      busy: false,
+      error: '保存失败：disk full',
+      tt,
+      onChange: () => {},
+    }),
+  )
+  assert.ok(html.includes('dsm-banner'))
+  assert.ok(html.includes('disk full'))
+})
+
+test('the panel header carries a settings entry', () => {
+  const html = renderToStaticMarkup(
+    createElement(PanelHeader, {
+      stats: { total: 3, enabled: 2, disabled: 1 },
+      loading: false,
+      tt,
+      onRefresh: () => {},
+      onOpenSettings: () => {},
+      onUpload: () => {},
+    }),
+  )
+  assert.ok(html.includes('title="设置"'))
+  assert.ok(html.includes('>设置<'))
+  // Refresh and upload are still there, with upload keeping the primary style.
+  assert.ok(html.includes('>刷新<'))
+  assert.ok(html.includes('dsm-btnPrimary'))
 })
 
 test('a card renders its controls and tags', () => {
