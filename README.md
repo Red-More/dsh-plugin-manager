@@ -163,7 +163,7 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 70 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 71 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -175,7 +175,8 @@ npm run test       # 70 assertions: parsing, merging, enablement, provider contr
   都无需按主题写规则即可工作。
 
 `scripts/preview/build-preview.mjs` 会把真实组件渲染成静态页面以便目视检查 —— 预览由
-实际发布的组件生成，因此不会与用户看到的内容产生偏差。
+实际发布的组件生成，因此不会与用户看到的内容产生偏差。`docs/screenshot.png` 就是用
+Playwright 渲染该页面后截取的。
 
 ## 设计文档
 
@@ -196,6 +197,8 @@ npm run test       # 70 assertions: parsing, merging, enablement, provider contr
   “真正删除”之间最多差一个“下次打开”的间隔。
 - 路径按 `realpath` 归一：符号链接 / 目录联接与目标目录共享同一份配置；只有目录已不存在、
   无法解析时才回退到字面归一。
+- DSH 没有向插件暴露“工作区列表变化”的事件，因此面板在可见时每约 4 秒重读一次工作区列表
+  （以及窗口重新获得焦点时），左侧删除工作区后右上角的选择器会在数秒内跟随。
 
 ## 许可证
 

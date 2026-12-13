@@ -22,6 +22,7 @@ import { applyCommand, writesOf, type RowCommand } from './components/split-butt
 import { TabPlaceholder, TopNav } from './components/top-nav.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
 import { loadViewState, saveViewState, type ViewState } from './view-state.js'
+import { sameWorkspaceList } from './workspace-sync.js'
 
 /** Which dialog is open, and for which row. */
 export type DialogState =
@@ -187,6 +188,52 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   useEffect(() => {
     void fill()
   }, [fill, props.revision])
+
+  /**
+   * Keep the workspace picker in step with the shell.
+   *
+   * The shell owns the registry and gives plugins no client event for it, so the
+   * panel re-reads the small workspace list while it is visible. A workspace
+   * deleted on the left disappears from the picker and the catalog refetches; if
+   * the selection itself was deleted, the host picks a new default.
+   */
+  useEffect(() => {
+    const POLL_MS = 4000
+    let alive = true
+    let checking = false
+
+    const check = async (): Promise<void> => {
+      if (!alive || checking) return
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      checking = true
+      try {
+        const answer = await api.workspaces(workspaceSel === '' ? undefined : workspaceSel)
+        if (!alive) return
+        if (sameWorkspaceList(answer.workspaces, payload?.workspaces ?? [])) return
+        // The selection itself is gone: clear it so the host picks a new default.
+        if (workspaceSel !== '' && !answer.workspaces.some((entry) => entry.root === workspaceSel)) {
+          setWorkspaceSel('')
+          return
+        }
+        void fill()
+      } catch {
+        // A transient read failure only delays the next tick.
+      } finally {
+        checking = false
+      }
+    }
+
+    const timer = setInterval(() => void check(), POLL_MS)
+    const onActivity = (): void => void check()
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onActivity)
+    if (typeof window !== 'undefined') window.addEventListener('focus', onActivity)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onActivity)
+      if (typeof window !== 'undefined') window.removeEventListener('focus', onActivity)
+    }
+  }, [api, fill, payload?.workspaces, workspaceSel])
 
   /** Patch one row in place so a toggle does not refetch the whole catalog. */
   const patchRow = useCallback((key: string, patch: Partial<SkillRow>): void => {

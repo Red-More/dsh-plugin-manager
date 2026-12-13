@@ -140,7 +140,9 @@ export const CSS = `
 .dsm-statusPill[data-on="true"]::before{opacity:1}
 .dsm-statusPill[data-scoped="true"]{background:var(--dsw-alias-interactive-bg-hover)}
 /* Invocation capsule: names what the model and /name actually get. */
-.dsm-callChip{flex:0 1 auto;min-width:0;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
+/* The capsule is a state label, so it keeps its text; the note beside it is the
+   one that gives way when the bar is narrow. */
+.dsm-callChip{flex:none;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;box-sizing:border-box}
 .dsm-callChip[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 
 

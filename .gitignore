@@ -28,3 +28,5 @@ npm-debug.log*
 .npmrc
 *.pem
 *.key
+# Playwright CLI session state and snapshots
+.playwright-cli/

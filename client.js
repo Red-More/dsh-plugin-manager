@@ -2260,6 +2260,18 @@ function saveViewState(patch) {
   }
 }
 
+// src/client/workspace-sync.ts
+function sameWorkspaceList(a, b) {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    const left = a[index];
+    const right = b[index];
+    if (left === void 0 || right === void 0) return false;
+    if (left.root !== right.root) return false;
+  }
+  return true;
+}
+
 // src/client/panel.tsx
 var import_jsx_runtime18 = require("react/jsx-runtime");
 var EMPTY_STATS = { total: 0, enabled: 0, disabled: 0 };
@@ -2350,6 +2362,39 @@ function SkillManagerPanel(props) {
   (0, import_react10.useEffect)(() => {
     void fill();
   }, [fill, props.revision]);
+  (0, import_react10.useEffect)(() => {
+    const POLL_MS = 4e3;
+    let alive = true;
+    let checking = false;
+    const check = async () => {
+      if (!alive || checking) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      checking = true;
+      try {
+        const answer = await api.workspaces(workspaceSel === "" ? void 0 : workspaceSel);
+        if (!alive) return;
+        if (sameWorkspaceList(answer.workspaces, payload?.workspaces ?? [])) return;
+        if (workspaceSel !== "" && !answer.workspaces.some((entry) => entry.root === workspaceSel)) {
+          setWorkspaceSel("");
+          return;
+        }
+        void fill();
+      } catch {
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = setInterval(() => void check(), POLL_MS);
+    const onActivity = () => void check();
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onActivity);
+    if (typeof window !== "undefined") window.addEventListener("focus", onActivity);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onActivity);
+      if (typeof window !== "undefined") window.removeEventListener("focus", onActivity);
+    };
+  }, [api, fill, payload?.workspaces, workspaceSel]);
   const patchRow = (0, import_react10.useCallback)((key, patch) => {
     setPayload((current) => {
       if (current === void 0) return current;
@@ -2693,7 +2738,9 @@ var CSS = `
 .dsm-statusPill[data-on="true"]::before{opacity:1}
 .dsm-statusPill[data-scoped="true"]{background:var(--dsw-alias-interactive-bg-hover)}
 /* Invocation capsule: names what the model and /name actually get. */
-.dsm-callChip{flex:0 1 auto;min-width:0;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
+/* The capsule is a state label, so it keeps its text; the note beside it is the
+   one that gives way when the bar is narrow. */
+.dsm-callChip{flex:none;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;box-sizing:border-box}
 .dsm-callChip[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 
 

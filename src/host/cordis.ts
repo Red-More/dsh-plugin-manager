@@ -107,6 +107,13 @@ export interface HostContext {
   effect(body: () => () => void, label?: string): () => void
   get(name: string, strict?: boolean): unknown
   emit(event: string, ...args: unknown[]): unknown
+  /**
+   * Subscribe to one Cordis event.
+   *
+   * Optional because a minimal test composition may not implement it; the
+   * disposer is returned the way Cordis' `on` does.
+   */
+  on?(event: string, listener: (...args: unknown[]) => void): () => void
 }
 
 /** Read the loader service when it is mounted. */

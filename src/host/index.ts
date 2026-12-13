@@ -342,6 +342,20 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     }
   }, 'skill-manager: override provider')
 
+  // The shell's workspace registry writes through its domain store, so this is
+  // the reliable "a workspace was added, renamed or removed" signal. The catalog
+  // cache and the model-facing roster are invalidated with it; the panel's own
+  // picker is refreshed by the client, which has no registry event of its own.
+  ctx.effect(() => {
+    const off = ctx.on?.('domain/changed', (payload: unknown) => {
+      const domain = (payload as { domain?: unknown } | null)?.domain
+      if (domain === 'workspace') invalidate()
+    })
+    return () => {
+      if (typeof off === 'function') off()
+    }
+  }, 'skill-manager: workspace registry changes')
+
   ctx.effect(() => {
     const routes = createRoutes({
       catalog,

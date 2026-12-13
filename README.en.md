@@ -195,7 +195,7 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 70 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 71 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -210,6 +210,7 @@ Two build-time guarantees are worth knowing about:
 `scripts/preview/build-preview.mjs` renders the real components to a static page
 for visual checks — the preview is generated from the shipped components, so it
 cannot drift from what users see.
+`docs/screenshot.png` is that page captured with Playwright.
 
 ## Design notes
 
@@ -236,6 +237,10 @@ cannot drift from what users see.
 - Paths are normalized through `realpath`: a symlink or junction shares the same
   configuration as its target; only a missing or unresolvable directory falls
   back to literal normalization.
+- DSH exposes no workspace-list change event to plugins, so the panel re-reads the
+  small workspace list about every four seconds while visible (and on window
+  focus); a workspace deleted on the left disappears from the header picker within
+  a few seconds.
 
 ## License
 

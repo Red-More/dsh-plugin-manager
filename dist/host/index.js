@@ -2546,6 +2546,15 @@ function apply(ctx, config = {}) {
     };
   }, "skill-manager: override provider");
   ctx.effect(() => {
+    const off = ctx.on?.("domain/changed", (payload) => {
+      const domain = payload?.domain;
+      if (domain === "workspace") invalidate();
+    });
+    return () => {
+      if (typeof off === "function") off();
+    };
+  }, "skill-manager: workspace registry changes");
+  ctx.effect(() => {
     const routes = createRoutes({
       catalog,
       store,

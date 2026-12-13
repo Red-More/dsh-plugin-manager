@@ -1229,3 +1229,15 @@ test('the catalog reads overrides through a symlinked workspace', async () => {
     ['ghost-skill'],
   )
 })
+
+test('the workspace picker notices a deleted workspace', async () => {
+  const { sameWorkspaceList } = await import('../src/client/workspace-sync.js')
+  const entry = (root) => ({ root, name: root, active: true, missing: false })
+
+  assert.equal(sameWorkspaceList([entry('/a'), entry('/b')], [entry('/a'), entry('/b')]), true)
+  // A removal or a replacement forces a refetch.
+  assert.equal(sameWorkspaceList([entry('/a'), entry('/b')], [entry('/a')]), false)
+  assert.equal(sameWorkspaceList([entry('/a')], [entry('/b')]), false)
+  // A rename is not a reason to rebuild the catalog.
+  assert.equal(sameWorkspaceList([entry('/a')], [{ ...entry('/a'), name: 'renamed' }]), true)
+})
