@@ -25,6 +25,7 @@ import { parseSettingsPatch } from '../../shared/settings.js'
 import { parseFrontmatter, serializeFrontmatter, withModelInvocation } from '../frontmatter/index.js'
 import { destinationRoot, prepareFromFolder, prepareFromGithub, prepareFromZip, writeBundle } from '../install/index.js'
 import type { Catalog } from '../catalog.js'
+import type { Cleanup } from '../cleanup.js'
 import type { Lifecycle } from '../lifecycle.js'
 import type { OverrideStore } from '../store/override-store.js'
 import type { SettingsStore } from '../store/settings-store.js'
@@ -44,6 +45,7 @@ export interface RouteDeps {
   readonly settingsStore: SettingsStore
   readonly settingsReady: Promise<void>
   readonly lifecycle: Lifecycle
+  readonly cleanup: Cleanup
   readonly dshHome: string
   readonly agentsHome: string
   /** The workspace the panel is showing, before an explicit override. */
@@ -162,6 +164,31 @@ export function createRoutes(deps: RouteDeps): Route[] {
     await deps.lifecycle.decide(path.resolve(rawRoot), decision)
     deps.invalidate()
     writeJson(response, 200, { root: path.resolve(rawRoot), restored: decision })
+  })
+
+  /**
+   * Report and remove records that cannot take effect any more.
+   *
+   * `GET` returns the stats the settings dialog renders; `POST` deletes one
+   * category and reports how many records went away.
+   */
+  const cleanup = wrap(async (request, response) => {
+    await deps.storeReady
+    await deps.settingsReady
+    if (request.method === 'POST') {
+      const body = await readJsonBody(request, JSON_BODY_MAX)
+      if (body === null) throw new RouteError(400, 'invalid JSON body')
+      const kind = body['kind']
+      if (kind !== 'missing-roots' && kind !== 'stale-skills') {
+        throw new RouteError(400, "kind must be 'missing-roots' or 'stale-skills'")
+      }
+      const result = await deps.cleanup.remove(kind)
+      deps.invalidate()
+      writeJson(response, 200, result)
+      return
+    }
+    await deps.lifecycle.run()
+    writeJson(response, 200, await deps.cleanup.report())
   })
 
   const read = wrap(async (_request, response, url) => {
@@ -435,6 +462,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
     { path: ROUTES.workspaces, handler: workspaces },
     { path: ROUTES.settings, handler: settings },
     { path: ROUTES.restore, handler: restore },
+    { path: ROUTES.cleanup, handler: cleanup },
     { path: ROUTES.read, handler: read },
     { path: ROUTES.browse, handler: browse },
     { path: ROUTES.setGlobal, handler: setGlobal },

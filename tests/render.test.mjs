@@ -21,6 +21,7 @@ import { SettingsForm } from '../src/client/components/settings-dialog.js'
 import { WorkspaceDisableNotice } from '../src/client/components/notice-dialog.js'
 import { RestoreBanner } from '../src/client/components/restore-banner.js'
 import { RestoreDialog } from '../src/client/components/restore-dialog.js'
+import { CleanupSection } from '../src/client/components/cleanup-panel.js'
 import { DEFAULT_SETTINGS } from '../src/shared/settings.js'
 import { dictionaryFor, format } from '../src/client/hooks.js'
 
@@ -306,6 +307,36 @@ test('the restore dialog asks before re-activating a configuration', () => {
   assert.ok(html.includes('恢复'))
   assert.ok(html.includes('放弃'))
   assert.ok(html.includes('关闭'))
+})
+
+test('the cleanup section reports what it would delete', () => {
+  const report = {
+    missingRoots: [{ root: '/gone/a', records: 2 }],
+    staleSkills: [{ root: '/live/b', name: 'gamma', path: '/live/b/gamma/SKILL.md' }],
+    retired: [{ root: '/live/c', title: 'c', remainingDays: 5 }],
+    collapsed: 1,
+  }
+  const html = renderToStaticMarkup(
+    createElement(CleanupSection, { report, busy: false, done: undefined, error: undefined, tt, onRun: () => {} }),
+  )
+  assert.ok(html.includes('目录已不存在：1 个路径 / 2 条配置'))
+  assert.ok(html.includes('技能文件已不存在：1 个技能 / 1 条配置'))
+  assert.ok(html.includes('待回收（保留中）：1 个路径'))
+  assert.ok(html.includes('加载时合并了 1 条重复记录'))
+  // Every non-empty category offers the action.
+  assert.ok(html.includes('>清理<'))
+
+  const empty = renderToStaticMarkup(
+    createElement(CleanupSection, {
+      report: { missingRoots: [], staleSkills: [], retired: [], collapsed: 0 },
+      busy: false,
+      done: undefined,
+      error: undefined,
+      tt,
+      onRun: () => {},
+    }),
+  )
+  assert.ok(empty.includes('没有需要清理的记录'))
 })
 
 test('the workspace-disable notice explains both scopes and can be silenced', () => {

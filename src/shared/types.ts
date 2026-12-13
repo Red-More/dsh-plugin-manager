@@ -182,6 +182,43 @@ export interface RestorableInfo {
   readonly prompted: boolean
 }
 
+/** The cleanup categories the settings dialog offers. */
+export type CleanupKind = 'missing-roots' | 'stale-skills'
+
+/** One root whose directory is gone, with how much configuration it holds. */
+export interface MissingRoot {
+  readonly root: string
+  readonly records: number
+}
+
+/** One override whose skill file is gone. */
+export interface StaleSkill {
+  readonly root: string
+  readonly name: string
+  readonly path: string
+}
+
+/** One configuration inside its retention window. */
+export interface RetiredRoot {
+  readonly root: string
+  readonly title: string | null
+  readonly remainingDays: number
+}
+
+/** `GET /cleanup` response. */
+export interface CleanupReport {
+  readonly missingRoots: readonly MissingRoot[]
+  readonly staleSkills: readonly StaleSkill[]
+  readonly retired: readonly RetiredRoot[]
+  /** Duplicate entries the last load collapsed, for transparency. */
+  readonly collapsed: number
+}
+
+/** `POST /cleanup` response. */
+export interface CleanupResult {
+  readonly removed: number
+}
+
 /** `GET /read` response. */
 export interface ReadPayload {
   readonly name: SkillName

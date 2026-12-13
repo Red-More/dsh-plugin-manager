@@ -66,6 +66,21 @@ export type MessageKey =
   | 'settings.retention.preset'
   | 'settings.retention.forever'
   | 'settings.retention.dropHint'
+  | 'settings.cleanup'
+  | 'settings.cleanupHint'
+  | 'settings.cleanup.loading'
+  | 'settings.cleanup.failed'
+  | 'settings.cleanup.missingRoots'
+  | 'settings.cleanup.staleSkills'
+  | 'settings.cleanup.retired'
+  | 'settings.cleanup.retiredHint'
+  | 'settings.cleanup.collapsed'
+  | 'settings.cleanup.none'
+  | 'settings.cleanup.run'
+  | 'settings.cleanup.confirm'
+  | 'settings.cleanup.confirmHint'
+  | 'settings.cleanup.more'
+  | 'settings.cleanup.done'
   // notices
   | 'notice.disable.title'
   | 'notice.disable.global'
@@ -231,6 +246,21 @@ export const zh: Dictionary = {
   'settings.retention.preset': '{days} 天',
   'settings.retention.forever': '不提供永久保留：到期且没有会话使用该目录后自动删除。',
   'settings.retention.dropHint': '不保留会在工作区被移除后立即删除配置（有会话正在使用该目录时仍会等待）。',
+  'settings.cleanup': '清理',
+  'settings.cleanupHint': '对账后仍然无效的记录可以在这里清理；保留期内的配置不在此列。',
+  'settings.cleanup.loading': '正在检查…',
+  'settings.cleanup.failed': '检查失败：{error}',
+  'settings.cleanup.missingRoots': '目录已不存在：{roots} 个路径 / {records} 条配置',
+  'settings.cleanup.staleSkills': '技能文件已不存在：{skills} 个技能 / {records} 条配置',
+  'settings.cleanup.retired': '待回收（保留中）：{roots} 个路径',
+  'settings.cleanup.retiredHint': '到期且没有会话使用这些目录后自动删除。',
+  'settings.cleanup.collapsed': '加载时合并了 {count} 条重复记录。',
+  'settings.cleanup.none': '没有需要清理的记录。',
+  'settings.cleanup.run': '清理',
+  'settings.cleanup.confirm': '确认清理',
+  'settings.cleanup.confirmHint': '将删除 {count} 条记录：',
+  'settings.cleanup.more': '…以及另外 {count} 条',
+  'settings.cleanup.done': '已清理 {count} 条记录。',
 
   'notice.disable.title': '工作区禁用的效果',
   'notice.disable.global': '全局禁用只关闭模型调用，仍可在输入框用 /技能名 手动调用。',
@@ -394,6 +424,21 @@ export const en: Dictionary = {
   'settings.retention.preset': '{days} days',
   'settings.retention.forever': 'There is no permanent retention: the configuration is deleted once the window passes and no session uses the directory.',
   'settings.retention.dropHint': 'Without retention the configuration is deleted as soon as the workspace is removed (a live session still defers it).',
+  'settings.cleanup': 'Cleanup',
+  'settings.cleanupHint': 'Records that cannot take effect after reconciliation can be removed here; configurations inside their retention window are not included.',
+  'settings.cleanup.loading': 'Checking…',
+  'settings.cleanup.failed': 'Check failed: {error}',
+  'settings.cleanup.missingRoots': 'Directory is gone: {roots} paths / {records} records',
+  'settings.cleanup.staleSkills': 'Skill file is gone: {skills} skills / {records} records',
+  'settings.cleanup.retired': 'Awaiting cleanup (retained): {roots} paths',
+  'settings.cleanup.retiredHint': 'Deleted automatically once the window passes and no session uses these directories.',
+  'settings.cleanup.collapsed': 'Collapsed {count} duplicate records while loading.',
+  'settings.cleanup.none': 'Nothing to clean up.',
+  'settings.cleanup.run': 'Clean up',
+  'settings.cleanup.confirm': 'Clean up',
+  'settings.cleanup.confirmHint': 'This deletes {count} records:',
+  'settings.cleanup.more': '…and {count} more',
+  'settings.cleanup.done': 'Removed {count} records.',
 
   'notice.disable.title': 'What workspace disable does',
   'notice.disable.global': 'A global disable only turns off model invocation; /name still works.',

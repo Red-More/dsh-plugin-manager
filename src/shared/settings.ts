@@ -38,17 +38,11 @@ export interface RetentionSettings {
   readonly days: number
 }
 
-/** Cleanup behaviour the host applies while loading the override document. */
-export interface CleanupSettings {
-  readonly dedupeOnLoad: boolean
-}
-
 /** The stored preferences. */
 export interface Settings {
   readonly workspaceRule: WorkspaceRule
   readonly notices: NoticeSettings
   readonly retention: RetentionSettings
-  readonly cleanup: CleanupSettings
 }
 
 /** A partial update; omitted sections and fields keep their current value. */
@@ -56,7 +50,6 @@ export interface SettingsPatch {
   readonly workspaceRule?: WorkspaceRule
   readonly notices?: Partial<NoticeSettings>
   readonly retention?: Partial<RetentionSettings>
-  readonly cleanup?: Partial<CleanupSettings>
 }
 
 /** Version of the durable `settings.json` document. */
@@ -69,6 +62,9 @@ export const RETENTION_DAYS_MAX = 365
 /** The durations the settings UI offers as one-click choices. */
 export const RETENTION_PRESETS: readonly number[] = [7, 30, 60]
 
+/** The window a fresh profile gets: the shortest preset (O2). */
+export const DEFAULT_RETENTION_DAYS = RETENTION_PRESETS[0] ?? 7
+
 /**
  * What a fresh profile gets.
  *
@@ -78,8 +74,7 @@ export const RETENTION_PRESETS: readonly number[] = [7, 30, 60]
 export const DEFAULT_SETTINGS: Settings = {
   workspaceRule: 'registry-first',
   notices: { workspaceDisable: true },
-  retention: { enabled: true, days: RETENTION_DAYS_MIN },
-  cleanup: { dedupeOnLoad: true },
+  retention: { enabled: true, days: DEFAULT_RETENTION_DAYS },
 }
 
 /** True when a value names a known workspace rule. */
@@ -105,7 +100,6 @@ export function sanitizeSettings(raw: unknown): Settings {
   const source = recordOf(raw)
   const notices = recordOf(source['notices'])
   const retention = recordOf(source['retention'])
-  const cleanup = recordOf(source['cleanup'])
   const days = daysOf(retention['days'])
 
   return {
@@ -125,12 +119,6 @@ export function sanitizeSettings(raw: unknown): Settings {
           : DEFAULT_SETTINGS.retention.enabled,
       days: days ?? DEFAULT_SETTINGS.retention.days,
     },
-    cleanup: {
-      dedupeOnLoad:
-        typeof cleanup['dedupeOnLoad'] === 'boolean'
-          ? cleanup['dedupeOnLoad']
-          : DEFAULT_SETTINGS.cleanup.dedupeOnLoad,
-    },
   }
 }
 
@@ -140,7 +128,6 @@ export function mergeSettings(base: Settings, patch: SettingsPatch): Settings {
     workspaceRule: patch.workspaceRule ?? base.workspaceRule,
     notices: { ...base.notices, ...patch.notices },
     retention: { ...base.retention, ...patch.retention },
-    cleanup: { ...base.cleanup, ...patch.cleanup },
   }
 }
 
@@ -167,7 +154,6 @@ export function parseSettingsPatch(raw: unknown): SettingsPatchResult {
     workspaceRule?: WorkspaceRule
     notices?: { workspaceDisable?: boolean }
     retention?: { enabled?: boolean; days?: number }
-    cleanup?: { dedupeOnLoad?: boolean }
   } = {}
 
   if (source['workspaceRule'] !== undefined) {
@@ -204,16 +190,6 @@ export function parseSettingsPatch(raw: unknown): SettingsPatchResult {
         }
       }
       patch.retention = { ...(patch.retention ?? {}), days }
-    }
-  }
-
-  if (source['cleanup'] !== undefined) {
-    const cleanup = recordOf(source['cleanup'])
-    if (cleanup['dedupeOnLoad'] !== undefined) {
-      if (typeof cleanup['dedupeOnLoad'] !== 'boolean') {
-        return { ok: false, error: 'cleanup.dedupeOnLoad must be a boolean' }
-      }
-      patch.cleanup = { dedupeOnLoad: cleanup['dedupeOnLoad'] }
     }
   }
 

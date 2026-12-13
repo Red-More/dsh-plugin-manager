@@ -27,6 +27,7 @@ import type { Api } from '../api.js'
 import type { MessageKey } from '../i18n.js'
 import type { Translate } from '../hooks.js'
 import { Dialog } from './dialog.js'
+import { CleanupPanel } from './cleanup-panel.js'
 
 /** The copy for one workspace rule. */
 const RULE_COPY: Readonly<Record<WorkspaceRule, { readonly label: MessageKey; readonly hint: MessageKey }>> = {
@@ -41,6 +42,8 @@ export interface SettingsFormProps {
   readonly error: string | undefined
   readonly tt: Translate
   readonly onChange: (patch: SettingsPatch) => void
+  /** The cleanup section, rendered before the storage hint. */
+  readonly cleanup?: ReactNode
 }
 
 /** Props for the retention-days field. */
@@ -215,6 +218,8 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
         <p className="dsm-hint">{tt('settings.retention.forever')}</p>
       </section>
 
+      {props.cleanup}
+
       <p className="dsm-hint">{tt('settings.storageHint')}</p>
     </>
   )
@@ -302,7 +307,14 @@ export function SettingsDialog({ api, tt, onClose, onSaved }: SettingsDialogProp
           </div>
         )
       ) : (
-        <SettingsForm settings={settings} busy={busy} error={error} tt={tt} onChange={change} />
+        <SettingsForm
+          settings={settings}
+          busy={busy}
+          error={error}
+          tt={tt}
+          onChange={change}
+          cleanup={<CleanupPanel api={api} tt={tt} />}
+        />
       )}
     </Dialog>
   )

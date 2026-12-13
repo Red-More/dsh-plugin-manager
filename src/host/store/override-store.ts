@@ -123,6 +123,8 @@ export class OverrideStore {
   private readonly records = new Map<string, OverrideRecord>()
   /** Workspace-level bookkeeping, keyed by the normalized root. */
   private readonly rootRecords = new Map<string, RootRecord>()
+  /** Entries that load collapsed because they described the same override. */
+  private collapsedCount = 0
   private loaded = false
   private lastError: string | null = null
   /** Serializes writes so two concurrent toggles cannot interleave. */
@@ -138,6 +140,17 @@ export class OverrideStore {
   /** The most recent load or write problem, for diagnostics. */
   get error(): string | null {
     return this.lastError
+  }
+
+  /**
+   * How many duplicate entries the last load collapsed.
+   *
+   * The map key normalizes the workspace root, so two entries written with
+   * different spellings become one; tracking the difference surfaces that in the
+   * cleanup report instead of silently discarding the data.
+   */
+  get collapsed(): number {
+    return this.collapsedCount
   }
 
   /**
@@ -170,6 +183,7 @@ export class OverrideStore {
     for (const record of parsed.records) {
       this.records.set(recordKey(record.workspaceRoot, record.name), record)
     }
+    this.collapsedCount = Math.max(0, parsed.records.length - this.records.size)
     this.rootRecords.clear()
     for (const root of parsed.roots) {
       // Metadata without overrides has nothing to retain; drop it so a cleared

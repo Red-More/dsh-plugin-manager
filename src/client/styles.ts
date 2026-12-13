@@ -183,6 +183,13 @@ export const CSS = `
 .dsm-settingsSection:last-of-type{border-bottom:0;padding-bottom:0}
 .dsm-settingsTitle{margin:0;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}
 .dsm-noteList{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
+/* One cleanup category with its inline confirmation. */
+.dsm-cleanItem{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-bottom:1px dashed var(--dsw-alias-border-l1)}
+.dsm-cleanItem:last-of-type{border-bottom:0}
+.dsm-cleanHead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dsm-cleanLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsm-cleanConfirm{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover)}
+.dsm-cleanPaths{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:2px;max-height:96px;overflow-y:auto;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
 .dsm-input,.dsm-textarea{font:inherit;font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);outline:none;box-sizing:border-box;width:100%}
 .dsm-input:focus,.dsm-textarea:focus{border-color:var(--dsw-alias-label-secondary)}
 .dsm-days{width:64px;flex:none}

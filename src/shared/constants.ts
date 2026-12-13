@@ -27,6 +27,7 @@ export const ROUTES = {
   install: `${API_PREFIX}/install`,
   settings: `${API_PREFIX}/settings`,
   restore: `${API_PREFIX}/restore`,
+  cleanup: `${API_PREFIX}/cleanup`,
   health: `${API_PREFIX}/health`,
 } as const
 

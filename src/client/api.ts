@@ -13,6 +13,9 @@ import { ROUTES } from '../shared/constants.js'
 import type { Settings, SettingsPatch } from '../shared/settings.js'
 import type {
   BrowsePayload,
+  CleanupKind,
+  CleanupReport,
+  CleanupResult,
   InstallResult,
   ListPayload,
   OverrideMemory,
@@ -108,6 +111,10 @@ export interface Api {
   saveSettings(patch: SettingsPatch): Promise<Settings>
   /** Answer the restore question for a retired workspace configuration. */
   restore(root: string, restore: boolean): Promise<{ root: string; restored: boolean }>
+  /** Stats for the cleanup section. */
+  cleanup(): Promise<CleanupReport>
+  /** Remove one category of dead records. */
+  cleanupRemove(kind: CleanupKind): Promise<CleanupResult>
 }
 
 /**
@@ -180,6 +187,17 @@ export function createApi(): Api {
         method: 'POST',
         body: JSON.stringify({ root, restore }),
       })) as { root: string; restored: boolean }
+    },
+
+    async cleanup() {
+      return (await request(ROUTES.cleanup)) as CleanupReport
+    },
+
+    async cleanupRemove(kind) {
+      return (await request(ROUTES.cleanup, {
+        method: 'POST',
+        body: JSON.stringify({ kind }),
+      })) as CleanupResult
     },
 
     async install(body) {

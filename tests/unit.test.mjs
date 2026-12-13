@@ -592,7 +592,6 @@ test('settings patches are validated strictly', async () => {
     { retention: { days: '30' } },
     { retention: { enabled: 'yes' } },
     { notices: { workspaceDisable: 1 } },
-    { cleanup: { dedupeOnLoad: 'on' } },
   ]) {
     const result = parseSettingsPatch(body)
     assert.equal(result.ok, false, JSON.stringify(body))
@@ -1058,4 +1057,83 @@ test('a paused workspace contributes no override candidates', async () => {
   const other = await captured.list({ cwd: '/other' })
   assert.equal(other.length, 1)
   assert.equal(other[0].name, 'beta')
+})
+
+test('the cleanup report finds dead roots, stale skills and retained configs', async () => {
+  const { createCleanup } = await import('../src/host/cleanup.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const { mkdtemp } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+  const DAY = 86_400_000
+  const now = 100 * DAY
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-cleanup-'))
+  const goneRoot = nodePath.resolve('/nonexistent/root-a')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  // A workspace whose directory is gone, holding two records.
+  await store.set(goneRoot, 'alpha', 'disabled', { description: 'A' })
+  await store.set(goneRoot, 'beta', 'enabled', { description: 'B', path: nodePath.join(goneRoot, 'beta/SKILL.md') })
+  await store.updateRoot(goneRoot, { registeredAt: 1 })
+
+  // A live root with one record whose skill file is gone, and a retired root.
+  await store.set(dir, 'gamma', 'disabled', { description: 'G', path: nodePath.join(dir, 'gamma/SKILL.md') })
+  await store.set(dir, 'delta', 'disabled', { description: 'D' })
+  await store.updateRoot(dir, { retiredAt: now - 2 * DAY })
+
+  const settings = new SettingsStore({ filePath: null })
+  await settings.load()
+  const cleanup = createCleanup({ store, settings, now: () => now })
+
+  const report = await cleanup.report()
+  assert.deepEqual(report.missingRoots, [{ root: goneRoot, records: 2 }])
+  assert.deepEqual(
+    report.staleSkills.map((entry) => entry.name),
+    ['gamma'],
+  )
+  assert.deepEqual(
+    report.retired.map((entry) => entry.root),
+    [dir],
+  )
+  assert.equal(report.retired[0].remainingDays, 5)
+  assert.equal(report.collapsed, 0)
+
+  // Only the stale record goes; the retained one stays.
+  assert.equal((await cleanup.remove('stale-skills')).removed, 1)
+  assert.equal(store.get(dir, 'gamma'), undefined)
+  assert.ok(store.get(dir, 'delta') !== undefined)
+
+  // The dead root takes every record under it.
+  assert.equal((await cleanup.remove('missing-roots')).removed, 2)
+  assert.equal(store.recordsFor(goneRoot).length, 0)
+})
+
+test('load reports the duplicate entries it collapsed', async () => {
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { mkdtemp, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-dedupe-'))
+  const file = nodePath.join(dir, 'overrides.json')
+  await writeFile(
+    file,
+    JSON.stringify({
+      version: 2,
+      overrides: [
+        // Two spellings of the same root: one record after load, last one wins.
+        { workspaceRoot: `${dir}/`, name: 'alpha', value: 'disabled' },
+        { workspaceRoot: dir, name: 'alpha', value: 'enabled' },
+      ],
+    }),
+    'utf8',
+  )
+
+  const store = new OverrideStore({ filePath: file })
+  await store.load()
+  assert.equal(store.get(dir, 'alpha'), 'enabled')
+  assert.equal(store.collapsed, 1)
 })

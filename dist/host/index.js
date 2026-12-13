@@ -17,6 +17,7 @@ var ROUTES = {
   install: `${API_PREFIX}/install`,
   settings: `${API_PREFIX}/settings`,
   restore: `${API_PREFIX}/restore`,
+  cleanup: `${API_PREFIX}/cleanup`,
   health: `${API_PREFIX}/health`
 };
 var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -394,11 +395,11 @@ function resolveRoots(input) {
 }
 async function resolveProjectRoot(workspaceRoot) {
   if (typeof workspaceRoot !== "string" || workspaceRoot === "") return "";
-  const { stat: stat8 } = await import("node:fs/promises");
+  const { stat: stat9 } = await import("node:fs/promises");
   const start = path.resolve(workspaceRoot);
   const exists = async (candidate) => {
     try {
-      await stat8(candidate);
+      await stat9(candidate);
       return true;
     } catch {
       return false;
@@ -826,7 +827,7 @@ function registerOverrideProvider(ctx, options) {
   };
 }
 async function findInstructionFile(workspaceRoot, name2, homes) {
-  const { stat: stat8 } = await import("node:fs/promises");
+  const { stat: stat9 } = await import("node:fs/promises");
   const roots = [
     path4.join(workspaceRoot, ".dsh", "skills"),
     path4.join(workspaceRoot, ".agents", "skills"),
@@ -834,7 +835,7 @@ async function findInstructionFile(workspaceRoot, name2, homes) {
   ];
   for (const root of roots) {
     for (const candidate of [path4.join(root, name2, "SKILL.md"), path4.join(root, `${name2}.md`)]) {
-      const info = await stat8(candidate).catch(() => void 0);
+      const info = await stat9(candidate).catch(() => void 0);
       if (info?.isFile() === true) return candidate;
     }
   }
@@ -852,6 +853,9 @@ function getLoader(context) {
   }
   return void 0;
 }
+
+// src/host/cleanup.ts
+import { stat as stat4 } from "node:fs/promises";
 
 // src/host/store/override-store.ts
 import { readFile as readFile2, stat as stat3 } from "node:fs/promises";
@@ -912,6 +916,8 @@ var OverrideStore = class {
   records = /* @__PURE__ */ new Map();
   /** Workspace-level bookkeeping, keyed by the normalized root. */
   rootRecords = /* @__PURE__ */ new Map();
+  /** Entries that load collapsed because they described the same override. */
+  collapsedCount = 0;
   loaded = false;
   lastError = null;
   /** Serializes writes so two concurrent toggles cannot interleave. */
@@ -925,6 +931,16 @@ var OverrideStore = class {
   /** The most recent load or write problem, for diagnostics. */
   get error() {
     return this.lastError;
+  }
+  /**
+   * How many duplicate entries the last load collapsed.
+   *
+   * The map key normalizes the workspace root, so two entries written with
+   * different spellings become one; tracking the difference surfaces that in the
+   * cleanup report instead of silently discarding the data.
+   */
+  get collapsed() {
+    return this.collapsedCount;
   }
   /**
    * Read the durable document into memory. Idempotent.
@@ -953,6 +969,7 @@ var OverrideStore = class {
     for (const record of parsed.records) {
       this.records.set(recordKey(record.workspaceRoot, record.name), record);
     }
+    this.collapsedCount = Math.max(0, parsed.records.length - this.records.size);
     this.rootRecords.clear();
     for (const root of parsed.roots) {
       if (!this.hasRecordsFor(root.root)) continue;
@@ -1199,8 +1216,86 @@ function messageOf(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
-// src/host/lifecycle.ts
+// src/host/cleanup.ts
 var DAY_MS = 24 * 60 * 60 * 1e3;
+async function isDirectory2(target) {
+  try {
+    return (await stat4(target)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+async function isFile(target) {
+  try {
+    return (await stat4(target)).isFile();
+  } catch {
+    return false;
+  }
+}
+function createCleanup(deps) {
+  const byRoot = () => {
+    const groups = /* @__PURE__ */ new Map();
+    for (const record of deps.store.all()) {
+      const key = normalizeWorkspaceRoot(record.workspaceRoot);
+      const group = groups.get(key);
+      if (group === void 0) groups.set(key, { root: record.workspaceRoot, records: 1 });
+      else groups.set(key, { root: group.root, records: group.records + 1 });
+    }
+    return groups;
+  };
+  const collect = async () => {
+    const groups = byRoot();
+    const missing = /* @__PURE__ */ new Set();
+    const missingRoots = [];
+    for (const [key, group] of groups) {
+      if (await isDirectory2(group.root)) continue;
+      missing.add(key);
+      missingRoots.push(group);
+    }
+    const staleSkills = [];
+    for (const record of deps.store.all()) {
+      if (missing.has(normalizeWorkspaceRoot(record.workspaceRoot))) continue;
+      if (typeof record.path !== "string" || record.path === "") continue;
+      if (await isFile(record.path)) continue;
+      staleSkills.push({ root: record.workspaceRoot, name: record.name, path: record.path });
+    }
+    const { retention } = deps.settings.get();
+    const now = deps.now();
+    const retired = [];
+    for (const root of deps.store.roots()) {
+      if (root.retiredAt === void 0) continue;
+      const days = retention.enabled ? Math.max(1, retention.days) : 0;
+      const remainingDays = Math.max(0, Math.ceil((root.retiredAt + days * DAY_MS - now) / DAY_MS));
+      retired.push({ root: root.root, title: root.title ?? null, remainingDays });
+    }
+    return { missingRoots, staleSkills, retired };
+  };
+  return {
+    async report() {
+      const found = await collect();
+      return { ...found, collapsed: deps.store.collapsed };
+    },
+    async remove(kind) {
+      const found = await collect();
+      let removed = 0;
+      if (kind === "missing-roots") {
+        for (const entry of found.missingRoots) {
+          await deps.store.deleteRoot(entry.root);
+          removed += entry.records;
+        }
+      } else {
+        for (const entry of found.staleSkills) {
+          await deps.store.set(entry.root, entry.name, "default");
+          removed += 1;
+        }
+      }
+      return { removed };
+    }
+  };
+}
+
+// src/host/lifecycle.ts
+var DAY_MS2 = 24 * 60 * 60 * 1e3;
 function messageOf2(error) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -1223,7 +1318,7 @@ function createLifecycle(deps) {
   };
   const retainMs = () => {
     const { retention } = deps.settings.get();
-    return retention.enabled ? Math.max(1, retention.days) * DAY_MS : 0;
+    return retention.enabled ? Math.max(1, retention.days) * DAY_MS2 : 0;
   };
   const reconcile = async () => {
     const registry = registered();
@@ -1279,8 +1374,8 @@ function createLifecycle(deps) {
       if (!registered().has(normalizeWorkspaceRoot(workspaceRoot))) return null;
       const { retention } = deps.settings.get();
       if (!retention.enabled) return null;
-      const expiresAt = record.retiredAt + Math.max(1, retention.days) * DAY_MS;
-      const remainingDays = Math.max(0, Math.ceil((expiresAt - deps.now()) / DAY_MS));
+      const expiresAt = record.retiredAt + Math.max(1, retention.days) * DAY_MS2;
+      const remainingDays = Math.max(0, Math.ceil((expiresAt - deps.now()) / DAY_MS2));
       return {
         root: record.root,
         title: record.title ?? null,
@@ -1305,7 +1400,7 @@ function createLifecycle(deps) {
 
 // src/host/routes/index.ts
 import { existsSync } from "node:fs";
-import { mkdir as mkdir3, readFile as readFile4, readdir as readdir3, rename as rename2, stat as stat6, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir3, readFile as readFile4, readdir as readdir3, rename as rename2, stat as stat7, writeFile as writeFile2 } from "node:fs/promises";
 import path9 from "node:path";
 
 // src/shared/settings.ts
@@ -1313,11 +1408,12 @@ var WORKSPACE_RULES = ["registry-first", "latest-session"];
 var SETTINGS_VERSION = 1;
 var RETENTION_DAYS_MIN = 1;
 var RETENTION_DAYS_MAX = 365;
+var RETENTION_PRESETS = [7, 30, 60];
+var DEFAULT_RETENTION_DAYS = RETENTION_PRESETS[0] ?? 7;
 var DEFAULT_SETTINGS = {
   workspaceRule: "registry-first",
   notices: { workspaceDisable: true },
-  retention: { enabled: true, days: RETENTION_DAYS_MIN },
-  cleanup: { dedupeOnLoad: true }
+  retention: { enabled: true, days: DEFAULT_RETENTION_DAYS }
 };
 function isWorkspaceRule(value) {
   return typeof value === "string" && WORKSPACE_RULES.includes(value);
@@ -1335,7 +1431,6 @@ function sanitizeSettings(raw) {
   const source = recordOf(raw);
   const notices = recordOf(source["notices"]);
   const retention = recordOf(source["retention"]);
-  const cleanup = recordOf(source["cleanup"]);
   const days = daysOf(retention["days"]);
   return {
     workspaceRule: isWorkspaceRule(source["workspaceRule"]) ? source["workspaceRule"] : DEFAULT_SETTINGS.workspaceRule,
@@ -1345,9 +1440,6 @@ function sanitizeSettings(raw) {
     retention: {
       enabled: typeof retention["enabled"] === "boolean" ? retention["enabled"] : DEFAULT_SETTINGS.retention.enabled,
       days: days ?? DEFAULT_SETTINGS.retention.days
-    },
-    cleanup: {
-      dedupeOnLoad: typeof cleanup["dedupeOnLoad"] === "boolean" ? cleanup["dedupeOnLoad"] : DEFAULT_SETTINGS.cleanup.dedupeOnLoad
     }
   };
 }
@@ -1355,8 +1447,7 @@ function mergeSettings(base, patch) {
   return {
     workspaceRule: patch.workspaceRule ?? base.workspaceRule,
     notices: { ...base.notices, ...patch.notices },
-    retention: { ...base.retention, ...patch.retention },
-    cleanup: { ...base.cleanup, ...patch.cleanup }
+    retention: { ...base.retention, ...patch.retention }
   };
 }
 function parseSettingsPatch(raw) {
@@ -1399,20 +1490,11 @@ function parseSettingsPatch(raw) {
       patch.retention = { ...patch.retention ?? {}, days };
     }
   }
-  if (source["cleanup"] !== void 0) {
-    const cleanup = recordOf(source["cleanup"]);
-    if (cleanup["dedupeOnLoad"] !== void 0) {
-      if (typeof cleanup["dedupeOnLoad"] !== "boolean") {
-        return { ok: false, error: "cleanup.dedupeOnLoad must be a boolean" };
-      }
-      patch.cleanup = { dedupeOnLoad: cleanup["dedupeOnLoad"] };
-    }
-  }
   return { ok: true, patch };
 }
 
 // src/host/install/sources.ts
-import { readdir as readdir2, readFile as readFile3, stat as stat4 } from "node:fs/promises";
+import { readdir as readdir2, readFile as readFile3, stat as stat5 } from "node:fs/promises";
 import path7 from "node:path";
 
 // src/host/archive/zip.ts
@@ -1538,13 +1620,13 @@ function prepareFromZip(buffer) {
   return { files, source: chosen.path, warnings };
 }
 async function prepareFromFolder(folderPath) {
-  const info = await stat4(folderPath).catch(() => void 0);
+  const info = await stat5(folderPath).catch(() => void 0);
   if (info === void 0 || !info.isDirectory()) {
     throw new Error(`install: cannot read folder ${folderPath}`);
   }
   let root = path7.resolve(folderPath);
   const direct = path7.join(root, SKILL_FILE2);
-  const hasDirect = await stat4(direct).then((s) => s.isFile()).catch(() => false);
+  const hasDirect = await stat5(direct).then((s) => s.isFile()).catch(() => false);
   if (!hasDirect) {
     const children = (await readdir2(root, { withFileTypes: true })).filter(
       (entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules"
@@ -1553,7 +1635,7 @@ async function prepareFromFolder(folderPath) {
     const found = [];
     for (const entry of bundles) {
       const candidate = path7.join(root, entry.name, SKILL_FILE2);
-      if (await stat4(candidate).then((s) => s.isFile()).catch(() => false)) found.push(entry.name);
+      if (await stat5(candidate).then((s) => s.isFile()).catch(() => false)) found.push(entry.name);
     }
     if (found.length === 0) throw new Error(`install: ${folderPath} contains no SKILL.md`);
     if (found.length > 1) {
@@ -1575,7 +1657,7 @@ async function prepareFromFolder(folderPath) {
         continue;
       }
       if (!entry.isFile()) continue;
-      const info2 = await stat4(absolute);
+      const info2 = await stat5(absolute);
       total += info2.size;
       if (files.length + 1 > FOLDER_INSTALL_LIMITS.maxFiles) {
         throw new Error(`install: folder has more than ${FOLDER_INSTALL_LIMITS.maxFiles} files`);
@@ -1663,7 +1745,7 @@ async function prepareFromGithub(url) {
 }
 
 // src/host/install/writer.ts
-import { mkdir as mkdir2, stat as stat5, writeFile } from "node:fs/promises";
+import { mkdir as mkdir2, stat as stat6, writeFile } from "node:fs/promises";
 import path8 from "node:path";
 function destinationRoot(request) {
   if (request.target === "global") return path8.join(request.dshHome, "skills");
@@ -1692,7 +1774,7 @@ async function writeBundle(request) {
   }
   const root = destinationRoot(request);
   const destination = path8.join(root, request.name);
-  const existing = await stat5(destination).catch(() => void 0);
+  const existing = await stat6(destination).catch(() => void 0);
   if (existing !== void 0) {
     return { installed: [], skipped: [{ name: request.name, reason: "exists" }], warnings: [] };
   }
@@ -1827,6 +1909,24 @@ function createRoutes(deps) {
     deps.invalidate();
     writeJson(response, 200, { root: path9.resolve(rawRoot), restored: decision });
   });
+  const cleanup = wrap(async (request, response) => {
+    await deps.storeReady;
+    await deps.settingsReady;
+    if (request.method === "POST") {
+      const body = await readJsonBody(request, JSON_BODY_MAX);
+      if (body === null) throw new RouteError(400, "invalid JSON body");
+      const kind = body["kind"];
+      if (kind !== "missing-roots" && kind !== "stale-skills") {
+        throw new RouteError(400, "kind must be 'missing-roots' or 'stale-skills'");
+      }
+      const result = await deps.cleanup.remove(kind);
+      deps.invalidate();
+      writeJson(response, 200, result);
+      return;
+    }
+    await deps.lifecycle.run();
+    writeJson(response, 200, await deps.cleanup.report());
+  });
   const read = wrap(async (_request, response, url) => {
     const name2 = queryParam(url.searchParams, "name");
     const skillPath = queryParam(url.searchParams, "path");
@@ -1853,7 +1953,7 @@ function createRoutes(deps) {
     const requested = queryParam(url.searchParams, "path");
     const target = requested === void 0 ? process.env["USERPROFILE"] ?? process.env["HOME"] ?? process.cwd() : asWorkspace(requested);
     if (target === void 0) throw new RouteError(400, "path must be absolute");
-    const info = await stat6(target).catch(() => void 0);
+    const info = await stat7(target).catch(() => void 0);
     if (info === void 0 || !info.isDirectory()) throw new RouteError(404, "not a directory");
     const entries = [];
     for (const entry of await readdir3(target, { withFileTypes: true })) {
@@ -1862,7 +1962,7 @@ function createRoutes(deps) {
         continue;
       }
       if (!entry.isSymbolicLink()) continue;
-      const real = await stat6(path9.join(target, entry.name)).catch(() => void 0);
+      const real = await stat7(path9.join(target, entry.name)).catch(() => void 0);
       if (real?.isDirectory() === true) entries.push({ name: entry.name, path: path9.join(target, entry.name) });
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
@@ -2052,6 +2152,7 @@ ${description.trim()}
     { path: ROUTES.workspaces, handler: workspaces },
     { path: ROUTES.settings, handler: settings },
     { path: ROUTES.restore, handler: restore },
+    { path: ROUTES.cleanup, handler: cleanup },
     { path: ROUTES.read, handler: read },
     { path: ROUTES.browse, handler: browse },
     { path: ROUTES.setGlobal, handler: setGlobal },
@@ -2065,7 +2166,7 @@ ${description.trim()}
 }
 
 // src/host/store/settings-store.ts
-import { readFile as readFile5, stat as stat7 } from "node:fs/promises";
+import { readFile as readFile5, stat as stat8 } from "node:fs/promises";
 var MAX_FILE_BYTES2 = 256 * 1024;
 var SettingsStore = class {
   filePath;
@@ -2099,7 +2200,7 @@ var SettingsStore = class {
     if (this.filePath === null) return;
     let text;
     try {
-      const info = await stat7(this.filePath);
+      const info = await stat8(this.filePath);
       if (info.size > MAX_FILE_BYTES2) {
         this.lastError = `settings file is too large (${info.size} bytes)`;
         return;
@@ -2312,6 +2413,7 @@ function apply(ctx, config = {}) {
     now: () => Date.now(),
     warn
   });
+  const cleanup = createCleanup({ store, settings: settingsStore, now: () => Date.now() });
   const catalog = createCatalog({
     dshHome,
     agentsHome,
@@ -2389,6 +2491,7 @@ function apply(ctx, config = {}) {
       settingsStore,
       settingsReady,
       lifecycle,
+      cleanup,
       dshHome,
       agentsHome,
       defaultWorkspace,

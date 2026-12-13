@@ -18,6 +18,7 @@ import { parseFrontmatter } from './frontmatter/index.js'
 import { createCatalog } from './catalog.js'
 import { registerOverrideProvider, type OverrideProviderHandle, type SkillBody } from './enablement/provider.js'
 import { getLoader, type HostContext } from './cordis.js'
+import { createCleanup } from './cleanup.js'
 import { createLifecycle } from './lifecycle.js'
 import { createRoutes } from './routes/index.js'
 import { resolveRoots } from './scan/index.js'
@@ -249,6 +250,8 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     warn,
   })
 
+  const cleanup = createCleanup({ store, settings: settingsStore, now: () => Date.now() })
+
   const catalog = createCatalog({
     dshHome,
     agentsHome,
@@ -350,6 +353,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       settingsStore,
       settingsReady,
       lifecycle,
+      cleanup,
       dshHome,
       agentsHome,
       defaultWorkspace,

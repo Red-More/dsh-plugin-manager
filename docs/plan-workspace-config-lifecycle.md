@@ -118,7 +118,6 @@ DSH 的 `workspaceRegistry.delete(id)` 只移除**注册记录、顺序条目、
 | `notices.workspaceDisable` | bool | `true` | 开 / 关 | 工作区禁用提示框是否出现；"不再提示"写这里，设置里可重新打开 |
 | `retention.enabled` | bool | **`true`** | 开 / 关 | 关闭 = **不保留**：工作区一被移除就立即删除其配置 |
 | `retention.days` | int | **`7`** | `7` / `30` / `60` / 自定义 `1–365` | 开启保留时**必填**；**不提供"永久"**；默认取最短（O2） |
-| `cleanup.dedupeOnLoad` | bool | `true` | 开 / 关 | 加载时按 realpath 归一，丢弃同键同值的冗余记录 |
 
 约束：
 
@@ -156,7 +155,7 @@ DSH 的 `workspaceRegistry.delete(id)` 只移除**注册记录、顺序条目、
 
 对每个 root（`overrides.json` 中出现过的路径）：
 
-1. 在注册表里：`active`，刷新 `workspaceId`、`title`，首次见到时写 `registeredAt`；
+1. 在注册表里：`active`，刷新 `title`，首次见到时写 `registeredAt`；
    **若该 root 之前有 `retiredAt`，则先进入 `pending-restore`（见 §5.3），不直接生效**。
 2. 不在注册表里，且 `registeredAt` 存在 → 置 `retiredAt = now`（只置一次）。
 3. 不在注册表里，且 `registeredAt` 为空（历史遗留 / 从未注册过）→ **不自动回收**，只在清理页显示，等用户手动处理。
@@ -234,7 +233,15 @@ DSH 的 `workspaceRegistry.delete(id)` 只移除**注册记录、顺序条目、
 
 - 统计口径来自同一次对账，不额外扫描磁盘（技能失效判定复用 `catalog.build` 的结果）。
 - 清理动作需要二次确认（列出路径清单），并把删除数量回报给面板。
-- 写入侧去重：加载时按 `realpath` 归一，若同一 (root, name) 出现多份同值记录，保留最新一份（`cleanup.dedupeOnLoad`）。
+- 写入侧去重：加载时按规范化路径（resolve、分隔符、Windows 大小写）合并同一 (root, name)，保留最新一份；
+  合并条数在清理区块里显示。`realpath`（符号链接）级归一属于待定项 O5，落地前不提供无效开关。
+
+> **P5 已实现**：`src/host/cleanup.ts` 提供 `GET /cleanup`（统计）与 `POST /cleanup`（按 `missing-roots`
+> / `stale-skills` 删除并返回条数）；设置对话框内嵌清理区块（[cleanup-panel.tsx](../../src/client/components/cleanup-panel.tsx)），
+> 二次确认时内联列出路径（不嵌套模态框），删除后立即重算统计并显示清理条数。
+> 待回收配置只展示不删除：它的删除归生命周期管（要等会话、可能被恢复）。
+> 上一版计划里的 `cleanup.dedupeOnLoad` 开关已移除——键存储的加载合并是无条件且无副作用的，
+> 一个不影响任何行为的开关只会误导。
 
 ---
 
@@ -288,8 +295,7 @@ DSH 的 `workspaceRegistry.delete(id)` 只移除**注册记录、顺序条目、
   "version": 1,
   "workspaceRule": "registry-first",
   "notices": { "workspaceDisable": true },
-  "retention": { "enabled": true, "days": 7 },
-  "cleanup": { "dedupeOnLoad": true }
+  "retention": { "enabled": true, "days": 7 }
 }
 ```
 
@@ -305,11 +311,10 @@ DSH 的 `workspaceRegistry.delete(id)` 只移除**注册记录、顺序条目、
   "roots": [
     {
       "root": "C:/Users/me/repo",
-      "workspaceId": "0b1c…",
       "title": "repo",
       "registeredAt": 1764000000000,
       "retiredAt": 1765000000000,
-      "promptedFor": 1765100000000
+      "promptedAt": 1765100000000
     }
   ]
 }
@@ -368,7 +373,7 @@ DSH 的 `workspaceRegistry.delete(id)` 只移除**注册记录、顺序条目、
 | **P2** | ✅ | 禁用语义提示：说明文字 + 提示框 + 不再提示 + 状态栏胶囊 | §8 行为 | P1 | 点击任意处只关当次；"不再提示"后面板不再弹、设置可开 |
 | **P3** | ✅ | 失效覆盖：重建全部幽灵行 + `orphaned` + "清除配置" | §6 行为 | P1 | 删除文件后刷新，出现失效行且可清除；provider 不再只有日志 |
 | **P4** | ✅ | 生命周期：`roots` 元数据 + 对账 + `retired` + 恢复询问 + 保留设置 | §5 行为 | P1 | 移除工作区→待回收；到期删除；同路径重注册→询问；确认后恢复 |
-| **P5** | ⏳ | 清理页：统计 + 一键清理 + 去重 | §7 行为 | P3、P4 | 统计与实际一致；清理后无残留；重复记录被合并 |
+| **P5** | ✅ | 清理页：统计 + 一键清理 + 加载期去重 | §7 行为 | P3、P4 | 统计与实际一致；清理后无残留；重复记录被合并 |
 | **P6** | ⏳ | 文档与测试：README、`docs/skill-fields.md` 联动、单元/渲染测试 | 文档 + 测试 | P1–P5 | `npm run verify` 通过；场景表全绿 |
 
 ---
