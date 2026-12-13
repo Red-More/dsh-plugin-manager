@@ -1,0 +1,177 @@
+/**
+ * Typed client for the plugin's own HTTP routes.
+ *
+ * Every call returns the parsed payload or throws an `ApiError` carrying the
+ * host's message, so callers never have to inspect a response status. Paths are
+ * document-relative: the GUI is served under a `<base href>`, and a
+ * root-absolute URL would escape a sub-path deployment.
+ *
+ * @module dsh-plugin-manager/client/api
+ */
+
+import { ROUTES } from '../shared/constants.js'
+import type {
+  BrowsePayload,
+  InstallResult,
+  ListPayload,
+  OverrideMemory,
+  OverrideValue,
+  ReadPayload,
+} from '../shared/types.js'
+
+/** An error carrying the host's message. */
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+/** Strip the leading slash so the request resolves against the page's base. */
+const relative = (absolute: string): string => absolute.replace(/^\//, '')
+
+/** One JSON request. */
+async function request(path: string, init: RequestInit = {}): Promise<unknown> {
+  const response = await fetch(relative(path), {
+    ...init,
+    headers: { 'content-type': 'application/json', ...(init.headers ?? {}) },
+  })
+
+  let body: unknown
+  try {
+    body = await response.json()
+  } catch {
+    body = undefined
+  }
+
+  if (!response.ok) {
+    const message = typeof body === 'object' && body !== null && typeof (body as { error?: unknown }).error === 'string'
+      ? (body as { error: string }).error
+      : `HTTP ${response.status}`
+    throw new ApiError(response.status, message)
+  }
+  return body
+}
+
+/** Append the workspace selector when present. */
+function withWorkspace(path: string, workspace: string | undefined): string {
+  if (workspace === undefined || workspace === '') return path
+  return `${path}?workspace=${encodeURIComponent(workspace)}`
+}
+
+/** Request bodies the routes accept. */
+export interface CreateBody {
+  target: 'global' | 'workspace'
+  workspace?: string
+  name: string
+  description: string
+  whenToUse?: string
+  content?: string
+}
+
+export interface UpdateBody {
+  name: string
+  path: string
+  description: string
+  whenToUse?: string
+  content?: string
+  workspace?: string
+}
+
+export interface InstallBody {
+  target: 'global' | 'workspace'
+  workspace?: string
+  name: string
+  sourceType: 'github' | 'folder' | 'zip'
+  githubUrl?: string
+  folderPath?: string
+  zipBase64?: string
+}
+
+/** The client surface the components use. */
+export interface Api {
+  list(workspace?: string): Promise<ListPayload>
+  workspaces(workspace?: string): Promise<{ workspace: string; workspaces: ListPayload['workspaces'] }>
+  read(name: string, path: string, workspace?: string): Promise<ReadPayload>
+  browse(path?: string): Promise<BrowsePayload>
+  setGlobal(name: string, path: string, enabled: boolean, workspace?: string): Promise<unknown>
+  setOverride(name: string, override: OverrideValue, workspace?: string, memory?: OverrideMemory): Promise<unknown>
+  create(body: CreateBody): Promise<{ name: string; path: string; root: string }>
+  update(body: UpdateBody): Promise<{ name: string; path: string }>
+  remove(name: string, path: string, workspace?: string): Promise<{ trashed: string }>
+  install(body: InstallBody): Promise<InstallResult>
+}
+
+/**
+ * Build the API client.
+ *
+ * @returns the typed route client.
+ */
+export function createApi(): Api {
+  return {
+    async list(workspace) {
+      return (await request(withWorkspace(ROUTES.list, workspace))) as ListPayload
+    },
+
+    async workspaces(workspace) {
+      return (await request(withWorkspace(ROUTES.workspaces, workspace))) as {
+        workspace: string
+        workspaces: ListPayload['workspaces']
+      }
+    },
+
+    async read(name, path, workspace) {
+      const query = new URLSearchParams({ name, path })
+      if (workspace !== undefined) query.set('workspace', workspace)
+      return (await request(`${ROUTES.read}?${query.toString()}`)) as ReadPayload
+    },
+
+    async browse(path) {
+      const suffix = path === undefined ? '' : `?path=${encodeURIComponent(path)}`
+      return (await request(`${ROUTES.browse}${suffix}`)) as BrowsePayload
+    },
+
+    async setGlobal(name, path, enabled, workspace) {
+      return request(ROUTES.setGlobal, {
+        method: 'POST',
+        body: JSON.stringify({ name, path, enabled, workspace }),
+      })
+    },
+
+    async setOverride(name, override, workspace, memory) {
+      return request(ROUTES.setOverride, {
+        method: 'POST',
+        body: JSON.stringify({ name, override, workspace, ...(memory ?? {}) }),
+      })
+    },
+
+    async create(body) {
+      return (await request(ROUTES.create, { method: 'POST', body: JSON.stringify(body) })) as {
+        name: string
+        path: string
+        root: string
+      }
+    },
+
+    async update(body) {
+      return (await request(ROUTES.update, { method: 'POST', body: JSON.stringify(body) })) as {
+        name: string
+        path: string
+      }
+    },
+
+    async remove(name, path, workspace) {
+      return (await request(ROUTES.delete, {
+        method: 'POST',
+        body: JSON.stringify({ name, path, workspace }),
+      })) as { trashed: string }
+    },
+
+    async install(body) {
+      return (await request(ROUTES.install, { method: 'POST', body: JSON.stringify(body) })) as InstallResult
+    },
+  }
+}

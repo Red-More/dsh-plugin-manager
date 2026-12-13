@@ -1,0 +1,164 @@
+/**
+ * Browser entry point.
+ *
+ * Registers two seats in the shell: a sidebar row that opens the panel, and the
+ * center-column page it shows. Every optional service is guarded, so a shell
+ * missing one degrades to "that seat is absent" rather than a crashed slot entry.
+ *
+ * @module dsh-plugin-manager/client
+ */
+
+import type { ReactNode } from 'react'
+import { createApi } from './api.js'
+import { SidebarIcon } from './components/icons.js'
+import { dictionaryFor, format } from './hooks.js'
+import { SkillManagerPage } from './page.js'
+
+/** Stable id shared by the sidebar row and the main-slot page. */
+const PANEL_ID = 'skill-manager'
+/** Row order among the shell's global panel rows. */
+const PANEL_ORDER = 40
+/** The locale namespace this plugin owns. */
+const NS = 'dsh-plugin-manager'
+
+/** The slice of the layout service the panel uses. */
+interface LayoutFace {
+  selectPanel(panelId: string | null): void
+}
+
+/** The slice of the client context used here. */
+interface ClientContext {
+  slots: {
+    inject(ownerKey: string, callback: () => () => void): () => void
+    register(options: Record<string, unknown>, component: (props: never) => ReactNode): () => void
+  }
+  locale: {
+    register(namespace: string, dictionaries: Record<string, unknown>): () => void
+    current?: string
+  }
+  get?(name: string): unknown
+  effect?(body: () => () => void, label?: string): () => void
+}
+
+/** Services requested before activation. */
+export const inject = ['slots', 'locale', 'layout'] as const
+
+/** The active locale, tolerant of a missing locale service. */
+function activeLocale(ctx: ClientContext): string {
+  try {
+    const current = ctx.locale.current
+    if (typeof current === 'string' && current !== '') return current
+  } catch {
+    // Fall through to the document language.
+  }
+  if (typeof document !== 'undefined' && typeof document.documentElement.lang === 'string') {
+    return document.documentElement.lang
+  }
+  return 'en'
+}
+
+/** Access the layout face when the shell provides one. */
+function layoutFace(ctx: ClientContext): LayoutFace | undefined {
+  try {
+    const face = ctx.get?.('layout') as LayoutFace | undefined
+    if (face !== undefined && typeof face.selectPanel === 'function') return face
+  } catch {
+    // A shell without the layout service simply cannot select panels.
+  }
+  return undefined
+}
+
+/** Run an effect body, tolerating a context without `effect`. */
+function safeEffect(ctx: ClientContext, body: () => () => void, label: string): void {
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(body, label)
+    return
+  }
+  try {
+    body()
+  } catch {
+    // Registration failures must not blank the slot.
+  }
+}
+
+/** Mount the plugin. */
+export function apply(ctx: ClientContext): void {
+  const api = createApi()
+
+  safeEffect(
+    ctx,
+    () => {
+      try {
+        return ctx.locale.register(NS, {
+          zh: { meta: { title: '技能管理' } },
+          en: { meta: { title: 'Skill manager' } },
+        })
+      } catch {
+        return () => undefined
+      }
+    },
+    'skill-manager: dictionaries',
+  )
+
+  // These are plain functions, not hooks: `apply` runs outside React's render
+  // pass, so calling useCallback here would break the hook order (#321).
+  const openPanel = (): void => {
+    layoutFace(ctx)?.selectPanel(PANEL_ID)
+  }
+
+  /** The sidebar mark; the shell owns the row button around it. */
+  const SidebarRow = ({ size }: { size: number }): ReactNode => (
+    <span data-dsh-panel-entry={PANEL_ID} role="presentation">
+      <SidebarIcon size={size} />
+    </span>
+  )
+
+  /** The center-column page. */
+  const Page = (): ReactNode => {
+    const locale = activeLocale(ctx)
+    return <SkillManagerPage api={api} locale={locale} />
+  }
+
+  safeEffect(
+    ctx,
+    () => {
+      const disposers: Array<() => void> = []
+
+      try {
+        disposers.push(
+          ctx.slots.inject('sidebar.panellist', () =>
+            ctx.slots.register(
+              {
+                name: 'sidebar.panellist',
+                id: PANEL_ID,
+                order: PANEL_ORDER,
+                label: () => format('entry.label', undefined, dictionaryFor(activeLocale(ctx))),
+                onClick: openPanel,
+              },
+              SidebarRow as (props: never) => ReactNode,
+            ),
+          ),
+        )
+      } catch {
+        // A shell without the sidebar seat leaves the row absent.
+      }
+
+      try {
+        disposers.push(
+          ctx.slots.inject('main', () =>
+            ctx.slots.register({ name: 'main', key: PANEL_ID }, Page as (props: never) => ReactNode),
+          ),
+        )
+      } catch {
+        // A shell without the main seat leaves the page absent.
+      }
+
+      return () => {
+        for (const dispose of disposers.splice(0)) dispose()
+      }
+    },
+    'skill-manager: ui mounts',
+  )
+}
+
+export default { inject, apply }

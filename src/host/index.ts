@@ -1,0 +1,254 @@
+/**
+ * Host entry point.
+ *
+ * Wires four collaborators and nothing else: the catalog builder (read side),
+ * the override store (durable state), the shadow provider (making overrides
+ * real for the model) and the route table (the browser's API). Each owns its own
+ * module, so this file stays a wiring diagram rather than a place where logic
+ * accumulates.
+ *
+ * @module dsh-plugin-manager/host
+ */
+
+import { homedir } from 'node:os'
+import path from 'node:path'
+import { OVERRIDE_FILE_NAME, STATE_DIR_NAME } from '../shared/constants.js'
+import type { ProvidedRow } from './scan/merge.js'
+import { parseFrontmatter } from './frontmatter/index.js'
+import { createCatalog } from './catalog.js'
+import { registerOverrideProvider, type OverrideProviderHandle, type SkillBody } from './enablement/provider.js'
+import { getLoader, type HostContext } from './cordis.js'
+import { createRoutes } from './routes/index.js'
+import { OverrideStore } from './store/override-store.js'
+
+export const name = 'skill-manager'
+
+/**
+ * Services requested before activation. `workspaceRegistry` is the authoritative
+ * workspace list the GUI shows; `sessions` is a fallback for compositions without
+ * it. Requiring both means the plugin activates only where they exist.
+ */
+export const inject = ['webServer', 'skills', 'sessions', 'workspaceRegistry']
+
+/** Config the row may carry. */
+export interface Config {
+  readonly enabled?: boolean
+  readonly dshHome?: string
+  readonly agentsHome?: string
+  readonly customSkillDirs?: readonly string[]
+}
+
+/** Resolve a home directory with an environment fallback. */
+function resolveHome(explicit: string | undefined, envName: string, folder: string): string {
+  if (typeof explicit === 'string' && explicit !== '') return explicit
+  const fromEnv = process.env[envName]
+  if (typeof fromEnv === 'string' && fromEnv !== '') return fromEnv
+  return path.join(homedir(), folder)
+}
+
+/** Build a readable message from an unknown thrown value. */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Mount the skill manager.
+ *
+ * @param ctx - the host plugin context.
+ * @param config - the row's configuration.
+ */
+export function apply(ctx: HostContext, config: Config = {}): void {
+  if (config.enabled === false) return
+
+  const dshHome = resolveHome(config.dshHome, 'DSH_HOME', '.dsh')
+  const agentsHome = resolveHome(config.agentsHome, 'DSH_AGENTS_HOME', '.agents')
+
+  const warn = (error: unknown): void => {
+    try {
+      ctx.logger?.warn(error)
+    } catch {
+      // Logging must never break a request.
+    }
+  }
+
+  // ------------------------------------------------------------ shared state
+  const store = new OverrideStore({ filePath: path.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) })
+  // `get` is synchronous, so the durable document must be in memory first; every
+  // consumer awaits this barrier, and a reload picks up the previous generation.
+  const storeReady = store.load().catch((error: unknown) => warn(`skill-manager: cannot load overrides: ${messageOf(error)}`))
+
+  /** Custom skill roots: this plugin's own config plus live filesystem rows. */
+  const customSkillDirs = (): string[] => {
+    const collected = new Set<string>()
+    for (const dir of config.customSkillDirs ?? []) {
+      if (typeof dir === 'string' && dir.trim() !== '') collected.add(dir.trim())
+    }
+    const loader = getLoader(ctx)
+    for (const entry of loader?.entries() ?? []) {
+      if (entry.name !== '@deepseek-ai/dsh-skill-filesystem') continue
+      const dirs = entry.config?.customSkillDirs
+      if (!Array.isArray(dirs)) continue
+      for (const dir of dirs) if (typeof dir === 'string' && dir !== '') collected.add(dir)
+    }
+    return [...collected]
+  }
+
+  // ------------------------------------------------------------- workspaces
+  /**
+   * The user's workspaces. The registry is the durable project list the GUI
+   * shows, so it is the correct source: a workspace exists whether or not a
+   * session is currently open in it. Sessions are only a supplement.
+   */
+  const listWorkspaces = (): Array<{ root: string; name: string }> => {
+    const rows: Array<{ root: string; name: string }> = []
+    const seen = new Set<string>()
+
+    const push = (root: unknown, title: unknown): void => {
+      if (typeof root !== 'string' || root === '') return
+      const key = root.replace(/[\\/]+$/, '').toLowerCase()
+      if (seen.has(key)) return
+      seen.add(key)
+      rows.push({ root, name: typeof title === 'string' && title !== '' ? title : path.basename(root) })
+    }
+
+    try {
+      for (const workspace of ctx.workspaceRegistry?.list() ?? []) push(workspace.path, workspace.title)
+    } catch (error) {
+      warn(`skill-manager: cannot list workspaces: ${messageOf(error)}`)
+    }
+    try {
+      for (const session of ctx.sessions?.list() ?? []) push(session.header?.cwd, undefined)
+    } catch {
+      // Session enumeration is best effort; registry rows stand on their own.
+    }
+    return rows
+  }
+
+  /** The workspace shown when a caller names none: the first that exists. */
+  const defaultWorkspace = (): string => {
+    for (const row of listWorkspaces()) {
+      if (path.isAbsolute(row.root)) return path.resolve(row.root)
+    }
+    return process.cwd()
+  }
+
+  // --------------------------------------------------------- provider skills
+  /** Every non-filesystem provider is stock harness capability, so it is builtin. */
+  const providedRows = async (workspaceRoot: string): Promise<{ rows: readonly ProvidedRow[]; complete: boolean }> => {
+    try {
+      const snapshot = await ctx.skills.snapshot({ cwd: workspaceRoot })
+      const rows: ProvidedRow[] = []
+      for (const skill of snapshot.skills) {
+        // Scanned from disk already, and our own shadow provider is derived state.
+        if (skill.provider === 'filesystem' || skill.provider === 'skill-manager-overrides') continue
+        rows.push({
+          name: skill.name,
+          description: skill.description,
+          whenToUse: skill.whenToUse ?? null,
+          path: skill.path ?? null,
+          dir: skill.resourceBase?.kind === 'directory' ? skill.resourceBase.path : null,
+          source: 'builtin',
+          provider: skill.provider,
+          modelInvocable: skill.invocation.modelInvocable,
+          userInvocable: skill.invocation.userInvocable,
+        })
+      }
+      return { rows, complete: snapshot.complete }
+    } catch (error) {
+      warn(`skill-manager: registry snapshot failed: ${messageOf(error)}`)
+      return { rows: [], complete: false }
+    }
+  }
+
+  // --------------------------------------------------------------- catalog
+  const catalog = createCatalog({
+    dshHome,
+    agentsHome,
+    customSkillDirs,
+    store,
+    providedRows,
+    listWorkspaces,
+    warn,
+  })
+
+  // -------------------------------------------------------------- provider
+  let provider: OverrideProviderHandle | null = null
+
+  const invalidate = (): void => {
+    try {
+      provider?.invalidate()
+    } catch (error) {
+      warn(`skill-manager: invalidate failed: ${messageOf(error)}`)
+    }
+    try {
+      ctx.emit('skills/change')
+    } catch {
+      // Provider invalidation above is the real signal.
+    }
+  }
+
+  /**
+   * Read one skill body for the shadow provider's enable direction.
+   *
+   * The registry rejects a candidate whose description is empty, so a missing or
+   * blank description falls back to the skill name rather than to ''.
+   */
+  const readSkill = async (skillName: string, filePath: string): Promise<SkillBody | undefined> => {
+    try {
+      const { readFile } = await import('node:fs/promises')
+      const parsed = parseFrontmatter(await readFile(filePath, 'utf8'))
+
+      const rawDescription = parsed.data['description']
+      const description = typeof rawDescription === 'string' && rawDescription.trim() !== ''
+        ? rawDescription.trim()
+        : skillName
+      const rawWhenToUse = parsed.data['whenToUse'] ?? parsed.data['when-to-use']
+      const whenToUse = typeof rawWhenToUse === 'string' && rawWhenToUse.trim() !== '' ? rawWhenToUse.trim() : undefined
+
+      return { description, whenToUse, content: parsed.body, path: filePath }
+    } catch (error) {
+      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf(error)}`)
+      return undefined
+    }
+  }
+
+  ctx.effect(() => {
+    try {
+      provider = registerOverrideProvider(
+        { skills: ctx.skills },
+        { store, readSkill, ready: storeReady, warn },
+      )
+    } catch (error) {
+      warn(`skill-manager: override provider registration failed: ${messageOf(error)}`)
+      provider = null
+    }
+    return () => {
+      try {
+        provider?.dispose()
+      } catch {
+        // Disposing a failed registration is a no-op.
+      }
+      provider = null
+    }
+  }, 'skill-manager: override provider')
+
+  // ---------------------------------------------------------------- routes
+  ctx.effect(() => {
+    const routes = createRoutes({
+      catalog,
+      store,
+      storeReady,
+      dshHome,
+      agentsHome,
+      defaultWorkspace,
+      invalidate,
+      warn,
+    })
+    const disposers = routes.map((route) => ctx.webServer.register(route))
+    return () => {
+      for (const dispose of disposers.splice(0)) dispose()
+    }
+  }, 'skill-manager: routes')
+}
+
+export default { name, inject, apply }

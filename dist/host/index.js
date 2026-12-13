@@ -1,0 +1,1848 @@
+// src/host/index.ts
+import { homedir } from "node:os";
+import path9 from "node:path";
+
+// src/shared/constants.ts
+var API_PREFIX = "/api/dsh-plugin-manager";
+var ROUTES = {
+  list: `${API_PREFIX}/list`,
+  read: `${API_PREFIX}/read`,
+  browse: `${API_PREFIX}/browse`,
+  workspaces: `${API_PREFIX}/workspaces`,
+  setGlobal: `${API_PREFIX}/set-global`,
+  setOverride: `${API_PREFIX}/set-override`,
+  create: `${API_PREFIX}/create`,
+  update: `${API_PREFIX}/update`,
+  delete: `${API_PREFIX}/delete`,
+  install: `${API_PREFIX}/install`,
+  health: `${API_PREFIX}/health`
+};
+var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function isSkillName(value) {
+  return typeof value === "string" && SKILL_NAME_RE.test(value);
+}
+var STATE_DIR_NAME = "dsh-plugin-manager";
+var OVERRIDE_FILE_NAME = "overrides.json";
+var OVERRIDE_PROVIDER_NAME = "skill-manager-overrides";
+var OVERRIDE_RANK = 50;
+var JSON_BODY_MAX = 256 * 1024;
+var INSTALL_BODY_MAX = 96 * 1024 * 1024;
+var CONTENT_MAX = 64 * 1024;
+var DESCRIPTION_MAX = 400;
+var FOLDER_INSTALL_LIMITS = { maxFiles: 512, maxBytes: 32 * 1024 * 1024 };
+var ZIP_LIMITS = { maxEntries: 4096, maxTotalBytes: 200 * 1024 * 1024, maxEntryBytes: 32 * 1024 * 1024 };
+
+// src/host/frontmatter/parse.ts
+function isNestedBlock(value) {
+  return typeof value === "object" && value !== null && Array.isArray(value._block);
+}
+function unquote(raw) {
+  const text = raw.trim();
+  if (text.length >= 2) {
+    const first = text[0];
+    const last = text[text.length - 1];
+    if (first === '"' && last === '"' || first === "'" && last === "'") {
+      const inner = text.slice(1, -1);
+      return first === '"' ? inner.replace(/\\"/g, '"').replace(/\\\\/g, "\\") : inner.replace(/''/g, "'");
+    }
+  }
+  return text;
+}
+function splitKeyValue(line) {
+  let inQuote = null;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (inQuote !== null) {
+      if (ch === "\\" && inQuote === '"') {
+        i += 1;
+        continue;
+      }
+      if (ch === inQuote) inQuote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inQuote = ch;
+      continue;
+    }
+    if (ch === ":") {
+      const key = line.slice(0, i).trim();
+      if (key === "") return void 0;
+      return { key, value: line.slice(i + 1).trim() };
+    }
+  }
+  return void 0;
+}
+function parseYamlBlock(lines) {
+  const data = {};
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (line.trim() === "" || line.trimStart().startsWith("#")) {
+      index += 1;
+      continue;
+    }
+    const pair = splitKeyValue(line);
+    if (pair === void 0) {
+      index += 1;
+      continue;
+    }
+    if (pair.value === "") {
+      const children = [];
+      let cursor = index + 1;
+      while (cursor < lines.length) {
+        const child = lines[cursor];
+        if (child.trim() === "") {
+          cursor += 1;
+          continue;
+        }
+        if (!/^\s/.test(child)) break;
+        const childPair = splitKeyValue(child.trim());
+        if (childPair !== void 0) children.push([childPair.key, unquote(childPair.value)]);
+        cursor += 1;
+      }
+      if (children.length > 0) {
+        const block = { _block: children };
+        data[pair.key] = block;
+        index = cursor;
+        continue;
+      }
+      data[pair.key] = "";
+      index += 1;
+      continue;
+    }
+    data[pair.key] = unquote(pair.value);
+    index += 1;
+  }
+  return data;
+}
+function locateFences(lines) {
+  const first = lines[0];
+  if (first === void 0 || first.trim() !== "---") return void 0;
+  for (let i = 1; i < lines.length; i += 1) {
+    if (lines[i].trim() === "---") return { start: 0, end: i };
+  }
+  return void 0;
+}
+function parseFrontmatter(text) {
+  const source = typeof text === "string" ? text : "";
+  const bom = source.startsWith("\uFEFF");
+  const cleaned = bom ? source.slice(1) : source;
+  const eol = cleaned.includes("\r\n") ? "\r\n" : "\n";
+  const lines = cleaned.split(/\r?\n/);
+  const range = locateFences(lines);
+  if (range === void 0) {
+    return { data: {}, body: source, hasFrontmatter: false };
+  }
+  const yamlLines = lines.slice(range.start + 1, range.end);
+  let data = {};
+  try {
+    const parsed = parseYamlBlock(yamlLines);
+    if (typeof parsed === "object" && parsed !== null) data = parsed;
+  } catch {
+    data = {};
+  }
+  const body = lines.slice(range.end + 1).join(eol);
+  return { data, body, hasFrontmatter: true };
+}
+
+// src/host/frontmatter/serialize.ts
+var MODEL_INVOCATION_KEY = "disable-model-invocation";
+var USER_INVOCATION_KEY = "user-invocable";
+function parseBoolean(value) {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value === 1 ? true : value === 0 ? false : void 0;
+  if (typeof value !== "string") return void 0;
+  const text = value.trim().toLowerCase();
+  if (text === "true" || text === "yes" || text === "on" || text === "1") return true;
+  if (text === "false" || text === "no" || text === "off" || text === "0") return false;
+  return void 0;
+}
+function invocationOf(data) {
+  const modelRaw = parseBoolean(data[MODEL_INVOCATION_KEY]);
+  const userRaw = parseBoolean(data[USER_INVOCATION_KEY]);
+  const modelKeyPresent = data[MODEL_INVOCATION_KEY] !== void 0 && data[MODEL_INVOCATION_KEY] !== "";
+  const userKeyPresent = data[USER_INVOCATION_KEY] !== void 0 && data[USER_INVOCATION_KEY] !== "";
+  const valid = !(modelKeyPresent && modelRaw === void 0) && !(userKeyPresent && userRaw === void 0);
+  return {
+    // `disable-model-invocation: true` means NOT model-invocable.
+    modelInvocable: modelRaw === void 0 ? true : modelRaw !== true,
+    userInvocable: userRaw === void 0 ? true : userRaw,
+    valid
+  };
+}
+function renderScalar(value) {
+  if (value === "") return '""';
+  const needsQuote = /^[\s]|[\s]$|[:#]|^[-?]|^["'{}[\],&*!|>%@`]/.test(value);
+  if (!needsQuote) return value;
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+function renderBlock(block) {
+  return block._block.map(
+    ([key, value]) => `  ${key}: ${renderScalar(value)}`
+  );
+}
+function serializeFrontmatter(doc) {
+  const entries = Object.entries(doc.data);
+  if (!doc.hasFrontmatter && entries.length === 0) return doc.body;
+  const lines = ["---"];
+  for (const [key, value] of entries) {
+    if (isNestedBlock(value)) {
+      lines.push(`${key}:`);
+      lines.push(...renderBlock(value));
+      continue;
+    }
+    if (typeof value === "boolean") {
+      lines.push(`${key}: ${value ? "true" : "false"}`);
+      continue;
+    }
+    if (typeof value === "number") {
+      lines.push(`${key}: ${value}`);
+      continue;
+    }
+    lines.push(`${key}: ${renderScalar(String(value ?? ""))}`);
+  }
+  lines.push("---", "");
+  return `${lines.join("\n")}${doc.body}`;
+}
+function withModelInvocation(text, enabled) {
+  const source = typeof text === "string" ? text : "";
+  const desired = enabled ? "false" : "true";
+  const eol = source.includes("\r\n") ? "\r\n" : "\n";
+  const lines = source.split(/\r?\n/);
+  if (lines[0] === void 0 || lines[0].trim() !== "---") {
+    return ["---", `${MODEL_INVOCATION_KEY}: ${desired}`, "---", ""].join(eol) + source;
+  }
+  let close = -1;
+  for (let i = 1; i < lines.length; i += 1) {
+    if (lines[i].trim() === "---") {
+      close = i;
+      break;
+    }
+  }
+  if (close === -1) return source;
+  const keyPattern = new RegExp(`^(\\s*)${MODEL_INVOCATION_KEY}\\s*:`);
+  let lastTopLevel = 0;
+  let replaced = false;
+  for (let i = 1; i < close; i += 1) {
+    const line = lines[i];
+    if (/^\S/.test(line) && line.trim() !== "") lastTopLevel = i;
+    const match = keyPattern.exec(line);
+    if (match === null) continue;
+    lines[i] = `${match[1]}${MODEL_INVOCATION_KEY}: ${desired}`;
+    replaced = true;
+    break;
+  }
+  if (!replaced) {
+    lines.splice(lastTopLevel + 1, 0, `${MODEL_INVOCATION_KEY}: ${desired}`);
+  }
+  return lines.join(eol);
+}
+
+// src/host/catalog.ts
+import path3 from "node:path";
+
+// src/shared/types.ts
+var SOURCE_RANK = {
+  "workspace-dsh": 100,
+  "workspace-agents": 200,
+  "custom": 300,
+  "global-dsh": 400,
+  "global-agents": 500,
+  builtin: 600,
+  extension: 250
+};
+var SOURCE_CATEGORY = {
+  "workspace-dsh": "workspace",
+  "workspace-agents": "workspace",
+  custom: "global",
+  "global-dsh": "global",
+  "global-agents": "global",
+  builtin: "builtin",
+  extension: "extension"
+};
+
+// src/host/enablement/resolve.ts
+function resolveEnablement(input) {
+  const { row } = input;
+  const override = input.override ?? "default";
+  const globalEnabled = row.modelInvocable;
+  let effectiveEnabled;
+  if (override === "enabled") effectiveEnabled = true;
+  else if (override === "disabled") effectiveEnabled = false;
+  else effectiveEnabled = globalEnabled;
+  const fileWritable = row.hasFile && !row.linked;
+  const overrideWritable = override === "disabled" || row.hasFile;
+  let reason = null;
+  if (!overrideWritable) reason = "providerBacked";
+  else if (!row.hasFile) reason = "noFile";
+  return {
+    override,
+    effectiveEnabled,
+    userOnly: !row.modelInvocable && row.userInvocable,
+    fileWritable,
+    overrideWritable,
+    reason
+  };
+}
+function decorateRow(row, resolved) {
+  return {
+    ...row,
+    globalModelInvocable: row.modelInvocable,
+    globalUserInvocable: row.userInvocable,
+    override: resolved.override,
+    effectiveEnabled: resolved.effectiveEnabled,
+    userOnly: resolved.userOnly,
+    fileWritable: resolved.fileWritable,
+    overrideWritable: resolved.overrideWritable,
+    reason: resolved.reason
+  };
+}
+
+// src/host/scan/merge.ts
+var CATEGORY_ORDER = ["workspace", "extension", "global", "builtin"];
+function compareRows(a, b) {
+  const byCategory = CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category);
+  if (byCategory !== 0) return byCategory;
+  const byName = a.name.localeCompare(b.name);
+  if (byName !== 0) return byName;
+  return a.rank - b.rank;
+}
+function fromProvided(provided) {
+  return {
+    name: provided.name,
+    description: provided.description,
+    whenToUse: provided.whenToUse,
+    path: provided.path,
+    dir: provided.dir,
+    source: provided.source,
+    category: SOURCE_CATEGORY[provided.source] ?? "builtin",
+    rank: SOURCE_RANK[provided.source] ?? 600,
+    provider: provided.provider,
+    hasFile: provided.path !== null,
+    linked: false,
+    modelInvocable: provided.modelInvocable,
+    userInvocable: provided.userInvocable,
+    workspaceRoot: null,
+    workspaceName: null,
+    shadowedBy: null,
+    root: null
+  };
+}
+function mergeRows(input) {
+  const collected = [...input.scanned];
+  for (const provided of input.provided ?? []) collected.push(fromProvided(provided));
+  const winnerByName = /* @__PURE__ */ new Map();
+  for (const row of collected) {
+    const current = winnerByName.get(row.name);
+    if (current === void 0 || row.rank < current.rank) winnerByName.set(row.name, row);
+  }
+  const merged = collected.map((row) => {
+    const winner = winnerByName.get(row.name);
+    const shadowedBy = winner !== void 0 && winner !== row ? winner.source : null;
+    return { ...row, shadowedBy };
+  });
+  merged.sort(compareRows);
+  return merged;
+}
+
+// src/host/scan/roots.ts
+import path from "node:path";
+function makeSpec(source, root, workspaceRoot) {
+  return {
+    source,
+    category: SOURCE_CATEGORY[source],
+    rank: SOURCE_RANK[source],
+    root: path.resolve(root),
+    workspaceRoot
+  };
+}
+function resolveRoots(input) {
+  const specs = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (spec) => {
+    const key = `${spec.source}\0${spec.root}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    specs.push(spec);
+  };
+  if (input.workspaceRoot !== null && input.workspaceRoot !== "") {
+    push(makeSpec("workspace-dsh", path.join(input.workspaceRoot, ".dsh", "skills"), input.workspaceRoot));
+    push(makeSpec("workspace-agents", path.join(input.workspaceRoot, ".agents", "skills"), input.workspaceRoot));
+  }
+  for (const dir of input.customSkillDirs) {
+    if (typeof dir !== "string" || dir.trim() === "") continue;
+    push(makeSpec("custom", dir.trim(), null));
+  }
+  if (input.dshHome !== null && input.dshHome !== "") {
+    push(makeSpec("global-dsh", path.join(input.dshHome, "skills"), null));
+  }
+  if (input.agentsHome !== null && input.agentsHome !== "") {
+    push(makeSpec("global-agents", path.join(input.agentsHome, "skills"), null));
+  }
+  specs.sort((a, b) => a.rank - b.rank || a.root.localeCompare(b.root));
+  return specs;
+}
+async function resolveProjectRoot(workspaceRoot) {
+  if (typeof workspaceRoot !== "string" || workspaceRoot === "") return "";
+  const { stat: stat6 } = await import("node:fs/promises");
+  const start = path.resolve(workspaceRoot);
+  const exists = async (candidate) => {
+    try {
+      await stat6(candidate);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let cursor = start;
+  for (let depth = 0; depth < 64; depth += 1) {
+    if (await exists(path.join(cursor, ".git"))) return cursor;
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  return start;
+}
+
+// src/host/scan/scan-root.ts
+import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
+import path2 from "node:path";
+var SKILL_FILE = "SKILL.md";
+function oneLine(value) {
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/g, " ").trim();
+}
+function truncate(value, limit) {
+  if (value.length <= limit) return value;
+  return `${value.slice(0, Math.max(0, limit - 3))}...`;
+}
+async function isSymlinked(target) {
+  try {
+    const real = await realpath(target);
+    return path2.resolve(real).toLowerCase() !== path2.resolve(target).toLowerCase();
+  } catch {
+    return false;
+  }
+}
+async function readInstruction(instructionPath, name2, dir, spec) {
+  let text;
+  try {
+    text = await readFile(instructionPath, "utf8");
+  } catch (error) {
+    return { warning: `Cannot read ${instructionPath}: ${describeError(error)}` };
+  }
+  const parsed = parseFrontmatter(text);
+  const description = oneLine(parsed.data["description"]);
+  if (description === "") {
+    return { warning: `Skipping ${instructionPath}: frontmatter description is missing or empty` };
+  }
+  const invocation = invocationOf(parsed.data);
+  if (!invocation.valid) {
+    return {
+      warning: `Skipping ${instructionPath}: unreadable disable-model-invocation or user-invocable value`
+    };
+  }
+  const whenToUseRaw = oneLine(parsed.data["whenToUse"]);
+  return {
+    row: {
+      name: name2,
+      description: truncate(description, DESCRIPTION_MAX),
+      whenToUse: whenToUseRaw === "" ? null : truncate(whenToUseRaw, DESCRIPTION_MAX),
+      path: instructionPath,
+      dir,
+      source: spec.source,
+      category: spec.category,
+      rank: spec.rank,
+      provider: "filesystem",
+      hasFile: true,
+      linked: await isSymlinked(instructionPath),
+      modelInvocable: invocation.modelInvocable,
+      userInvocable: invocation.userInvocable,
+      workspaceRoot: spec.workspaceRoot,
+      workspaceName: spec.workspaceRoot === null ? null : path2.basename(spec.workspaceRoot),
+      shadowedBy: null,
+      root: spec.root
+    }
+  };
+}
+async function frontmatterName(instructionPath) {
+  try {
+    const parsed = parseFrontmatter(await readFile(instructionPath, "utf8"));
+    const value = parsed.data["name"];
+    return typeof value === "string" ? value.trim() : "";
+  } catch {
+    return "";
+  }
+}
+async function isDirectory(absolute, linked) {
+  try {
+    const info = linked ? await stat(absolute) : await lstat(absolute);
+    return info.isDirectory();
+  } catch {
+    return false;
+  }
+}
+async function scanRoot(spec) {
+  const rows = [];
+  const warnings = [];
+  let entries;
+  try {
+    entries = await readdir(spec.root, { withFileTypes: true });
+  } catch (error) {
+    if (!isMissing(error)) warnings.push(`Cannot read skill root ${spec.root}: ${describeError(error)}`);
+    return { rows, warnings };
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
+    const absolute = path2.join(spec.root, entry.name);
+    const link = entry.isSymbolicLink();
+    try {
+      if (entry.isDirectory() || link) {
+        if (!await isDirectory(absolute, true)) continue;
+        const instructionPath = path2.join(absolute, SKILL_FILE);
+        let info;
+        try {
+          info = await stat(instructionPath);
+        } catch {
+          continue;
+        }
+        if (!info.isFile()) continue;
+        let name2 = entry.name;
+        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name2)) {
+          const declared = await frontmatterName(instructionPath);
+          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(declared)) {
+            warnings.push(`Skipping ${instructionPath}: "${entry.name}" is not a valid kebab-case skill name`);
+            continue;
+          }
+          name2 = declared;
+        }
+        const result = await readInstruction(instructionPath, name2, absolute, spec);
+        if ("row" in result) rows.push(result.row);
+        else warnings.push(result.warning);
+        continue;
+      }
+      if (entry.isFile() && /\.md$/i.test(entry.name)) {
+        const bare = entry.name.replace(/\.md$/i, "");
+        if (bare.toLowerCase() === "skill") continue;
+        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(bare)) {
+          warnings.push(`Skipping ${absolute}: "${bare}" is not a valid kebab-case skill name`);
+          continue;
+        }
+        const result = await readInstruction(absolute, bare, null, spec);
+        if ("row" in result) rows.push(result.row);
+        else warnings.push(result.warning);
+      }
+    } catch (error) {
+      warnings.push(`Cannot scan ${absolute}: ${describeError(error)}`);
+    }
+  }
+  return { rows, warnings };
+}
+function isMissing(error) {
+  return typeof error === "object" && error !== null && error.code === "ENOENT";
+}
+function describeError(error) {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+// src/host/catalog.ts
+var SOURCE_LABELS = {
+  "workspace-dsh": { zh: "\u5F53\u524D\u5DE5\u4F5C\u533A .dsh/skills", en: "Workspace .dsh/skills" },
+  "workspace-agents": { zh: "\u5F53\u524D\u5DE5\u4F5C\u533A .agents/skills", en: "Workspace .agents/skills" },
+  custom: { zh: "\u81EA\u5B9A\u4E49\u76EE\u5F55", en: "Custom directories" },
+  "global-dsh": { zh: "\u5168\u5C40 ~/.dsh/skills", en: "Global ~/.dsh/skills" },
+  "global-agents": { zh: "\u5168\u5C40 ~/.agents/skills", en: "Global ~/.agents/skills" },
+  builtin: { zh: "DSH \u5185\u7F6E", en: "DSH built-in" },
+  extension: { zh: "\u62D3\u5C55", en: "Extensions" }
+};
+function createCatalog(deps) {
+  const workspaceRows = async (activeRoot) => {
+    const { stat: stat6 } = await import("node:fs/promises");
+    const seen = /* @__PURE__ */ new Set();
+    const rows = [];
+    for (const entry of deps.listWorkspaces()) {
+      const root = path3.resolve(entry.root);
+      const key = root.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const exists = await stat6(root).then((info) => info.isDirectory()).catch(() => false);
+      rows.push({
+        root,
+        name: entry.name !== "" ? entry.name : path3.basename(root) || root,
+        active: key === activeRoot.toLowerCase(),
+        missing: !exists
+      });
+    }
+    if (!seen.has(activeRoot.toLowerCase())) {
+      const exists = await stat6(activeRoot).then((info) => info.isDirectory()).catch(() => false);
+      rows.unshift({ root: activeRoot, name: path3.basename(activeRoot) || activeRoot, active: true, missing: !exists });
+    }
+    rows.sort((a, b) => Number(b.active) - Number(a.active));
+    return rows;
+  };
+  const build = async (workspaceRoot) => {
+    const warnings = [];
+    const projectRoot = await resolveProjectRoot(workspaceRoot);
+    const roots = resolveRoots({
+      dshHome: deps.dshHome,
+      agentsHome: deps.agentsHome,
+      customSkillDirs: deps.customSkillDirs(),
+      workspaceRoot: projectRoot === "" ? workspaceRoot : projectRoot
+    });
+    const scanned = [];
+    const rootBySource = /* @__PURE__ */ new Map();
+    for (const spec of roots) {
+      rootBySource.set(spec.source, spec.root);
+      const result = await scanRoot(spec);
+      scanned.push(...result.rows);
+      warnings.push(...result.warnings);
+    }
+    const provided = await deps.providedRows(workspaceRoot);
+    const merged = mergeRows({ scanned, provided: provided.rows });
+    const grouped = /* @__PURE__ */ new Map();
+    for (const row of merged) {
+      const override = deps.store.get(workspaceRoot, row.name);
+      const decorated = decorateRow(row, resolveEnablement({ row, override }));
+      const bucket = grouped.get(row.source);
+      if (bucket === void 0) grouped.set(row.source, [decorated]);
+      else bucket.push(decorated);
+    }
+    const present = /* @__PURE__ */ new Set();
+    for (const bucket of grouped.values()) for (const skill of bucket) present.add(skill.name);
+    for (const record of deps.store.recordsFor(workspaceRoot)) {
+      if (record.value !== "disabled" || present.has(record.name)) continue;
+      const skillPath = typeof record.path === "string" ? record.path : null;
+      const rebuilt = {
+        name: record.name,
+        description: typeof record.description === "string" && record.description !== "" ? record.description : `Skill ${record.name}`,
+        whenToUse: typeof record.whenToUse === "string" ? record.whenToUse : null,
+        path: skillPath,
+        dir: skillPath === null ? null : path3.dirname(skillPath),
+        source: "builtin",
+        category: "builtin",
+        rank: SOURCE_RANK["builtin"] ?? 600,
+        provider: typeof record.provider === "string" && record.provider !== "" ? record.provider : "unknown",
+        hasFile: skillPath !== null,
+        linked: false,
+        modelInvocable: false,
+        userInvocable: false,
+        workspaceRoot: null,
+        workspaceName: null,
+        shadowedBy: null,
+        root: null,
+        globalModelInvocable: false,
+        globalUserInvocable: false,
+        override: "disabled",
+        effectiveEnabled: false,
+        userOnly: false,
+        fileWritable: false,
+        // Enabling here needs a readable body the shadow provider can serve.
+        overrideWritable: skillPath !== null,
+        reason: skillPath === null ? "providerBacked" : null
+      };
+      present.add(record.name);
+      const bucket = grouped.get("builtin");
+      if (bucket === void 0) grouped.set("builtin", [rebuilt]);
+      else bucket.push(rebuilt);
+    }
+    const groups = [];
+    for (const [source, skills] of grouped) {
+      const rank = SOURCE_RANK[source] ?? 600;
+      groups.push({
+        source,
+        category: skills[0]?.category ?? "global",
+        rank,
+        root: rootBySource.get(source) ?? null,
+        label: SOURCE_LABELS[source] ?? { zh: source, en: source },
+        skills: [...skills].sort((a, b) => a.name.localeCompare(b.name))
+      });
+    }
+    groups.sort((a, b) => a.rank - b.rank || a.source.localeCompare(b.source));
+    let total = 0;
+    let enabled = 0;
+    for (const group of groups) {
+      for (const skill of group.skills) {
+        total += 1;
+        if (skill.effectiveEnabled) enabled += 1;
+      }
+    }
+    return {
+      complete: provided.complete,
+      workspace: workspaceRoot,
+      workspaces: await workspaceRows(workspaceRoot),
+      stats: { total, enabled, disabled: total - enabled },
+      groups,
+      warnings
+    };
+  };
+  const find = async (workspaceRoot, name2, skillPath) => {
+    const payload = await build(workspaceRoot);
+    for (const group of payload.groups) {
+      for (const skill of group.skills) {
+        if (skill.name !== name2) continue;
+        if (skillPath !== void 0 && skill.path !== skillPath) continue;
+        return skill;
+      }
+    }
+    return void 0;
+  };
+  return { build, find, workspaces: workspaceRows };
+}
+
+// src/host/enablement/provider.ts
+import path4 from "node:path";
+var DISABLED_DESCRIPTION = "Disabled for this workspace by the skill manager.";
+function isOverrideLocator(value) {
+  return typeof value === "object" && value !== null && value.kind === "override";
+}
+function invocationOff() {
+  return { modelInvocable: false, userInvocable: false };
+}
+function invocationOn() {
+  return { modelInvocable: true, userInvocable: true };
+}
+function disabledCandidate(name2, workspaceRoot) {
+  return {
+    name: name2,
+    description: DISABLED_DESCRIPTION,
+    invocation: invocationOff(),
+    source: "runtime",
+    provider: OVERRIDE_PROVIDER_NAME,
+    rank: OVERRIDE_RANK,
+    locator: { kind: "override", name: name2, value: "disabled", filePath: null, workspaceRoot }
+  };
+}
+function enabledCandidate(name2, body, workspaceRoot) {
+  const candidate = {
+    name: name2,
+    description: body.description,
+    invocation: invocationOn(),
+    source: "runtime",
+    provider: OVERRIDE_PROVIDER_NAME,
+    rank: OVERRIDE_RANK,
+    locator: { kind: "override", name: name2, value: "enabled", filePath: body.path, workspaceRoot },
+    path: body.path,
+    resourceBase: { kind: "directory", path: path4.dirname(body.path) }
+  };
+  if (typeof body.whenToUse === "string" && body.whenToUse !== "") {
+    return { ...candidate, whenToUse: body.whenToUse };
+  }
+  return candidate;
+}
+function registerOverrideProvider(ctx, options) {
+  const { store, readSkill, ready, warn } = options;
+  let control = null;
+  const provider = {
+    name: OVERRIDE_PROVIDER_NAME,
+    async list(lookup) {
+      const cwd = lookup.cwd;
+      if (typeof cwd !== "string" || cwd === "") return [];
+      try {
+        await ready;
+      } catch {
+      }
+      const entries = store.entriesFor(cwd);
+      if (entries.size === 0) return [];
+      const root = path4.resolve(cwd);
+      const candidates = [];
+      for (const [name2, value] of entries) {
+        if (value === "disabled") {
+          candidates.push(disabledCandidate(name2, root));
+          continue;
+        }
+        const filePath = await findInstructionFile(root, name2);
+        if (filePath === null) {
+          warn(`skill-manager-overrides: cannot enable "${name2}": no instruction file found in ${root}`);
+          continue;
+        }
+        const body = await readSkill(name2, filePath);
+        if (body === void 0) {
+          warn(`skill-manager-overrides: cannot enable "${name2}": the instruction file is unreadable`);
+          continue;
+        }
+        candidates.push(enabledCandidate(name2, body, root));
+      }
+      return candidates;
+    },
+    async get(candidate) {
+      const locator = candidate.locator;
+      if (!isOverrideLocator(locator)) return void 0;
+      if (locator.value === "disabled" || locator.filePath === null) return void 0;
+      const body = await readSkill(locator.name, locator.filePath);
+      if (body === void 0) return void 0;
+      return {
+        name: locator.name,
+        description: body.description,
+        content: body.content,
+        invocation: invocationOn(),
+        source: "runtime",
+        provider: OVERRIDE_PROVIDER_NAME,
+        path: locator.filePath,
+        resourceBase: { kind: "directory", path: path4.dirname(locator.filePath) }
+      };
+    }
+  };
+  const dispose = ctx.skills.registerProvider((registrationControl) => {
+    control = registrationControl;
+    return provider;
+  });
+  return {
+    dispose,
+    invalidate: () => {
+      try {
+        control?.invalidate();
+      } catch (error) {
+        warn(`skill-manager-overrides: invalidate failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  };
+}
+async function findInstructionFile(workspaceRoot, name2) {
+  const { stat: stat6 } = await import("node:fs/promises");
+  const homes = [process.env["DSH_HOME"], process.env["DSH_AGENTS_HOME"]].filter(
+    (value) => typeof value === "string" && value !== ""
+  );
+  const roots = [
+    path4.join(workspaceRoot, ".dsh", "skills"),
+    path4.join(workspaceRoot, ".agents", "skills"),
+    ...homes.flatMap((home) => [path4.join(home, "skills"), path4.join(home, ".agents", "skills")])
+  ];
+  for (const root of roots) {
+    for (const candidate of [path4.join(root, name2, "SKILL.md"), path4.join(root, `${name2}.md`)]) {
+      const info = await stat6(candidate).catch(() => void 0);
+      if (info?.isFile() === true) return candidate;
+    }
+  }
+  return null;
+}
+
+// src/host/cordis.ts
+function getLoader(context) {
+  try {
+    const loader = context.get("loader", false);
+    if (typeof loader === "object" && loader !== null && typeof loader.entries === "function") {
+      return loader;
+    }
+  } catch {
+  }
+  return void 0;
+}
+
+// src/host/routes/index.ts
+import { existsSync } from "node:fs";
+import { mkdir as mkdir2, readFile as readFile3, readdir as readdir3, rename, stat as stat4, writeFile as writeFile2 } from "node:fs/promises";
+import path7 from "node:path";
+
+// src/host/install/sources.ts
+import { readdir as readdir2, readFile as readFile2, stat as stat2 } from "node:fs/promises";
+import path5 from "node:path";
+
+// src/host/archive/zip.ts
+import { inflateRawSync } from "node:zlib";
+var EOCD_SIGNATURE = 101010256;
+var CENTRAL_SIGNATURE = 33639248;
+var LOCAL_SIGNATURE = 67324752;
+var ZIP64_LOCATOR_SIGNATURE = 117853008;
+function findEndOfCentralDirectory(buffer) {
+  const minimum = 22;
+  if (buffer.length < minimum) throw new Error("zip: archive is too small to be valid");
+  const lowerBound = Math.max(0, buffer.length - minimum - 65535);
+  for (let offset = buffer.length - minimum; offset >= lowerBound; offset -= 1) {
+    if (buffer.readUInt32LE(offset) === EOCD_SIGNATURE) return offset;
+  }
+  throw new Error("zip: end-of-central-directory record not found");
+}
+function readZip(buffer, limits = {}) {
+  const effective = {
+    maxEntries: limits.maxEntries ?? ZIP_LIMITS.maxEntries,
+    maxTotalBytes: limits.maxTotalBytes ?? ZIP_LIMITS.maxTotalBytes,
+    maxEntryBytes: limits.maxEntryBytes ?? ZIP_LIMITS.maxEntryBytes
+  };
+  const eocd = findEndOfCentralDirectory(buffer);
+  if (eocd >= 20 && buffer.readUInt32LE(eocd - 20) === ZIP64_LOCATOR_SIGNATURE) {
+    throw new Error("zip: zip64 archives are not supported");
+  }
+  const entryCount = buffer.readUInt16LE(eocd + 10);
+  if (entryCount > effective.maxEntries) {
+    throw new Error(`zip: ${entryCount} entries exceeds the ${effective.maxEntries} entry limit`);
+  }
+  const centralSize = buffer.readUInt32LE(eocd + 12);
+  const centralOffset = buffer.readUInt32LE(eocd + 16);
+  if (centralOffset + centralSize > buffer.length) {
+    throw new Error("zip: central directory lies outside the archive");
+  }
+  const entries = [];
+  let total = 0;
+  let cursor = centralOffset;
+  for (let index = 0; index < entryCount; index += 1) {
+    if (cursor + 46 > buffer.length) throw new Error("zip: truncated central directory entry");
+    if (buffer.readUInt32LE(cursor) !== CENTRAL_SIGNATURE) {
+      throw new Error(`zip: bad central directory signature at entry ${index}`);
+    }
+    const flags = buffer.readUInt16LE(cursor + 8);
+    const method = buffer.readUInt16LE(cursor + 10);
+    const compressedSize = buffer.readUInt32LE(cursor + 20);
+    const uncompressedSize = buffer.readUInt32LE(cursor + 24);
+    const nameLength = buffer.readUInt16LE(cursor + 28);
+    const extraLength = buffer.readUInt16LE(cursor + 30);
+    const commentLength = buffer.readUInt16LE(cursor + 32);
+    const localOffset = buffer.readUInt32LE(cursor + 42);
+    const nameStart = cursor + 46;
+    if (nameStart + nameLength > buffer.length) throw new Error("zip: truncated entry name");
+    const rawName = buffer.toString("utf8", nameStart, nameStart + nameLength);
+    const next = nameStart + nameLength + extraLength + commentLength;
+    const name2 = validateEntryName(rawName);
+    if (!name2.endsWith("/")) {
+      if ((flags & 1) !== 0) throw new Error(`zip: entry "${name2}" is encrypted`);
+      if (uncompressedSize > effective.maxEntryBytes) {
+        throw new Error(`zip: entry "${name2}" exceeds the ${effective.maxEntryBytes} byte limit`);
+      }
+      total += uncompressedSize;
+      if (total > effective.maxTotalBytes) {
+        throw new Error(`zip: expanded size exceeds the ${effective.maxTotalBytes} byte limit`);
+      }
+      const data = inflateEntry(buffer, localOffset, method, compressedSize, uncompressedSize, name2);
+      entries.push({ path: name2, data });
+    }
+    cursor = next;
+  }
+  if (entries.length === 0) throw new Error("zip: archive contains no files");
+  return entries;
+}
+function validateEntryName(rawName) {
+  const name2 = rawName.replace(/\\/g, "/");
+  if (name2.startsWith("/") || /^[A-Za-z]:/.test(name2)) {
+    throw new Error(`zip: entry "${rawName}" uses an absolute path`);
+  }
+  const segments = name2.split("/");
+  if (segments.some((segment) => segment === "..")) {
+    throw new Error(`zip: entry "${rawName}" escapes the archive root`);
+  }
+  return segments.filter((segment) => segment !== "" && segment !== ".").join("/");
+}
+function inflateEntry(buffer, localOffset, method, compressedSize, uncompressedSize, name2) {
+  if (localOffset + 30 > buffer.length) throw new Error(`zip: entry "${name2}" has a bad local header`);
+  if (buffer.readUInt32LE(localOffset) !== LOCAL_SIGNATURE) {
+    throw new Error(`zip: entry "${name2}" has a bad local header signature`);
+  }
+  const localNameLength = buffer.readUInt16LE(localOffset + 26);
+  const localExtraLength = buffer.readUInt16LE(localOffset + 28);
+  const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+  const dataEnd = dataStart + compressedSize;
+  if (dataEnd > buffer.length) throw new Error(`zip: entry "${name2}" is truncated`);
+  const payload = buffer.subarray(dataStart, dataEnd);
+  if (method === 0) return Buffer.from(payload);
+  if (method === 8) {
+    const inflated = inflateRawSync(payload);
+    if (inflated.length !== uncompressedSize) {
+      throw new Error(`zip: entry "${name2}" inflated to an unexpected size`);
+    }
+    return inflated;
+  }
+  throw new Error(`zip: entry "${name2}" uses unsupported compression method ${method}`);
+}
+
+// src/host/install/sources.ts
+var SKILL_FILE2 = "SKILL.md";
+function prepareFromZip(buffer) {
+  const entries = readZip(buffer, ZIP_LIMITS);
+  const warnings = [];
+  const candidates = entries.filter((entry) => path5.posix.basename(entry.path) === SKILL_FILE2).sort((a, b) => a.path.split("/").length - b.path.split("/").length);
+  const chosen = candidates[0];
+  if (chosen === void 0) throw new Error("install: the archive contains no SKILL.md");
+  if (candidates.length > 1) {
+    warnings.push(
+      `install: the archive contains ${candidates.length} SKILL.md files; installed the shallowest at ${chosen.path}`
+    );
+  }
+  const prefix = chosen.path.slice(0, chosen.path.length - SKILL_FILE2.length);
+  const files = entries.filter((entry) => entry.path.startsWith(prefix)).map((entry) => ({ relativePath: entry.path.slice(prefix.length), data: entry.data })).filter((file) => file.relativePath !== "");
+  return { files, source: chosen.path, warnings };
+}
+async function prepareFromFolder(folderPath) {
+  const info = await stat2(folderPath).catch(() => void 0);
+  if (info === void 0 || !info.isDirectory()) {
+    throw new Error(`install: cannot read folder ${folderPath}`);
+  }
+  let root = path5.resolve(folderPath);
+  const direct = path5.join(root, SKILL_FILE2);
+  const hasDirect = await stat2(direct).then((s) => s.isFile()).catch(() => false);
+  if (!hasDirect) {
+    const children = (await readdir2(root, { withFileTypes: true })).filter(
+      (entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules"
+    );
+    const bundles = children.filter(async (entry) => entry.isDirectory());
+    const found = [];
+    for (const entry of bundles) {
+      const candidate = path5.join(root, entry.name, SKILL_FILE2);
+      if (await stat2(candidate).then((s) => s.isFile()).catch(() => false)) found.push(entry.name);
+    }
+    if (found.length === 0) throw new Error(`install: ${folderPath} contains no SKILL.md`);
+    if (found.length > 1) {
+      throw new Error(`install: ${folderPath} contains ${found.length} skill bundles; point at one of them`);
+    }
+    root = path5.join(root, found[0]);
+  }
+  const files = [];
+  const warnings = [];
+  let total = 0;
+  const walk = async (current, prefix) => {
+    const entries = await readdir2(current, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name === ".git" || entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+      const absolute = path5.join(current, entry.name);
+      const relative = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) {
+        await walk(absolute, relative);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const info2 = await stat2(absolute);
+      total += info2.size;
+      if (files.length + 1 > FOLDER_INSTALL_LIMITS.maxFiles) {
+        throw new Error(`install: folder has more than ${FOLDER_INSTALL_LIMITS.maxFiles} files`);
+      }
+      if (total > FOLDER_INSTALL_LIMITS.maxBytes) {
+        throw new Error(`install: folder exceeds the ${FOLDER_INSTALL_LIMITS.maxBytes} byte limit`);
+      }
+      files.push({ relativePath: relative, data: await readFile2(absolute) });
+    }
+  };
+  await walk(root, "");
+  if (!files.some((file) => file.relativePath === SKILL_FILE2)) {
+    throw new Error(`install: ${root} has no SKILL.md at its root`);
+  }
+  return { files, source: root, warnings };
+}
+function parseGithubUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    throw new Error("install: that is not a valid URL");
+  }
+  const host = parsed.hostname.toLowerCase();
+  const segments = parsed.pathname.split("/").filter((segment) => segment !== "");
+  if (host === "raw.githubusercontent.com") {
+    const [owner2, repo2, ref2, ...rest2] = segments;
+    if (owner2 === void 0 || repo2 === void 0 || ref2 === void 0 || rest2.length === 0) {
+      throw new Error("install: raw URL must look like raw.githubusercontent.com/owner/repo/ref/path");
+    }
+    const filePath2 = rest2.join("/");
+    return { owner: owner2, repo: repo2, ref: ref2, skillDir: path5.posix.dirname(filePath2) };
+  }
+  if (host !== "github.com" && host !== "www.github.com") {
+    throw new Error(`install: unsupported host "${host}": only github.com and raw.githubusercontent.com are accepted`);
+  }
+  const [owner, repo, kind, ref, ...rest] = segments;
+  if (owner === void 0 || repo === void 0) throw new Error("install: URL must name an owner and a repository");
+  if (kind !== "blob" && kind !== "tree") {
+    throw new Error("install: URL must be a blob or tree link to SKILL.md");
+  }
+  if (ref === void 0 || rest.length === 0) throw new Error("install: URL must name a branch and a path");
+  const filePath = rest.join("/");
+  const skillDir = filePath.toLowerCase().endsWith("/skill.md") ? path5.posix.dirname(filePath) : filePath;
+  return { owner, repo: repo.replace(/\.git$/i, ""), ref, skillDir };
+}
+var GITHUB_HEADERS = { "user-agent": "dsh-plugin-manager", accept: "application/vnd.github+json" };
+async function prepareFromGithub(url) {
+  const location = parseGithubUrl(url);
+  const warnings = [];
+  const rawBase = `https://raw.githubusercontent.com/${location.owner}/${location.repo}/${location.ref}`;
+  const skillResponse = await fetch(`${rawBase}/${location.skillDir}/SKILL.md`, { headers: GITHUB_HEADERS });
+  if (!skillResponse.ok) {
+    throw new Error(`install: cannot fetch SKILL.md (HTTP ${skillResponse.status})`);
+  }
+  const skillText = Buffer.from(await skillResponse.text(), "utf8");
+  const files = [{ relativePath: SKILL_FILE2, data: skillText }];
+  try {
+    const listingUrl = `https://api.github.com/repos/${location.owner}/${location.repo}/contents/${location.skillDir}?ref=${encodeURIComponent(location.ref)}`;
+    const listingResponse = await fetch(listingUrl, { headers: GITHUB_HEADERS });
+    if (!listingResponse.ok) {
+      warnings.push(`install: could not list sibling files (HTTP ${listingResponse.status}); installed SKILL.md only`);
+    } else {
+      const listing = await listingResponse.json();
+      if (Array.isArray(listing)) {
+        for (const entry of listing) {
+          if (entry["type"] !== "file") continue;
+          const name2 = entry["name"];
+          if (typeof name2 !== "string" || name2 === SKILL_FILE2) continue;
+          const downloadUrl = entry["download_url"];
+          if (typeof downloadUrl !== "string") continue;
+          const fileResponse = await fetch(downloadUrl, { headers: { "user-agent": GITHUB_HEADERS["user-agent"] } });
+          if (!fileResponse.ok) {
+            warnings.push(`install: skipped ${name2} (HTTP ${fileResponse.status})`);
+            continue;
+          }
+          files.push({ relativePath: name2, data: Buffer.from(await fileResponse.arrayBuffer()) });
+        }
+      }
+    }
+  } catch (error) {
+    warnings.push(`install: could not list sibling files (${error instanceof Error ? error.message : String(error)})`);
+  }
+  return { files, source: `github:${location.owner}/${location.repo}/${location.skillDir}`, warnings };
+}
+
+// src/host/install/writer.ts
+import { mkdir, stat as stat3, writeFile } from "node:fs/promises";
+import path6 from "node:path";
+function destinationRoot(request) {
+  if (request.target === "global") return path6.join(request.dshHome, "skills");
+  if (request.workspaceRoot === null) throw new Error("install: a workspace install needs a workspace");
+  return path6.join(request.workspaceRoot, ".dsh", "skills");
+}
+function normalizeSkillFile(files, name2) {
+  const index = files.findIndex((file) => file.relativePath === "SKILL.md");
+  if (index === -1) throw new Error("install: bundle has no SKILL.md");
+  const original = files[index].data.toString("utf8");
+  const parsed = parseFrontmatter(original);
+  const declared = typeof parsed.data["name"] === "string" ? parsed.data["name"].trim() : "";
+  const description = typeof parsed.data["description"] === "string" ? parsed.data["description"].trim() : "";
+  let note = null;
+  if (declared !== name2) note = `install: rewrote frontmatter name "${declared}" to "${name2}"`;
+  const data = { ...parsed.data, name: name2 };
+  if (description === "") data["description"] = `Skill ${name2}`;
+  const rewritten = serializeFrontmatter({ data, body: parsed.body, hasFrontmatter: true });
+  const next = [...files];
+  next[index] = { relativePath: "SKILL.md", data: Buffer.from(rewritten, "utf8") };
+  return { files: next, note };
+}
+async function writeBundle(request) {
+  if (!isSkillName(request.name)) {
+    throw new Error("install: name must be kebab-case");
+  }
+  const root = destinationRoot(request);
+  const destination = path6.join(root, request.name);
+  const existing = await stat3(destination).catch(() => void 0);
+  if (existing !== void 0) {
+    return { installed: [], skipped: [{ name: request.name, reason: "exists" }], warnings: [] };
+  }
+  const { files, note } = normalizeSkillFile(request.bundle.files, request.name);
+  const warnings = [...request.bundle.warnings];
+  if (note !== null) warnings.push(note);
+  await mkdir(destination, { recursive: true });
+  for (const file of files) {
+    const target = path6.resolve(destination, file.relativePath);
+    if (!target.startsWith(path6.resolve(destination) + path6.sep) && target !== path6.resolve(destination)) {
+      throw new Error(`install: refusing to write outside the bundle: ${file.relativePath}`);
+    }
+    await mkdir(path6.dirname(target), { recursive: true });
+    await writeFile(target, file.data);
+  }
+  return {
+    installed: [{ name: request.name, path: path6.join(destination, "SKILL.md") }],
+    skipped: [],
+    warnings
+  };
+}
+
+// src/host/routes/http.ts
+function writeJson(response, status, body) {
+  const payload = JSON.stringify(body);
+  response.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": Buffer.byteLength(payload)
+  });
+  response.end(payload);
+}
+async function readJsonBody(request, maxBytes) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buffer.length;
+    if (total > maxBytes) return null;
+    chunks.push(buffer);
+  }
+  if (total === 0) return null;
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+function queryParam(parameter, name2) {
+  const value = parameter.get(name2);
+  return value === null || value === "" ? void 0 : value;
+}
+var RouteError = class extends Error {
+  status;
+  constructor(status, message) {
+    super(message);
+    this.name = "RouteError";
+    this.status = status;
+  }
+};
+function messageOf(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// src/host/routes/index.ts
+function asWorkspace(raw) {
+  if (typeof raw !== "string" || raw.trim() === "") return void 0;
+  const value = raw.trim();
+  if (!path7.isAbsolute(value)) return void 0;
+  return path7.resolve(value);
+}
+async function resolveWorkspace(deps, raw) {
+  const explicit = asWorkspace(raw);
+  if (explicit !== void 0) return explicit;
+  return deps.defaultWorkspace();
+}
+function createRoutes(deps) {
+  const wrap = (handler) => async (request, response) => {
+    try {
+      await handler(request, response, new URL(request.url ?? "/", "http://localhost"));
+    } catch (error) {
+      if (error instanceof RouteError) {
+        writeJson(response, error.status, { error: error.message });
+        return;
+      }
+      deps.warn(error);
+      writeJson(response, 500, { error: messageOf(error) });
+    }
+  };
+  const list = wrap(async (_request, response, url) => {
+    const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
+    await deps.storeReady;
+    writeJson(response, 200, await deps.catalog.build(workspace));
+  });
+  const workspaces = wrap(async (_request, response, url) => {
+    const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
+    writeJson(response, 200, {
+      workspace,
+      workspaces: await deps.catalog.workspaces(workspace)
+    });
+  });
+  const read = wrap(async (_request, response, url) => {
+    const name2 = queryParam(url.searchParams, "name");
+    const skillPath = queryParam(url.searchParams, "path");
+    if (name2 === void 0 || !isSkillName(name2) || skillPath === void 0) {
+      throw new RouteError(400, "expected ?name=&path=");
+    }
+    const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
+    const skill = await deps.catalog.find(workspace, name2, skillPath);
+    if (skill === void 0) throw new RouteError(404, "skill not found at that path");
+    if (skill.path === null) throw new RouteError(400, "this skill has no editable file");
+    const parsed = parseFrontmatter(await readFile3(skill.path, "utf8"));
+    const payload = {
+      name: skill.name,
+      path: skill.path,
+      description: skill.description,
+      whenToUse: skill.whenToUse,
+      content: parsed.body,
+      fileWritable: skill.fileWritable,
+      overrideWritable: skill.overrideWritable
+    };
+    writeJson(response, 200, payload);
+  });
+  const browse = wrap(async (_request, response, url) => {
+    const requested = queryParam(url.searchParams, "path");
+    const target = requested === void 0 ? process.env["USERPROFILE"] ?? process.env["HOME"] ?? process.cwd() : asWorkspace(requested);
+    if (target === void 0) throw new RouteError(400, "path must be absolute");
+    const info = await stat4(target).catch(() => void 0);
+    if (info === void 0 || !info.isDirectory()) throw new RouteError(404, "not a directory");
+    const entries = [];
+    for (const entry of await readdir3(target, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        entries.push({ name: entry.name, path: path7.join(target, entry.name) });
+        continue;
+      }
+      if (!entry.isSymbolicLink()) continue;
+      const real = await stat4(path7.join(target, entry.name)).catch(() => void 0);
+      if (real?.isDirectory() === true) entries.push({ name: entry.name, path: path7.join(target, entry.name) });
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    const crumbs = [];
+    let cursor = path7.resolve(target);
+    for (; ; ) {
+      crumbs.unshift({ name: path7.basename(cursor) || cursor, path: cursor });
+      const parent = path7.dirname(cursor);
+      if (parent === cursor) break;
+      cursor = parent;
+    }
+    const payload = {
+      path: path7.resolve(target),
+      crumbs,
+      entries,
+      hasSkill: existsSync(path7.join(target, "SKILL.md"))
+    };
+    writeJson(response, 200, payload);
+  });
+  const requireSkill = async (workspace, name2, skillPath) => {
+    if (!isSkillName(name2)) throw new RouteError(400, "name must be kebab-case");
+    if (typeof skillPath !== "string" || skillPath.trim() === "") {
+      throw new RouteError(400, "path is required");
+    }
+    const skill = await deps.catalog.find(workspace, name2, skillPath);
+    if (skill === void 0) throw new RouteError(404, "skill not found at that path");
+    return skill;
+  };
+  const setGlobal = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const { name: name2, path: skillPath, enabled } = body;
+    if (typeof enabled !== "boolean") throw new RouteError(400, "expected { name, path, enabled }");
+    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const skill = await requireSkill(workspace, String(name2), skillPath);
+    if (!skill.fileWritable || skill.path === null) throw new RouteError(400, "this skill has no writable file");
+    const text = await readFile3(skill.path, "utf8");
+    await writeFile2(skill.path, withModelInvocation(text, enabled), "utf8");
+    deps.invalidate();
+    writeJson(response, 200, { ok: true, name: skill.name, path: skill.path, enabled });
+  });
+  const setOverride = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const { name: name2, override } = body;
+    if (!isSkillName(String(name2))) throw new RouteError(400, "name must be kebab-case");
+    if (override !== "enabled" && override !== "disabled" && override !== "default") {
+      throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'");
+    }
+    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    if (override === "enabled") {
+      const skill = await deps.catalog.find(workspace, String(name2));
+      if (skill === void 0) throw new RouteError(404, "skill not found");
+      if (!skill.hasFile) {
+        throw new RouteError(400, "this skill is provider-backed, so it cannot be enabled per workspace");
+      }
+    }
+    const memory = {};
+    if (typeof body["description"] === "string" && body["description"] !== "") {
+      Object.assign(memory, { description: body["description"] });
+    }
+    if (typeof body["whenToUse"] === "string" && body["whenToUse"] !== "") {
+      Object.assign(memory, { whenToUse: body["whenToUse"] });
+    }
+    if (typeof body["provider"] === "string" && body["provider"] !== "") {
+      Object.assign(memory, { provider: body["provider"] });
+    }
+    if (typeof body["path"] === "string" && body["path"] !== "") {
+      Object.assign(memory, { path: body["path"] });
+    }
+    await deps.storeReady;
+    await deps.store.set(workspace, String(name2), override, memory);
+    deps.invalidate();
+    writeJson(response, 200, { ok: true, name: name2, workspace, override });
+  });
+  const create = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const { target, name: name2, description, whenToUse, content } = body;
+    if (target !== "global" && target !== "workspace") throw new RouteError(400, "target must be 'global' or 'workspace'");
+    if (!isSkillName(String(name2))) throw new RouteError(400, "name must be kebab-case");
+    if (typeof description !== "string" || description.trim() === "") throw new RouteError(400, "description is required");
+    const bodyText = typeof content === "string" ? content : "";
+    if (bodyText.length > CONTENT_MAX) throw new RouteError(400, `content exceeds ${CONTENT_MAX} bytes`);
+    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const root = destinationRoot({ target, workspaceRoot: workspace, dshHome: deps.dshHome });
+    const directory = path7.join(root, String(name2));
+    if (existsSync(directory)) throw new RouteError(409, `skill '${String(name2)}' already exists`);
+    await mkdir2(directory, { recursive: true });
+    const data = { name: name2, description: description.trim() };
+    if (typeof whenToUse === "string" && whenToUse.trim() !== "") data["whenToUse"] = whenToUse.trim();
+    const text = serializeFrontmatter({
+      data,
+      body: bodyText === "" ? `# ${String(name2)}
+
+${description.trim()}
+` : bodyText,
+      hasFrontmatter: true
+    });
+    const filePath = path7.join(directory, "SKILL.md");
+    await writeFile2(filePath, text, "utf8");
+    deps.invalidate();
+    writeJson(response, 200, { ok: true, name: name2, path: filePath, root });
+  });
+  const update = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const { name: name2, description, whenToUse, content } = body;
+    if (typeof description !== "string" || description.trim() === "") throw new RouteError(400, "description is required");
+    const bodyText = typeof content === "string" ? content : "";
+    if (bodyText.length > CONTENT_MAX) throw new RouteError(400, `content exceeds ${CONTENT_MAX} bytes`);
+    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const skill = await requireSkill(workspace, String(name2), body["path"]);
+    if (!skill.fileWritable || skill.path === null) throw new RouteError(400, "this skill file cannot be edited");
+    const parsed = parseFrontmatter(await readFile3(skill.path, "utf8"));
+    const data = { ...parsed.data, name: skill.name, description: description.trim() };
+    if (typeof whenToUse === "string" && whenToUse.trim() !== "") data["whenToUse"] = whenToUse.trim();
+    else delete data["whenToUse"];
+    await writeFile2(skill.path, serializeFrontmatter({ data, body: bodyText, hasFrontmatter: true }), "utf8");
+    deps.invalidate();
+    writeJson(response, 200, { ok: true, name: skill.name, path: skill.path });
+  });
+  const remove = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const { name: name2 } = body;
+    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const skill = await requireSkill(workspace, String(name2), body["path"]);
+    if (!skill.hasFile) throw new RouteError(400, "provider-backed skills cannot be deleted here");
+    if (skill.linked) throw new RouteError(400, "linked skills cannot be deleted here");
+    const target = skill.dir ?? skill.path;
+    if (target === null) throw new RouteError(400, "this skill has no file to delete");
+    const trash = path7.join(path7.dirname(target), ".trash");
+    await mkdir2(trash, { recursive: true });
+    const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
+    const moved = path7.join(trash, `${skill.name}-${stamp}`);
+    await rename(target, moved);
+    deps.invalidate();
+    writeJson(response, 200, { ok: true, name: skill.name, trashed: moved });
+  });
+  const install = wrap(async (request, response) => {
+    const body = await readJsonBody(request, INSTALL_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body, or the archive exceeds the size limit");
+    const { target, name: name2, sourceType } = body;
+    if (target !== "global" && target !== "workspace") throw new RouteError(400, "target must be 'global' or 'workspace'");
+    if (!isSkillName(String(name2))) throw new RouteError(400, "name must be kebab-case");
+    if (sourceType !== "github" && sourceType !== "folder" && sourceType !== "zip") {
+      throw new RouteError(400, "sourceType must be 'github', 'folder' or 'zip'");
+    }
+    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    let bundle;
+    try {
+      if (sourceType === "github") {
+        bundle = await prepareFromGithub(String(body["githubUrl"] ?? ""));
+      } else if (sourceType === "folder") {
+        bundle = await prepareFromFolder(String(body["folderPath"] ?? ""));
+      } else {
+        const encoded = typeof body["zipBase64"] === "string" ? body["zipBase64"] : "";
+        if (encoded === "") throw new Error("install: no archive was provided");
+        bundle = prepareFromZip(Buffer.from(encoded, "base64"));
+      }
+    } catch (error) {
+      throw new RouteError(400, messageOf(error));
+    }
+    const result = await writeBundle({
+      target,
+      workspaceRoot: workspace,
+      name: String(name2),
+      bundle,
+      dshHome: deps.dshHome
+    });
+    deps.invalidate();
+    writeJson(response, 200, result);
+  });
+  const health = wrap(async (_request, response) => {
+    writeJson(response, 200, { ok: true, plugin: "skill-manager", version: "0.2.0" });
+  });
+  const table = [
+    { path: ROUTES.health, handler: health },
+    { path: ROUTES.list, handler: list },
+    { path: ROUTES.workspaces, handler: workspaces },
+    { path: ROUTES.read, handler: read },
+    { path: ROUTES.browse, handler: browse },
+    { path: ROUTES.setGlobal, handler: setGlobal },
+    { path: ROUTES.setOverride, handler: setOverride },
+    { path: ROUTES.create, handler: create },
+    { path: ROUTES.update, handler: update },
+    { path: ROUTES.delete, handler: remove },
+    { path: ROUTES.install, handler: install }
+  ];
+  return table.map((route) => ({ kind: "exact", path: route.path, auth: "anonymous", handler: route.handler }));
+}
+
+// src/host/store/override-store.ts
+import { mkdir as mkdir3, open, readFile as readFile4, rename as rename2, stat as stat5, unlink } from "node:fs/promises";
+import path8 from "node:path";
+var FORMAT_VERSION = 1;
+var MAX_FILE_BYTES = 4 * 1024 * 1024;
+function memoryOf(record) {
+  const out = {};
+  if (typeof record.description === "string" && record.description !== "") out["description"] = record.description;
+  if (typeof record.whenToUse === "string" && record.whenToUse !== "") out["whenToUse"] = record.whenToUse;
+  if (typeof record.provider === "string" && record.provider !== "") out["provider"] = record.provider;
+  if (typeof record.path === "string" && record.path !== "") out["path"] = record.path;
+  return out;
+}
+function normalizeWorkspaceRoot(workspaceRoot) {
+  if (typeof workspaceRoot !== "string") return "";
+  const trimmed = workspaceRoot.trim();
+  if (trimmed === "") return "";
+  let resolved;
+  try {
+    resolved = path8.resolve(trimmed);
+  } catch {
+    resolved = trimmed;
+  }
+  const unified = resolved.replace(/\\/g, "/").replace(/\/+$/, "");
+  return process.platform === "win32" ? unified.toLowerCase() : unified;
+}
+function recordKey(workspaceRoot, name2) {
+  return `${normalizeWorkspaceRoot(workspaceRoot)}\0${name2}`;
+}
+var OverrideStore = class {
+  filePath;
+  records = /* @__PURE__ */ new Map();
+  loaded = false;
+  lastError = null;
+  /** Serializes writes so two concurrent toggles cannot interleave. */
+  queue = Promise.resolve();
+  /**
+   * @param options.filePath - where the durable document lives; null keeps it memory-only.
+   */
+  constructor(options) {
+    this.filePath = options.filePath;
+  }
+  /** The most recent load or write problem, for diagnostics. */
+  get error() {
+    return this.lastError;
+  }
+  /**
+   * Read the durable document into memory. Idempotent.
+   *
+   * @returns resolves when the in-memory view matches disk (or an empty view on failure).
+   */
+  async load() {
+    if (this.loaded) return;
+    this.loaded = true;
+    if (this.filePath === null) return;
+    let text;
+    try {
+      const info = await stat5(this.filePath);
+      if (info.size > MAX_FILE_BYTES) {
+        this.lastError = `overrides file is too large (${info.size} bytes)`;
+        return;
+      }
+      text = await readFile4(this.filePath, "utf8");
+    } catch (error) {
+      if (isMissing2(error)) return;
+      this.lastError = messageOf2(error);
+      return;
+    }
+    this.records.clear();
+    for (const record of parseDocument(text)) {
+      this.records.set(recordKey(record.workspaceRoot, record.name), record);
+    }
+  }
+  /**
+   * Read one override.
+   *
+   * @param workspaceRoot - the workspace in view.
+   * @param name - the skill name.
+   * @returns the override value, or undefined when none is recorded.
+   */
+  get(workspaceRoot, name2) {
+    return this.records.get(recordKey(workspaceRoot, name2))?.value;
+  }
+  /**
+   * Record, change or clear one override.
+   *
+   * @param workspaceRoot - the workspace the override belongs to.
+   * @param name - the skill name.
+   * @param value - `default` clears the record; both directions are idempotent.
+   */
+  async set(workspaceRoot, name2, value, memory = {}) {
+    const run = async () => {
+      const key = recordKey(workspaceRoot, name2);
+      if (value === "default") {
+        if (!this.records.delete(key)) return;
+      } else {
+        const existing = this.records.get(key);
+        if (existing !== void 0 && existing.value === value) {
+          const merged = { ...existing, ...withoutUndefined(memory) };
+          if (JSON.stringify(merged) === JSON.stringify(existing)) return;
+          this.records.set(key, merged);
+          await this.flush();
+          return;
+        }
+        this.records.set(key, {
+          workspaceRoot: path8.resolve(workspaceRoot),
+          name: name2,
+          value,
+          ...withoutUndefined(memory)
+        });
+      }
+      await this.flush();
+    };
+    const next = this.queue.then(run, run);
+    this.queue = next.then(() => void 0, () => void 0);
+    return next;
+  }
+  /**
+   * Full override records for one workspace, including the remembered metadata
+   * the catalog needs to rebuild a row that its own override has hidden.
+   *
+   * @param workspaceRoot - the workspace to filter by.
+   * @returns the matching records, empty when nothing is recorded.
+   */
+  recordsFor(workspaceRoot) {
+    const wanted = normalizeWorkspaceRoot(workspaceRoot);
+    const result = [];
+    for (const record of this.records.values()) {
+      if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue;
+      result.push(record);
+    }
+    return result;
+  }
+  /**
+   * Every override, for diagnostics and the provider.
+   *
+   * @returns the recorded overrides in insertion order.
+   */
+  all() {
+    return [...this.records.values()];
+  }
+  /**
+   * Overrides that apply to one workspace.
+   *
+   * @param workspaceRoot - the workspace to filter by.
+   * @returns a name → value map, empty when nothing is recorded.
+   */
+  entriesFor(workspaceRoot) {
+    const wanted = normalizeWorkspaceRoot(workspaceRoot);
+    const result = /* @__PURE__ */ new Map();
+    for (const record of this.records.values()) {
+      if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue;
+      result.set(record.name, record.value);
+    }
+    return result;
+  }
+  /** Write the current view to disk atomically: temp file, fsync, rename. */
+  async flush() {
+    if (this.filePath === null) return;
+    const document = {
+      version: FORMAT_VERSION,
+      overrides: [...this.records.values()].map((record) => ({
+        workspaceRoot: record.workspaceRoot,
+        name: record.name,
+        value: record.value,
+        ...memoryOf(record)
+      }))
+    };
+    const payload = `${JSON.stringify(document, null, 2)}
+`;
+    const directory = path8.dirname(this.filePath);
+    await mkdir3(directory, { recursive: true });
+    const temp = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
+    const handle = await open(temp, "w");
+    try {
+      await handle.writeFile(payload, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    try {
+      await rename2(temp, this.filePath);
+    } catch (error) {
+      await unlink(temp).catch(() => void 0);
+      throw error;
+    }
+  }
+};
+function parseDocument(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (typeof parsed !== "object" || parsed === null) return [];
+  const overrides = parsed.overrides;
+  if (!Array.isArray(overrides)) return [];
+  const records = [];
+  for (const entry of overrides) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const { workspaceRoot, name: name2, value, description, whenToUse, provider, path: skillPath } = entry;
+    if (typeof workspaceRoot !== "string" || workspaceRoot === "") continue;
+    if (typeof name2 !== "string" || name2 === "") continue;
+    if (value !== "enabled" && value !== "disabled") continue;
+    records.push({
+      workspaceRoot,
+      name: name2,
+      value,
+      ...typeof description === "string" && description !== "" ? { description } : {},
+      ...typeof whenToUse === "string" && whenToUse !== "" ? { whenToUse } : {},
+      ...typeof provider === "string" && provider !== "" ? { provider } : {},
+      ...typeof skillPath === "string" && skillPath !== "" ? { path: skillPath } : {}
+    });
+  }
+  return records;
+}
+function withoutUndefined(memory) {
+  const out = {};
+  if (typeof memory.description === "string" && memory.description !== "") out["description"] = memory.description;
+  if (typeof memory.whenToUse === "string" && memory.whenToUse !== "") out["whenToUse"] = memory.whenToUse;
+  if (typeof memory.provider === "string" && memory.provider !== "") out["provider"] = memory.provider;
+  if (typeof memory.path === "string" && memory.path !== "") out["path"] = memory.path;
+  return out;
+}
+function isMissing2(error) {
+  return typeof error === "object" && error !== null && error.code === "ENOENT";
+}
+function messageOf2(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// src/host/index.ts
+var name = "skill-manager";
+var inject = ["webServer", "skills", "sessions", "workspaceRegistry"];
+function resolveHome(explicit, envName, folder) {
+  if (typeof explicit === "string" && explicit !== "") return explicit;
+  const fromEnv = process.env[envName];
+  if (typeof fromEnv === "string" && fromEnv !== "") return fromEnv;
+  return path9.join(homedir(), folder);
+}
+function messageOf3(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function apply(ctx, config = {}) {
+  if (config.enabled === false) return;
+  const dshHome = resolveHome(config.dshHome, "DSH_HOME", ".dsh");
+  const agentsHome = resolveHome(config.agentsHome, "DSH_AGENTS_HOME", ".agents");
+  const warn = (error) => {
+    try {
+      ctx.logger?.warn(error);
+    } catch {
+    }
+  };
+  const store = new OverrideStore({ filePath: path9.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
+  const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf3(error)}`));
+  const customSkillDirs = () => {
+    const collected = /* @__PURE__ */ new Set();
+    for (const dir of config.customSkillDirs ?? []) {
+      if (typeof dir === "string" && dir.trim() !== "") collected.add(dir.trim());
+    }
+    const loader = getLoader(ctx);
+    for (const entry of loader?.entries() ?? []) {
+      if (entry.name !== "@deepseek-ai/dsh-skill-filesystem") continue;
+      const dirs = entry.config?.customSkillDirs;
+      if (!Array.isArray(dirs)) continue;
+      for (const dir of dirs) if (typeof dir === "string" && dir !== "") collected.add(dir);
+    }
+    return [...collected];
+  };
+  const listWorkspaces = () => {
+    const rows = [];
+    const seen = /* @__PURE__ */ new Set();
+    const push = (root, title) => {
+      if (typeof root !== "string" || root === "") return;
+      const key = root.replace(/[\\/]+$/, "").toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      rows.push({ root, name: typeof title === "string" && title !== "" ? title : path9.basename(root) });
+    };
+    try {
+      for (const workspace of ctx.workspaceRegistry?.list() ?? []) push(workspace.path, workspace.title);
+    } catch (error) {
+      warn(`skill-manager: cannot list workspaces: ${messageOf3(error)}`);
+    }
+    try {
+      for (const session of ctx.sessions?.list() ?? []) push(session.header?.cwd, void 0);
+    } catch {
+    }
+    return rows;
+  };
+  const defaultWorkspace = () => {
+    for (const row of listWorkspaces()) {
+      if (path9.isAbsolute(row.root)) return path9.resolve(row.root);
+    }
+    return process.cwd();
+  };
+  const providedRows = async (workspaceRoot) => {
+    try {
+      const snapshot = await ctx.skills.snapshot({ cwd: workspaceRoot });
+      const rows = [];
+      for (const skill of snapshot.skills) {
+        if (skill.provider === "filesystem" || skill.provider === "skill-manager-overrides") continue;
+        rows.push({
+          name: skill.name,
+          description: skill.description,
+          whenToUse: skill.whenToUse ?? null,
+          path: skill.path ?? null,
+          dir: skill.resourceBase?.kind === "directory" ? skill.resourceBase.path : null,
+          source: "builtin",
+          provider: skill.provider,
+          modelInvocable: skill.invocation.modelInvocable,
+          userInvocable: skill.invocation.userInvocable
+        });
+      }
+      return { rows, complete: snapshot.complete };
+    } catch (error) {
+      warn(`skill-manager: registry snapshot failed: ${messageOf3(error)}`);
+      return { rows: [], complete: false };
+    }
+  };
+  const catalog = createCatalog({
+    dshHome,
+    agentsHome,
+    customSkillDirs,
+    store,
+    providedRows,
+    listWorkspaces,
+    warn
+  });
+  let provider = null;
+  const invalidate = () => {
+    try {
+      provider?.invalidate();
+    } catch (error) {
+      warn(`skill-manager: invalidate failed: ${messageOf3(error)}`);
+    }
+    try {
+      ctx.emit("skills/change");
+    } catch {
+    }
+  };
+  const readSkill = async (skillName, filePath) => {
+    try {
+      const { readFile: readFile5 } = await import("node:fs/promises");
+      const parsed = parseFrontmatter(await readFile5(filePath, "utf8"));
+      const rawDescription = parsed.data["description"];
+      const description = typeof rawDescription === "string" && rawDescription.trim() !== "" ? rawDescription.trim() : skillName;
+      const rawWhenToUse = parsed.data["whenToUse"] ?? parsed.data["when-to-use"];
+      const whenToUse = typeof rawWhenToUse === "string" && rawWhenToUse.trim() !== "" ? rawWhenToUse.trim() : void 0;
+      return { description, whenToUse, content: parsed.body, path: filePath };
+    } catch (error) {
+      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf3(error)}`);
+      return void 0;
+    }
+  };
+  ctx.effect(() => {
+    try {
+      provider = registerOverrideProvider(
+        { skills: ctx.skills },
+        { store, readSkill, ready: storeReady, warn }
+      );
+    } catch (error) {
+      warn(`skill-manager: override provider registration failed: ${messageOf3(error)}`);
+      provider = null;
+    }
+    return () => {
+      try {
+        provider?.dispose();
+      } catch {
+      }
+      provider = null;
+    };
+  }, "skill-manager: override provider");
+  ctx.effect(() => {
+    const routes = createRoutes({
+      catalog,
+      store,
+      storeReady,
+      dshHome,
+      agentsHome,
+      defaultWorkspace,
+      invalidate,
+      warn
+    });
+    const disposers = routes.map((route) => ctx.webServer.register(route));
+    return () => {
+      for (const dispose of disposers.splice(0)) dispose();
+    };
+  }, "skill-manager: routes");
+}
+var index_default = { name, inject, apply };
+export {
+  apply,
+  index_default as default,
+  inject,
+  name
+};

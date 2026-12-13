@@ -1,0 +1,9 @@
+{
+  "meta": {
+    "title": "Skill manager",
+    "description": "Browse every harness skill by source, install one from GitHub, a local folder, or a ZIP archive, and override enablement per workspace."
+  },
+  "entry": {
+    "label": "Skill manager"
+  }
+}

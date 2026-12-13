@@ -1,0 +1,75 @@
+{
+  "name": "dsh-plugin-manager",
+  "version": "0.2.0",
+  "description": "Skill manager for DeepSeek Harness: browse every skill by source, install from GitHub, a local folder, or a ZIP archive, and override enablement per workspace.",
+  "type": "module",
+  "license": "MIT",
+  "author": "RedMore",
+  "homepage": "https://github.com/RedMore/dsh-plugin-manager#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RedMore/dsh-plugin-manager.git"
+  },
+  "bugs": {
+    "url": "https://github.com/RedMore/dsh-plugin-manager/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "skills",
+    "skill-manager",
+    "cordis"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "dist/host/index.js",
+  "icon": "icon.svg",
+  "exports": {
+    ".": "./dist/host/index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "dist/**/*.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "react": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "esbuild": "^0.25.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.7.3"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "build:test": "node scripts/build-tests.mjs",
+    "test": "node scripts/build-tests.mjs && node --test dist-test/unit.test.mjs dist-test/render.test.mjs",
+    "verify": "npm run typecheck && npm run build && npm run test"
+  }
+}

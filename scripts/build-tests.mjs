@@ -1,0 +1,31 @@
+/**
+ * Build the unit- and render-test bundles.
+ *
+ * The tests import the TypeScript sources, which Node cannot execute directly.
+ * This bundles each suite into plain ESM first, then `node --test` runs them.
+ */
+
+import { build } from 'esbuild'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+const suites = ['unit.test.mjs', 'render.test.mjs']
+
+for (const suite of suites) {
+  const outfile = path.join(root, 'dist-test', suite.replace(/\.mjs$/, '.mjs'))
+  await build({
+    entryPoints: [path.join(root, 'tests', suite)],
+    outfile,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    target: 'node20',
+    // React stays external so the test uses the installed single copy.
+    external: ['node:*', 'react', 'react-dom', 'react/jsx-runtime', 'react-dom/server'],
+    jsx: 'automatic',
+    logLevel: 'warning',
+  })
+  console.log(`built dist-test/${path.basename(outfile)}`)
+}

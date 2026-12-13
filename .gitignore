@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Test bundle: generated from tests/ by scripts/build-tests.mjs
+dist-test/
+
+# Local visual-regression output (screenshots, throwaway HTML)
+.preview/
+
+# Editor and OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+npm-debug.log*
+
+# Note: dist/ and client.js are intentionally tracked.
+# DeepSeek Harness loads the built artifacts, and installing this plugin from a
+# git URL must not require a build step on the user's machine.
+
+# Local-only files: never commit these.
+.env
+.env.*
+.npmrc
+*.pem
+*.key

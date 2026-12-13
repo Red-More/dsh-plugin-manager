@@ -1,0 +1,209 @@
+/**
+ * Types shared by the Host half, the browser half and the tests.
+ *
+ * This module is the single source of truth for the wire contract: any change
+ * to a skill row, a catalog payload or a route body starts here, so the two
+ * halves cannot drift apart silently.
+ *
+ * @module dsh-plugin-manager/shared/types
+ */
+
+/** Where a skill came from. Ordered by precedence in `SOURCE_RANK`. */
+export type SkillSource =
+  | 'workspace-dsh'
+  | 'workspace-agents'
+  | 'custom'
+  | 'global-dsh'
+  | 'global-agents'
+  | 'builtin'
+  | 'extension'
+
+/** The four filter buckets the UI offers. */
+export type SkillCategory = 'workspace' | 'global' | 'builtin' | 'extension'
+
+/** Kebab-case skill identifier. */
+export type SkillName = string
+
+/** Precedence: a lower rank wins a duplicate name. */
+export const SOURCE_RANK: Readonly<Record<SkillSource, number>> = {
+  'workspace-dsh': 100,
+  'workspace-agents': 200,
+  'custom': 300,
+  'global-dsh': 400,
+  'global-agents': 500,
+  builtin: 600,
+  extension: 250,
+}
+
+/** Which bucket each source belongs to. */
+export const SOURCE_CATEGORY: Readonly<Record<SkillSource, SkillCategory>> = {
+  'workspace-dsh': 'workspace',
+  'workspace-agents': 'workspace',
+  custom: 'global',
+  'global-dsh': 'global',
+  'global-agents': 'global',
+  builtin: 'builtin',
+  extension: 'extension',
+}
+
+/** A per-workspace enablement override. `default` means "no override". */
+export type OverrideValue = 'default' | 'enabled' | 'disabled'
+
+/** The two independent invocation switches the harness understands. */
+export interface InvocationPolicy {
+  readonly modelInvocable: boolean
+  readonly userInvocable: boolean
+}
+
+/** One discovered skill, before enablement is layered on. */
+export interface ScanRow {
+  readonly name: SkillName
+  readonly description: string
+  readonly whenToUse: string | null
+  /** Absolute path to the instruction file, or null for provider-backed skills. */
+  readonly path: string | null
+  /** Absolute bundle directory, or null for a flat file / provider-backed skill. */
+  readonly dir: string | null
+  readonly source: SkillSource
+  readonly category: SkillCategory
+  readonly rank: number
+  /** The provider that owns the body. */
+  readonly provider: string
+  readonly hasFile: boolean
+  /** The instruction path resolves through a symlink. */
+  readonly linked: boolean
+  readonly modelInvocable: boolean
+  readonly userInvocable: boolean
+  readonly workspaceRoot: string | null
+  readonly workspaceName: string | null
+  /** Source label of the row that wins this name, or null when this row wins. */
+  readonly shadowedBy: string | null
+  /** The root directory this row was scanned from, when it came from disk. */
+  readonly root: string | null
+}
+
+/** Why a control is unavailable, as a translation key. */
+export type DisabledReason = 'providerBacked' | 'noFile' | null
+
+/** A scan row plus the two enablement layers, as the browser consumes it. */
+export interface SkillRow extends ScanRow {
+  /** The global layer: what the skill's own frontmatter says. */
+  readonly globalModelInvocable: boolean
+  readonly globalUserInvocable: boolean
+  /** The workspace layer for the workspace being viewed. */
+  readonly override: OverrideValue
+  /** What the model actually gets in this workspace. */
+  readonly effectiveEnabled: boolean
+  /** The skill is user-only: excluded from the model catalog but loadable via `/name`. */
+  readonly userOnly: boolean
+  /** The instruction file can be rewritten (global toggle). */
+  readonly fileWritable: boolean
+  /** A workspace override can take effect (enabling needs a readable body). */
+  readonly overrideWritable: boolean
+  readonly reason: DisabledReason
+}
+
+/** One workspace the harness knows about. */
+export interface WorkspaceEntry {
+  readonly root: string
+  readonly name: string
+  readonly active: boolean
+  /** The registered directory no longer exists on disk. */
+  readonly missing: boolean
+}
+
+/** One source group in the catalog. */
+export interface SkillGroup {
+  readonly source: SkillSource
+  readonly category: SkillCategory
+  readonly rank: number
+  readonly root: string | null
+  readonly label: { readonly zh: string; readonly en: string }
+  readonly skills: readonly SkillRow[]
+}
+
+/** Catalog counters shown in the header. */
+export interface CatalogStats {
+  readonly total: number
+  readonly enabled: number
+  readonly disabled: number
+}
+
+/** `GET /list` response. */
+export interface ListPayload {
+  /** False when some provider failed discovery in this observation. */
+  readonly complete: boolean
+  readonly workspace: string
+  readonly workspaces: readonly WorkspaceEntry[]
+  readonly stats: CatalogStats
+  readonly groups: readonly SkillGroup[]
+  readonly warnings: readonly string[]
+}
+
+/** `GET /read` response. */
+export interface ReadPayload {
+  readonly name: SkillName
+  readonly path: string
+  readonly description: string
+  readonly whenToUse: string | null
+  readonly content: string
+  readonly fileWritable: boolean
+  readonly overrideWritable: boolean
+}
+
+/** `GET /browse` response. */
+export interface BrowsePayload {
+  readonly path: string
+  readonly crumbs: readonly { readonly name: string; readonly path: string }[]
+  readonly entries: readonly { readonly name: string; readonly path: string }[]
+  readonly hasSkill: boolean
+}
+
+/** `POST /install` result. */
+export interface InstallResult {
+  readonly installed: readonly { readonly name: string; readonly path: string }[]
+  readonly skipped: readonly { readonly name: string; readonly reason: string }[]
+  readonly warnings: readonly string[]
+}
+
+/** Which of the four top entries the page shows. */
+export type TopTab = 'extensions' | 'mcp' | 'skills' | 'agents'
+
+/** The scope filter chips. */
+export type ScopeFilter = 'all' | SkillCategory
+
+/** The status filter. */
+export type StatusFilter = 'all' | 'enabled' | 'disabled'
+
+/** One parsed SKILL.md frontmatter document. */
+export interface FrontmatterDocument {
+  readonly data: Record<string, unknown>
+  readonly body: string
+  readonly hasFrontmatter: boolean
+}
+
+/** Normalized boolean reading: `undefined` means the value was not a boolean. */
+export type BooleanReading = boolean | undefined
+
+/**
+ * What is remembered about a skill when an override hides it.
+ *
+ * A workspace `disabled` override can hide a provider-backed skill from the
+ * registry snapshot entirely, which would leave no row to click and therefore no
+ * way to undo it. These fields are optional so an older document still loads and
+ * an unannotated record still works; they exist purely so the panel can rebuild
+ * the row it turned off.
+ */
+export interface OverrideMemory {
+  readonly description?: string | undefined
+  readonly whenToUse?: string | null | undefined
+  readonly provider?: string | undefined
+  readonly path?: string | null | undefined
+}
+
+/** A durable per-workspace override record. */
+export interface OverrideRecord extends OverrideMemory {
+  readonly workspaceRoot: string
+  readonly name: SkillName
+  readonly value: Exclude<OverrideValue, 'default'>
+}

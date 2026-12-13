@@ -1,0 +1,7 @@
+# Bundle patch for the skill manager: inserts its plugin row into the profile
+# roster. The row mounts the Host half (scan, override store, shadow provider,
+# install routes) and the browser half loads from the `./client` export.
+- insert:
+    - id: skill-manager
+      name: 'dsh-plugin-manager'
+      config: {}

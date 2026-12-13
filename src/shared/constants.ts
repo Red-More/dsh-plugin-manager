@@ -1,0 +1,71 @@
+/**
+ * Rules both halves must agree on: the skill-name grammar, the HTTP route
+ * table, and the size limits. Keeping them here means a route rename or a
+ * grammar change is one edit, not two that can diverge.
+ *
+ * @module dsh-plugin-manager/shared/constants
+ */
+
+/** All routes live under this prefix. */
+export const API_PREFIX = '/api/dsh-plugin-manager'
+
+/**
+ * Route table. The Host registers these absolute paths; the browser half calls
+ * them document-relative (without the leading slash) because the GUI is served
+ * under a `<base href>` and a root-absolute URL would escape a sub-path deploy.
+ */
+export const ROUTES = {
+  list: `${API_PREFIX}/list`,
+  read: `${API_PREFIX}/read`,
+  browse: `${API_PREFIX}/browse`,
+  workspaces: `${API_PREFIX}/workspaces`,
+  setGlobal: `${API_PREFIX}/set-global`,
+  setOverride: `${API_PREFIX}/set-override`,
+  create: `${API_PREFIX}/create`,
+  update: `${API_PREFIX}/update`,
+  delete: `${API_PREFIX}/delete`,
+  install: `${API_PREFIX}/install`,
+  health: `${API_PREFIX}/health`,
+} as const
+
+/** A kebab-case skill identity, the only form the harness accepts. */
+export const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+/** True when `value` is a legal skill name. */
+export function isSkillName(value: unknown): value is string {
+  return typeof value === 'string' && SKILL_NAME_RE.test(value)
+}
+
+/** Directory that holds the override store under DSH_HOME. */
+export const STATE_DIR_NAME = 'dsh-plugin-manager'
+
+/** File name of the durable override document. */
+export const OVERRIDE_FILE_NAME = 'overrides.json'
+
+/** The provider name this plugin registers its shadow candidates under. */
+export const OVERRIDE_PROVIDER_NAME = 'skill-manager-overrides'
+
+/**
+ * The shadow provider's rank. Lower wins, and 50 sits above every shipped
+ * source (project 100, custom 300, user 400, bundled 600) so an override can
+ * mask any of them.
+ */
+export const OVERRIDE_RANK = 50
+
+/** JSON body ceiling for ordinary route calls. */
+export const JSON_BODY_MAX = 256 * 1024
+
+/** Body ceiling for an install call, which may carry a base64 archive. */
+export const INSTALL_BODY_MAX = 96 * 1024 * 1024
+
+/** Maximum SKILL.md body a create/update call may submit. */
+export const CONTENT_MAX = 64 * 1024
+
+/** Descriptions longer than this are truncated before reaching the browser. */
+export const DESCRIPTION_MAX = 400
+
+/** Directory copy limits for a folder install. */
+export const FOLDER_INSTALL_LIMITS = { maxFiles: 512, maxBytes: 32 * 1024 * 1024 } as const
+
+/** Archive expansion limits. */
+export const ZIP_LIMITS = { maxEntries: 4096, maxTotalBytes: 200 * 1024 * 1024, maxEntryBytes: 32 * 1024 * 1024 } as const
