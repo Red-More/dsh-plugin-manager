@@ -14,6 +14,7 @@ import type { Api } from './api.js'
 import { countRows, filterGroups } from './catalog-view.js'
 import { FilterRow, SearchBox } from './components/filters.js'
 import { PanelHeader } from './components/header.js'
+import { WorkspaceDisableNotice } from './components/notice-dialog.js'
 import { SkillGroupSection, rowKey } from './components/skill-group.js'
 import { applyCommand, writesOf, type RowCommand } from './components/split-button.js'
 import { TabPlaceholder, TopNav } from './components/top-nav.js'
@@ -35,6 +36,10 @@ export interface SkillManagerPanelProps {
   readonly revision: number
   readonly onOpenDialog: (dialog: DialogState) => void
   readonly onPayload: (payload: ListPayload | undefined) => void
+  /** Whether the workspace-disable notice is enabled in settings. */
+  readonly noticeEnabled: boolean
+  /** Turn the notice off for good. */
+  readonly onSilenceNotice: () => void
 }
 
 /** Counters shown before the first load. */
@@ -66,6 +71,8 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(initialView.collapsed)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
+  /** The workspace-disable notice for the current occurrence. */
+  const [notice, setNotice] = useState(false)
 
   const generation = useRef(0)
   /** The list offset to restore, then the last one seen. */
@@ -229,6 +236,9 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
    */
   const runCommand = useCallback(
     (skill: SkillRow, command: RowCommand): void => {
+      // Explaining the stricter scope right when it was chosen: this is the only
+      // action whose effect can surprise (it also closes `/name`).
+      if (command.override === 'disabled' && props.noticeEnabled) setNotice(true)
       const writes = writesOf(skill, command)
       const skillPath = skill.path
       // Send the row's identity along so a `disabled` override that hides a
@@ -260,7 +270,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
         writes.override === 'default' && writes.global === undefined,
       )
     },
-    [api, mutate, payload],
+    [api, mutate, payload, props.noticeEnabled],
   )
 
 
@@ -393,6 +403,17 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
           )}
         </div>
       </div>
+
+      {notice ? (
+        <WorkspaceDisableNotice
+          tt={tt}
+          onClose={() => setNotice(false)}
+          onSilence={() => {
+            setNotice(false)
+            props.onSilenceNotice()
+          }}
+        />
+      ) : null}
     </div>
   )
 }

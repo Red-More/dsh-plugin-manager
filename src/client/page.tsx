@@ -8,8 +8,9 @@
  * @module dsh-plugin-manager/client/page
  */
 
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { ListPayload } from '../shared/types.js'
+import { mergeSettings, type Settings, type SettingsPatch } from '../shared/settings.js'
 import type { Api } from './api.js'
 import { CreateDialog, ConfirmDeleteDialog, EditDialog } from './components/form-dialogs.js'
 import { SettingsDialog } from './components/settings-dialog.js'
@@ -29,6 +30,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
   const [dialog, setDialog] = useState<DialogState | undefined>(undefined)
   const [payload, setPayload] = useState<ListPayload | undefined>(undefined)
   const [revision, setRevision] = useState(0)
+  const [settings, setSettings] = useState<Settings | undefined>(undefined)
 
   const tt: Translate = useMemo(() => {
     const dictionary = dictionaryFor(locale)
@@ -45,6 +47,40 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
     refresh()
   }, [refresh])
 
+  // The panel needs one preference (whether to explain a workspace disable), so
+  // the page owns the value and the settings dialog reports its saves back here.
+  useEffect(() => {
+    let alive = true
+    api
+      .settings()
+      .then((next) => {
+        if (alive) setSettings(next)
+      })
+      .catch(() => {
+        // Defaults remain in force; the panel still works without the file.
+      })
+    return () => {
+      alive = false
+    }
+  }, [api])
+
+  /** Apply a patch optimistically; a refused write is re-read from the host. */
+  const saveSettings = useCallback(
+    (patch: SettingsPatch): void => {
+      setSettings((current) => (current === undefined ? current : mergeSettings(current, patch)))
+      api
+        .saveSettings(patch)
+        .then((next) => setSettings(next))
+        .catch(() => {
+          void api
+            .settings()
+            .then((next) => setSettings(next))
+            .catch(() => undefined)
+        })
+    },
+    [api],
+  )
+
   const workspace = payload?.workspace
 
   return (
@@ -57,10 +93,12 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
         revision={revision}
         onOpenDialog={setDialog}
         onPayload={setPayload}
+        noticeEnabled={settings === undefined ? true : settings.notices.workspaceDisable}
+        onSilenceNotice={() => saveSettings({ notices: { workspaceDisable: false } })}
       />
 
       {dialog === undefined ? null : dialog.kind === 'settings' ? (
-        <SettingsDialog api={api} tt={tt} onClose={close} />
+        <SettingsDialog api={api} tt={tt} onClose={close} onSaved={setSettings} />
       ) : dialog.kind === 'upload' ? (
         <UploadDialog api={api} tt={tt} payload={payload} onClose={close} onInstalled={refresh} />
       ) : dialog.kind === 'edit' ? (

@@ -313,6 +313,16 @@ var zh = {
   "settings.storageHint": "\u8BBE\u7F6E\u4FDD\u5B58\u5728 DSH \u72B6\u6001\u76EE\u5F55\u7684 settings.json\uFF0C\u91CD\u8F7D\u63D2\u4EF6\u540E\u4F9D\u7136\u6709\u6548\u3002",
   "settings.loadFailed": "\u8BFB\u53D6\u8BBE\u7F6E\u5931\u8D25\uFF1A{error}",
   "settings.saveFailed": "\u4FDD\u5B58\u5931\u8D25\uFF1A{error}",
+  "settings.notices": "\u4EA4\u4E92\u63D0\u793A",
+  "settings.notices.on": "\u663E\u793A",
+  "settings.notices.off": "\u5173\u95ED",
+  "settings.notices.hint": "\u5173\u95ED\u540E\u4E0D\u518D\u5F39\u51FA\u8FD9\u6761\u63D0\u793A\uFF1B\u968F\u65F6\u53EF\u4EE5\u5728\u8FD9\u91CC\u91CD\u65B0\u6253\u5F00\u3002",
+  "notice.disable.title": "\u5DE5\u4F5C\u533A\u7981\u7528\u7684\u6548\u679C",
+  "notice.disable.global": "\u5168\u5C40\u7981\u7528\u53EA\u5173\u95ED\u6A21\u578B\u8C03\u7528\uFF0C\u4ECD\u53EF\u5728\u8F93\u5165\u6846\u7528 /\u6280\u80FD\u540D \u624B\u52A8\u8C03\u7528\u3002",
+  "notice.disable.workspace": "\u5DE5\u4F5C\u533A\u7981\u7528\u4F1A\u540C\u65F6\u5173\u95ED\u6A21\u578B\u8C03\u7528\u548C\u624B\u52A8\u659C\u6760\u547D\u4EE4\u2014\u2014\u88AB\u7981\u7528\u7684\u6280\u80FD\u6CA1\u6709\u6B63\u6587\u53EF\u4F9B /\u6280\u80FD\u540D \u52A0\u8F7D\u3002",
+  "notice.disable.hint": "\u8FD9\u662F\u523B\u610F\u53D6\u820D\uFF0C\u907F\u514D\u7559\u4E0B\u4E00\u4E2A\u70B9\u4E86\u4F1A\u62A5\u9519\u7684\u8C03\u7528\u5165\u53E3\u3002",
+  "notice.disable.ack": "\u77E5\u9053\u4E86",
+  "notice.disable.silence": "\u4E0D\u518D\u63D0\u793A",
   "group.workspace-dsh": "\u5F53\u524D\u5DE5\u4F5C\u533A .dsh/skills",
   "group.workspace-agents": "\u5F53\u524D\u5DE5\u4F5C\u533A .agents/skills",
   "group.custom": "\u81EA\u5B9A\u4E49\u76EE\u5F55",
@@ -320,12 +330,14 @@ var zh = {
   "group.global-agents": "\u5168\u5C40 ~/.agents/skills",
   "group.builtin": "DSH \u5185\u7F6E",
   "group.extension": "\u62D3\u5C55",
-  "row.userOnlyTag": "\u4EC5\u624B\u52A8\u8C03\u7528",
-  "row.userOnlyHint": "\u8BE5\u6280\u80FD\u5173\u95ED\u4E86\u6A21\u578B\u8C03\u7528\uFF0C\u4ECD\u53EF\u5728\u8F93\u5165\u6846\u7528 /\u6280\u80FD\u540D \u624B\u52A8\u8C03\u7528",
+  "row.userOnlyTag": "\u4EC5\u624B\u52A8",
+  "row.userOnlyHint": "\u6A21\u578B\u4E0D\u53EF\u89C1\uFF0C\u4ECD\u53EF\u5728\u8F93\u5165\u6846\u7528 /\u6280\u80FD\u540D \u624B\u52A8\u8C03\u7528",
   "row.shadowedTag": "\u88AB\u8986\u76D6",
   "row.shadowedHint": "\u540C\u540D\u7684\u66F4\u5F3A\u6765\u6E90\u300C{source}\u300D\u751F\u6548\uFF0C\u672C\u884C\u4E0D\u4F1A\u52A0\u8F7D",
   "row.workspaceTag": "\u5DE5\u4F5C\u533A",
   "row.providerTag": "\u63D2\u4EF6",
+  "row.unavailableTag": "\u4E0D\u53EF\u8C03\u7528",
+  "row.unavailableHint": "\u5DE5\u4F5C\u533A\u7981\u7528\u4F1A\u540C\u65F6\u5173\u95ED\u6A21\u578B\u8C03\u7528\u548C /\u6280\u80FD\u540D \u624B\u52A8\u8C03\u7528",
   "list.noDescription": "\uFF08\u65E0\u63CF\u8FF0\uFF09",
   "list.count": "{count} \u4E2A",
   "list.incomplete": "\u90E8\u5206\u6765\u6E90\u8BFB\u53D6\u5931\u8D25\uFF0C\u4E0B\u5217\u7ED3\u679C\u53EF\u80FD\u4E0D\u5B8C\u6574",
@@ -434,6 +446,16 @@ var en = {
   "settings.storageHint": "Preferences live in settings.json in the DSH state directory and survive a plugin reload.",
   "settings.loadFailed": "Failed to read settings: {error}",
   "settings.saveFailed": "Failed to save: {error}",
+  "settings.notices": "Notices",
+  "settings.notices.on": "Show",
+  "settings.notices.off": "Hide",
+  "settings.notices.hint": "When hidden this notice never pops up again until you turn it back on here.",
+  "notice.disable.title": "What workspace disable does",
+  "notice.disable.global": "A global disable only turns off model invocation; /name still works.",
+  "notice.disable.workspace": "A workspace disable turns off both model invocation and /name: a disabled skill has no body for /name to load.",
+  "notice.disable.hint": "That is deliberate: leaving /name available would open an entry that fails when it loads.",
+  "notice.disable.ack": "Got it",
+  "notice.disable.silence": "Do not show again",
   "group.workspace-dsh": "Workspace .dsh/skills",
   "group.workspace-agents": "Workspace .agents/skills",
   "group.custom": "Custom directories",
@@ -442,11 +464,13 @@ var en = {
   "group.builtin": "DSH built-in",
   "group.extension": "Extensions",
   "row.userOnlyTag": "Manual only",
-  "row.userOnlyHint": "Model invocation is off; it still loads when you type /name",
+  "row.userOnlyHint": "The model does not see it; it still loads when you type /name",
   "row.shadowedTag": "Shadowed",
   "row.shadowedHint": 'A stronger source "{source}" wins this name; this row is not loaded',
   "row.workspaceTag": "Workspace",
   "row.providerTag": "Provider",
+  "row.unavailableTag": "Unavailable",
+  "row.unavailableHint": "A workspace disable turns off model invocation and the /name command",
   "list.noDescription": "(no description)",
   "list.count": "{count}",
   "list.incomplete": "Some sources failed to load; results may be incomplete",
@@ -537,6 +561,17 @@ function usePopover() {
 
 // src/client/page.tsx
 var import_react10 = require("react");
+
+// src/shared/settings.ts
+var WORKSPACE_RULES = ["registry-first", "latest-session"];
+function mergeSettings(base, patch) {
+  return {
+    workspaceRule: patch.workspaceRule ?? base.workspaceRule,
+    notices: { ...base.notices, ...patch.notices },
+    retention: { ...base.retention, ...patch.retention },
+    cleanup: { ...base.cleanup, ...patch.cleanup }
+  };
+}
 
 // src/client/components/form-dialogs.tsx
 var import_react3 = require("react");
@@ -818,19 +853,6 @@ function ConfirmDeleteDialog({ api, tt, row, workspace, onClose, onDeleted }) {
 
 // src/client/components/settings-dialog.tsx
 var import_react4 = require("react");
-
-// src/shared/settings.ts
-var WORKSPACE_RULES = ["registry-first", "latest-session"];
-function mergeSettings(base, patch) {
-  return {
-    workspaceRule: patch.workspaceRule ?? base.workspaceRule,
-    notices: { ...base.notices, ...patch.notices },
-    retention: { ...base.retention, ...patch.retention },
-    cleanup: { ...base.cleanup, ...patch.cleanup }
-  };
-}
-
-// src/client/components/settings-dialog.tsx
 var import_jsx_runtime4 = require("react/jsx-runtime");
 var RULE_COPY = {
   "registry-first": { label: "settings.rule.registryFirst", hint: "settings.rule.registryFirstHint" },
@@ -859,10 +881,45 @@ function SettingsForm(props) {
       )) }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dsm-hint", children: tt(copy.hint) })
     ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { className: "dsm-settingsSection", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("h4", { className: "dsm-settingsTitle", children: tt("settings.notices") }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("ul", { className: "dsm-noteList", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("li", { children: tt("notice.disable.global") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("li", { children: tt("notice.disable.workspace") })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dsm-hint", children: tt("notice.disable.hint") }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-tabs", role: "group", "aria-label": tt("settings.notices"), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "button",
+          {
+            type: "button",
+            className: "dsm-tabBtn",
+            "data-active": settings.notices.workspaceDisable ? "true" : void 0,
+            "aria-pressed": settings.notices.workspaceDisable,
+            disabled: busy,
+            onClick: () => props.onChange({ notices: { workspaceDisable: true } }),
+            children: tt("settings.notices.on")
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "button",
+          {
+            type: "button",
+            className: "dsm-tabBtn",
+            "data-active": settings.notices.workspaceDisable ? void 0 : "true",
+            "aria-pressed": !settings.notices.workspaceDisable,
+            disabled: busy,
+            onClick: () => props.onChange({ notices: { workspaceDisable: false } }),
+            children: tt("settings.notices.off")
+          }
+        )
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dsm-hint", children: tt("settings.notices.hint") })
+    ] }),
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dsm-hint", children: tt("settings.storageHint") })
   ] });
 }
-function SettingsDialog({ api, tt, onClose }) {
+function SettingsDialog({ api, tt, onClose, onSaved }) {
   const [settings, setSettings] = (0, import_react4.useState)(void 0);
   const [error, setError] = (0, import_react4.useState)(void 0);
   const [busy, setBusy] = (0, import_react4.useState)(false);
@@ -871,7 +928,9 @@ function SettingsDialog({ api, tt, onClose }) {
     const mine = generation.current + 1;
     generation.current = mine;
     api.settings().then((next) => {
-      if (generation.current === mine) setSettings(next);
+      if (generation.current !== mine) return;
+      setSettings(next);
+      onSaved?.(next);
     }).catch((caught) => {
       if (generation.current !== mine) return;
       setError(tt("settings.loadFailed", { error: caught instanceof Error ? caught.message : String(caught) }));
@@ -879,7 +938,7 @@ function SettingsDialog({ api, tt, onClose }) {
     return () => {
       generation.current += 1;
     };
-  }, [api, tt]);
+  }, [api, tt, onSaved]);
   const change = (0, import_react4.useCallback)(
     (patch) => {
       if (settings === void 0) return;
@@ -887,12 +946,15 @@ function SettingsDialog({ api, tt, onClose }) {
       setSettings(mergeSettings(settings, patch));
       setBusy(true);
       setError(void 0);
-      api.saveSettings(patch).then((saved) => setSettings(saved)).catch((caught) => {
+      api.saveSettings(patch).then((saved) => {
+        setSettings(saved);
+        onSaved?.(saved);
+      }).catch((caught) => {
         setSettings(previous);
         setError(tt("settings.saveFailed", { error: caught instanceof Error ? caught.message : String(caught) }));
       }).finally(() => setBusy(false));
     },
-    [api, settings, tt]
+    [api, settings, tt, onSaved]
   );
   const footer = /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-btn", onClick: onClose, children: tt("common.close") });
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Dialog, { title: tt("settings.title"), onClose, footer, children: settings === void 0 ? error === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dsm-hint", children: tt("browse.loading") }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(SettingsForm, { settings, busy, error, tt, onChange: change }) });
@@ -1341,12 +1403,27 @@ function PanelHeader(props) {
   ] });
 }
 
+// src/client/components/notice-dialog.tsx
+var import_jsx_runtime9 = require("react/jsx-runtime");
+function WorkspaceDisableNotice({ tt, onClose, onSilence }) {
+  const footer = /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(import_jsx_runtime9.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "dsm-linkBtn", onClick: onSilence, children: tt("notice.disable.silence") }),
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dsm-spacer" }),
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "dsm-btn dsm-btnPrimary", autoFocus: true, onClick: onClose, children: tt("notice.disable.ack") })
+  ] });
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Dialog, { title: tt("notice.disable.title"), onClose, footer, children: /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dsm-noticeBody", onClick: onClose, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { className: "dsm-noticeLine", children: tt("notice.disable.global") }),
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { className: "dsm-noticeLine", children: tt("notice.disable.workspace") }),
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { className: "dsm-hint", children: tt("notice.disable.hint") })
+  ] }) });
+}
+
 // src/client/components/skill-card.tsx
 var import_react8 = require("react");
 
 // src/client/components/anchored-menu.tsx
 var import_react7 = require("react");
-var import_jsx_runtime9 = require("react/jsx-runtime");
+var import_jsx_runtime10 = require("react/jsx-runtime");
 var useMeasureEffect = typeof document === "undefined" ? import_react7.useEffect : import_react7.useLayoutEffect;
 var GAP = 6;
 var MARGIN = 8;
@@ -1393,7 +1470,7 @@ function AnchoredMenu({ anchor, open, onClose, label, children }) {
     };
   }, [open, anchor, onClose]);
   if (!open) return null;
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
     "div",
     {
       ref: menuRef,
@@ -1413,7 +1490,7 @@ function AnchoredMenu({ anchor, open, onClose, label, children }) {
 }
 
 // src/client/components/split-button.tsx
-var import_jsx_runtime10 = require("react/jsx-runtime");
+var import_jsx_runtime11 = require("react/jsx-runtime");
 function disabledReason(skill, tt) {
   if (skill.reason === "providerBacked") return tt("reason.providerBacked");
   if (skill.reason === "noFile") return tt("reason.noFile");
@@ -1427,6 +1504,11 @@ function rowStateOf(skill) {
   if (skill.override === "enabled") return "workspace-enabled";
   if (skill.override === "disabled") return "workspace-disabled";
   return skill.globalModelInvocable ? "global-enabled" : "global-disabled";
+}
+function invocationCapability(skill) {
+  const model = skill.override === "enabled" ? true : skill.override === "disabled" ? false : skill.globalModelInvocable;
+  const user = skill.override === "enabled" ? true : skill.override === "disabled" ? false : skill.globalUserInvocable;
+  return { model, user, kind: model ? "both" : user ? "manual-only" : "none" };
 }
 function writesOf(skill, command) {
   const canWriteGlobal = skill.fileWritable && skill.path !== null;
@@ -1487,8 +1569,8 @@ function rowActions(skill, tt) {
 }
 function EnablementSplit(props) {
   const { main, busy, tt } = props;
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: "dsm-split", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dsm-split", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
       "button",
       {
         type: "button",
@@ -1500,7 +1582,7 @@ function EnablementSplit(props) {
         children: main.label
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
       "button",
       {
         ref: props.caretRef,
@@ -1512,14 +1594,14 @@ function EnablementSplit(props) {
         title: tt("switch.submenu"),
         disabled: busy,
         onClick: props.onMenuToggle,
-        children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: "dsm-caretGlyph", "aria-hidden": "true" })
+        children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dsm-caretGlyph", "aria-hidden": "true" })
       }
     )
   ] });
 }
 
 // src/client/components/skill-card.tsx
-var import_jsx_runtime11 = require("react/jsx-runtime");
+var import_jsx_runtime12 = require("react/jsx-runtime");
 function SkillCard(props) {
   const { skill, busy, tt, error } = props;
   const shadowed = skill.shadowedBy !== null;
@@ -1535,7 +1617,8 @@ function SkillCard(props) {
   const canDelete = skill.hasFile && !skill.linked;
   const statusLabel = overrideScoped ? skill.effectiveEnabled ? tt("statusPill.workspaceEnabled") : tt("statusPill.workspaceDisabled") : skill.globalModelInvocable ? tt("statusPill.globalEnabled") : tt("statusPill.globalDisabled");
   const actions = rowActions(skill, tt);
-  const moreButton = /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+  const invocation = invocationCapability(skill);
+  const moreButton = /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
     "button",
     {
       ref: moreRef,
@@ -1550,20 +1633,19 @@ function SkillCard(props) {
       children: "\u22EF"
     }
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dsm-cardWrap", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "dsm-cardWrap", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
       "div",
       {
         className: "dsm-card",
         "data-shadowed": shadowed ? "true" : void 0,
         "data-enabled": skill.effectiveEnabled ? "true" : void 0,
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dsm-cardHead", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dsm-tile", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(SkillGlyph, { size: 8 }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dsm-name", title: skill.name, children: skill.name }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: "dsm-tags", children: [
-              skill.userOnly ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: tt("row.userOnlyHint"), children: tt("row.userOnlyTag") }) : null,
-              shadowed ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "dsm-cardHead", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-tile", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(SkillGlyph, { size: 8 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-name", title: skill.name, children: skill.name }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("span", { className: "dsm-tags", children: [
+              shadowed ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                 "span",
                 {
                   className: "dsm-tag",
@@ -1572,13 +1654,13 @@ function SkillCard(props) {
                   children: tt("row.shadowedTag")
                 }
               ) : null,
-              workspaceScoped ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: skill.workspaceRoot ?? "", children: tt("row.workspaceTag") }) : null,
-              providerBacked ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: skill.provider, children: tt("row.providerTag") }) : null
+              workspaceScoped ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: skill.workspaceRoot ?? "", children: tt("row.workspaceTag") }) : null,
+              providerBacked ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: skill.provider, children: tt("row.providerTag") }) : null
             ] })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dsm-desc", title: skill.description, children: skill.description === "" ? tt("list.noDescription") : skill.description }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("div", { className: "dsm-cardFoot", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-desc", title: skill.description, children: skill.description === "" ? tt("list.noDescription") : skill.description }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "dsm-cardFoot", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               "span",
               {
                 className: "dsm-statusPill",
@@ -1588,9 +1670,18 @@ function SkillCard(props) {
                 children: statusLabel
               }
             ),
-            reason === "" ? null : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dsm-cardNote", title: reason, children: reason }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: "dsm-spacer" }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+            invocation.kind === "both" ? null : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+              "span",
+              {
+                className: "dsm-callChip",
+                "data-tone": invocation.kind === "none" ? "warn" : void 0,
+                title: tt(invocation.kind === "none" ? "row.unavailableHint" : "row.userOnlyHint"),
+                children: tt(invocation.kind === "none" ? "row.unavailableTag" : "row.userOnlyTag")
+              }
+            ),
+            reason === "" ? null : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-cardNote", title: reason, children: reason }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-spacer" }),
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               EnablementSplit,
               {
                 main: actions.main,
@@ -1604,14 +1695,14 @@ function SkillCard(props) {
             ),
             moreButton
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
             AnchoredMenu,
             {
               anchor: caretRef,
               open: overrideMenu.open,
               onClose: overrideMenu.close,
               label: tt("switch.submenu"),
-              children: actions.choices.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+              children: actions.choices.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                 "button",
                 {
                   type: "button",
@@ -1629,8 +1720,8 @@ function SkillCard(props) {
               ))
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(AnchoredMenu, { anchor: moreRef, open: moreMenu.open, onClose: moreMenu.close, label: tt("action.more"), children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(AnchoredMenu, { anchor: moreRef, open: moreMenu.open, onClose: moreMenu.close, label: tt("action.more"), children: [
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               "button",
               {
                 type: "button",
@@ -1645,7 +1736,7 @@ function SkillCard(props) {
                 children: tt("action.edit")
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               "button",
               {
                 type: "button",
@@ -1658,7 +1749,7 @@ function SkillCard(props) {
                 children: tt("action.duplicate")
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
               "button",
               {
                 type: "button",
@@ -1678,20 +1769,20 @@ function SkillCard(props) {
         ]
       }
     ),
-    error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error })
+    error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error })
   ] });
 }
 
 // src/client/components/skill-group.tsx
-var import_jsx_runtime12 = require("react/jsx-runtime");
+var import_jsx_runtime13 = require("react/jsx-runtime");
 function rowKey(skill) {
   return `${skill.source}\0${skill.name}\0${skill.path ?? ""}`;
 }
 function SkillGroupSection(props) {
   const { group, collapsed, tt } = props;
   const label = props.locale.toLowerCase().startsWith("zh") ? group.label.zh : group.label.en;
-  return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "dsm-group", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "dsm-group", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
       "button",
       {
         type: "button",
@@ -1700,16 +1791,16 @@ function SkillGroupSection(props) {
         title: group.root ?? label,
         onClick: props.onToggle,
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-caret", "aria-hidden": "true" }),
-          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-groupTitle", children: label }),
-          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-groupCount", children: tt("list.count", { count: group.skills.length }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-groupRule", "aria-hidden": "true" })
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "dsm-caret", "aria-hidden": "true" }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "dsm-groupTitle", children: label }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "dsm-groupCount", children: tt("list.count", { count: group.skills.length }) }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "dsm-groupRule", "aria-hidden": "true" })
         ]
       }
     ),
-    collapsed ? null : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { className: "dsm-grid", children: group.skills.map((skill) => {
+    collapsed ? null : /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: "dsm-grid", children: group.skills.map((skill) => {
       const key = rowKey(skill);
-      return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+      return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
         SkillCard,
         {
           skill,
@@ -1728,7 +1819,7 @@ function SkillGroupSection(props) {
 }
 
 // src/client/components/top-nav.tsx
-var import_jsx_runtime13 = require("react/jsx-runtime");
+var import_jsx_runtime14 = require("react/jsx-runtime");
 var TOP_TABS = [
   { id: "extensions", labelKey: "tab.extensions" },
   { id: "mcp", labelKey: "tab.mcp" },
@@ -1736,7 +1827,7 @@ var TOP_TABS = [
   { id: "agents", labelKey: "tab.agents" }
 ];
 function TopNav({ active, tt, onChange }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: "dsm-segments", role: "tablist", "aria-label": tt("tab.skills"), children: TOP_TABS.map((tab) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "dsm-segments", role: "tablist", "aria-label": tt("tab.skills"), children: TOP_TABS.map((tab) => /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
     "button",
     {
       type: "button",
@@ -1753,9 +1844,9 @@ function TopNav({ active, tt, onChange }) {
 }
 function TabPlaceholder({ tab, tt }) {
   const titleKey = tab === "extensions" ? "tab.empty.extensions" : tab === "mcp" ? "tab.empty.mcp" : "tab.empty.agents";
-  return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: "dsm-empty dsm-emptyPanel", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "dsm-emptyTitle", children: tt(titleKey) }),
-    /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: "dsm-emptyHint", children: tt("tab.emptyHint") })
+  return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "dsm-empty dsm-emptyPanel", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "dsm-emptyTitle", children: tt(titleKey) }),
+    /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "dsm-emptyHint", children: tt("tab.emptyHint") })
   ] });
 }
 
@@ -1828,7 +1919,7 @@ function saveViewState(patch) {
 }
 
 // src/client/panel.tsx
-var import_jsx_runtime14 = require("react/jsx-runtime");
+var import_jsx_runtime15 = require("react/jsx-runtime");
 var EMPTY_STATS = { total: 0, enabled: 0, disabled: 0 };
 function SkillManagerPanel(props) {
   const { api, locale, onPayload } = props;
@@ -1848,6 +1939,7 @@ function SkillManagerPanel(props) {
   const [collapsed, setCollapsed] = (0, import_react9.useState)(initialView.collapsed);
   const [busyKey, setBusyKey] = (0, import_react9.useState)(null);
   const [rowErrors, setRowErrors] = (0, import_react9.useState)({});
+  const [notice, setNotice] = (0, import_react9.useState)(false);
   const generation = (0, import_react9.useRef)(0);
   const remembered = (0, import_react9.useRef)(initialView.scrollTop);
   const listNode = (0, import_react9.useRef)(null);
@@ -1952,6 +2044,7 @@ function SkillManagerPanel(props) {
   );
   const runCommand = (0, import_react9.useCallback)(
     (skill, command) => {
+      if (command.override === "disabled" && props.noticeEnabled) setNotice(true);
       const writes = writesOf(skill, command);
       const skillPath = skill.path;
       const memory = {
@@ -1981,7 +2074,7 @@ function SkillManagerPanel(props) {
         writes.override === "default" && writes.global === void 0
       );
     },
-    [api, mutate, payload]
+    [api, mutate, payload, props.noticeEnabled]
   );
   const groups = (0, import_react9.useMemo)(
     () => filterGroups(payload?.groups ?? [], { query, scope, status }),
@@ -2001,20 +2094,20 @@ function SkillManagerPanel(props) {
   }, []);
   let listArea;
   if (error !== void 0 && payload === void 0) {
-    listArea = /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "dsm-empty", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "dsm-emptyTitle", children: error }),
-      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("button", { type: "button", className: "dsm-btn", onClick: () => void fill(), children: tt("list.retry") })
+    listArea = /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "dsm-empty", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-emptyTitle", children: error }),
+      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("button", { type: "button", className: "dsm-btn", onClick: () => void fill(), children: tt("list.retry") })
     ] });
   } else if (loading && payload === void 0) {
-    listArea = /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "dsm-empty", children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "dsm-emptyTitle", children: tt("browse.loading") }) });
+    listArea = /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "dsm-empty", children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-emptyTitle", children: tt("browse.loading") }) });
   } else if (shown === 0) {
     const filtered = query !== "" || scope !== "all" || status !== "all";
-    listArea = /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "dsm-empty", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "dsm-emptyTitle", children: filtered ? tt("list.emptyFiltered") : tt("list.empty") }),
-      filtered ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("button", { type: "button", className: "dsm-btn", onClick: clearFilters, children: tt("list.clearFilters") }) : null
+    listArea = /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "dsm-empty", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-emptyTitle", children: filtered ? tt("list.emptyFiltered") : tt("list.empty") }),
+      filtered ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("button", { type: "button", className: "dsm-btn", onClick: clearFilters, children: tt("list.clearFilters") }) : null
     ] });
   } else {
-    listArea = /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "dsm-list", ref: listRef, onScroll: onListScroll, children: groups.map((group) => /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+    listArea = /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "dsm-list", ref: listRef, onScroll: onListScroll, children: groups.map((group) => /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
       SkillGroupSection,
       {
         group,
@@ -2032,11 +2125,11 @@ function SkillManagerPanel(props) {
       group.source
     )) });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "dsm-root", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "dsm-topbar", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(TopNav, { active: topTab, tt, onChange: setTopTab }),
-      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "dsm-spacer" }),
-      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "dsm-root", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "dsm-topbar", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(TopNav, { active: topTab, tt, onChange: setTopTab }),
+      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-spacer" }),
+      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
         "select",
         {
           className: "dsm-select",
@@ -2045,12 +2138,12 @@ function SkillManagerPanel(props) {
           value: workspaceSel,
           onChange: (event) => selectWorkspace(event.target.value),
           disabled: workspaces.length === 0,
-          children: workspaces.map((workspace) => /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("option", { value: workspace.root, children: workspace.missing ? `${workspace.name} (${tt("workspace.missing")})` : workspace.name }, workspace.root))
+          children: workspaces.map((workspace) => /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("option", { value: workspace.root, children: workspace.missing ? `${workspace.name} (${tt("workspace.missing")})` : workspace.name }, workspace.root))
         }
       )
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "dsm-body", children: /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "dsm-main", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "dsm-body", children: /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "dsm-main", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
         PanelHeader,
         {
           stats,
@@ -2061,15 +2154,26 @@ function SkillManagerPanel(props) {
           onUpload: () => props.onOpenDialog({ kind: "upload" })
         }
       ),
-      topTab !== "skills" ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(TabPlaceholder, { tab: topTab, tt }) : /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(import_jsx_runtime14.Fragment, { children: [
-        payload !== void 0 && !payload.complete ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "dsm-banner", "data-tone": "warn", children: tt("list.incomplete") }) : null,
-        error !== void 0 && payload !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }) : null,
-        warnings.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "dsm-banner", "data-tone": "warn", title: warnings.join("\n"), children: `${tt("list.warnings", { count: warnings.length })} \xB7 ${warnings[0] ?? ""}` }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(SearchBox, { value: query, tt, onChange: setQuery }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(FilterRow, { scope, status, shown, tt, onScope: setScope, onStatus: setStatus }),
+      topTab !== "skills" ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(TabPlaceholder, { tab: topTab, tt }) : /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(import_jsx_runtime15.Fragment, { children: [
+        payload !== void 0 && !payload.complete ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "dsm-banner", "data-tone": "warn", children: tt("list.incomplete") }) : null,
+        error !== void 0 && payload !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }) : null,
+        warnings.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("div", { className: "dsm-banner", "data-tone": "warn", title: warnings.join("\n"), children: `${tt("list.warnings", { count: warnings.length })} \xB7 ${warnings[0] ?? ""}` }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(SearchBox, { value: query, tt, onChange: setQuery }),
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(FilterRow, { scope, status, shown, tt, onScope: setScope, onStatus: setStatus }),
         listArea
       ] })
-    ] }) })
+    ] }) }),
+    notice ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+      WorkspaceDisableNotice,
+      {
+        tt,
+        onClose: () => setNotice(false),
+        onSilence: () => {
+          setNotice(false);
+          props.onSilenceNotice();
+        }
+      }
+    ) : null
   ] });
 }
 
@@ -2116,6 +2220,9 @@ var CSS = `
 .dsm-btnPrimary{border-color:transparent;background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground);font-weight:600}
 .dsm-btnPrimary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}
 .dsm-btnDanger{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
+/* A text-level action, for "do not show again" beside a primary button. */
+.dsm-linkBtn{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;padding:2px 4px;border-radius:4px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.dsm-linkBtn:hover{color:var(--dsw-alias-label-primary)}
 .dsm-iconBtn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border-radius:6px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
 .dsm-iconBtn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsm-iconBtn:disabled{opacity:.45;cursor:default}
@@ -2197,6 +2304,9 @@ var CSS = `
 .dsm-statusPill[data-on="true"]{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-primary)}
 .dsm-statusPill[data-on="true"]::before{opacity:1}
 .dsm-statusPill[data-scoped="true"]{background:var(--dsw-alias-interactive-bg-hover)}
+/* Invocation capsule: names what the model and /name actually get. */
+.dsm-callChip{flex:0 1 auto;min-width:0;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
+.dsm-callChip[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 
 
 /* split button: fixed width, so a long pill or note can never squeeze it */
@@ -2227,6 +2337,9 @@ var CSS = `
 .dsm-dialogTitle{flex:1;min-width:0;margin:0;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-dialogBody{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:14px;overflow-y:auto}
 .dsm-dialogFoot{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 14px;border-top:1px solid var(--dsw-alias-border-l1)}
+/* The workspace-disable notice: informational, dismissed by any click. */
+.dsm-noticeBody{display:flex;flex-direction:column;gap:8px}
+.dsm-noticeLine{margin:0;font-size:12.5px;line-height:1.7;color:var(--dsw-alias-label-secondary)}
 
 /* form controls */
 .dsm-field{display:flex;flex-direction:column;gap:5px}
@@ -2234,6 +2347,7 @@ var CSS = `
 .dsm-settingsSection{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .dsm-settingsSection:last-of-type{border-bottom:0;padding-bottom:0}
 .dsm-settingsTitle{margin:0;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsm-noteList{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
 .dsm-input,.dsm-textarea{font:inherit;font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);outline:none;box-sizing:border-box;width:100%}
 .dsm-input:focus,.dsm-textarea:focus{border-color:var(--dsw-alias-label-secondary)}
 .dsm-textarea{min-height:120px;resize:vertical;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.6}
@@ -2255,11 +2369,12 @@ var CSS = `
 `;
 
 // src/client/page.tsx
-var import_jsx_runtime15 = require("react/jsx-runtime");
+var import_jsx_runtime16 = require("react/jsx-runtime");
 function SkillManagerPage({ api, locale }) {
   const [dialog, setDialog] = (0, import_react10.useState)(void 0);
   const [payload, setPayload] = (0, import_react10.useState)(void 0);
   const [revision, setRevision] = (0, import_react10.useState)(0);
+  const [settings, setSettings] = (0, import_react10.useState)(void 0);
   const tt = (0, import_react10.useMemo)(() => {
     const dictionary = dictionaryFor(locale);
     return (key, values) => format(key, values, dictionary);
@@ -2270,20 +2385,41 @@ function SkillManagerPage({ api, locale }) {
     setDialog(void 0);
     refresh();
   }, [refresh]);
+  (0, import_react10.useEffect)(() => {
+    let alive = true;
+    api.settings().then((next) => {
+      if (alive) setSettings(next);
+    }).catch(() => {
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+  const saveSettings = (0, import_react10.useCallback)(
+    (patch) => {
+      setSettings((current) => current === void 0 ? current : mergeSettings(current, patch));
+      api.saveSettings(patch).then((next) => setSettings(next)).catch(() => {
+        void api.settings().then((next) => setSettings(next)).catch(() => void 0);
+      });
+    },
+    [api]
+  );
   const workspace = payload?.workspace;
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("div", { className: "dsm-view", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("style", { children: CSS }),
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)("div", { className: "dsm-view", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("style", { children: CSS }),
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
       SkillManagerPanel,
       {
         api,
         locale,
         revision,
         onOpenDialog: setDialog,
-        onPayload: setPayload
+        onPayload: setPayload,
+        noticeEnabled: settings === void 0 ? true : settings.notices.workspaceDisable,
+        onSilenceNotice: () => saveSettings({ notices: { workspaceDisable: false } })
       }
     ),
-    dialog === void 0 ? null : dialog.kind === "settings" ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(SettingsDialog, { api, tt, onClose: close }) : dialog.kind === "upload" ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(UploadDialog, { api, tt, payload, onClose: close, onInstalled: refresh }) : dialog.kind === "edit" ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(EditDialog, { api, tt, row: dialog.row, workspace, onClose: close, onSaved: done }) : dialog.kind === "duplicate" ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(CreateDialog, { api, tt, draft: dialog.row, workspace, onClose: close, onCreated: done }) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+    dialog === void 0 ? null : dialog.kind === "settings" ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(SettingsDialog, { api, tt, onClose: close, onSaved: setSettings }) : dialog.kind === "upload" ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(UploadDialog, { api, tt, payload, onClose: close, onInstalled: refresh }) : dialog.kind === "edit" ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(EditDialog, { api, tt, row: dialog.row, workspace, onClose: close, onSaved: done }) : dialog.kind === "duplicate" ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(CreateDialog, { api, tt, draft: dialog.row, workspace, onClose: close, onCreated: done }) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
       ConfirmDeleteDialog,
       {
         api,
@@ -2298,7 +2434,7 @@ function SkillManagerPage({ api, locale }) {
 }
 
 // src/client/index.tsx
-var import_jsx_runtime16 = require("react/jsx-runtime");
+var import_jsx_runtime17 = require("react/jsx-runtime");
 var PANEL_ID = "skill-manager";
 var PANEL_ORDER = 40;
 var NS = "dsh-plugin-manager";
@@ -2351,10 +2487,10 @@ function apply(ctx) {
   const openPanel = () => {
     layoutFace(ctx)?.selectPanel(PANEL_ID);
   };
-  const SidebarRow = ({ size }) => /* @__PURE__ */ (0, import_jsx_runtime16.jsx)("span", { "data-dsh-panel-entry": PANEL_ID, role: "presentation", children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(SidebarIcon, { size }) });
+  const SidebarRow = ({ size }) => /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { "data-dsh-panel-entry": PANEL_ID, role: "presentation", children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(SidebarIcon, { size }) });
   const Page = () => {
     const locale = activeLocale(ctx);
-    return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(SkillManagerPage, { api, locale });
+    return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(SkillManagerPage, { api, locale });
   };
   safeEffect(
     ctx,

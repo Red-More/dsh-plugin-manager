@@ -18,6 +18,7 @@ import { SkillCard } from '../src/client/components/skill-card.js'
 import { Dialog } from '../src/client/components/dialog.js'
 import { PanelHeader } from '../src/client/components/header.js'
 import { SettingsForm } from '../src/client/components/settings-dialog.js'
+import { WorkspaceDisableNotice } from '../src/client/components/notice-dialog.js'
 import { DEFAULT_SETTINGS } from '../src/shared/settings.js'
 import { dictionaryFor, format } from '../src/client/hooks.js'
 
@@ -139,6 +140,8 @@ test('the panel renders without violating hook rules', () => {
       revision: 0,
       onOpenDialog: () => {},
       onPayload: () => {},
+      noticeEnabled: false,
+      onSilenceNotice: () => {},
     }),
   )
   assert.ok(html.includes('dsm-root'))
@@ -157,6 +160,8 @@ test('re-rendering with a new revision keeps the hook order stable', () => {
         revision,
         onOpenDialog: () => {},
         onPayload: () => {},
+        noticeEnabled: false,
+        onSilenceNotice: () => {},
       }),
     )
   assert.ok(render(0).length > 0)
@@ -187,6 +192,8 @@ test('the panel starts from the remembered view instead of the workspace bucket'
         revision: 0,
         onOpenDialog: () => {},
         onPayload: () => {},
+        noticeEnabled: false,
+        onSilenceNotice: () => {},
       }),
     )
     // The restored source chip is the active one; the workspace chip is not.
@@ -205,6 +212,8 @@ test('the workspace picker offers only real workspaces', () => {
       revision: 0,
       onOpenDialog: () => {},
       onPayload: () => {},
+      noticeEnabled: false,
+      onSilenceNotice: () => {},
     }),
   )
   // An override belongs to exactly one workspace, so the picker must never
@@ -241,6 +250,27 @@ test('the settings form offers the starting-workspace rule', () => {
   assert.ok(html.includes('面板会先恢复上次停留的工作区'))
   // The dialog says where the value is stored.
   assert.ok(html.includes('settings.json'))
+  // The notice section states the asymmetric disable semantics and offers a
+  // switch for the popup.
+  assert.ok(html.includes('交互提示'))
+  assert.ok(html.includes('全局禁用只关闭模型调用'))
+  assert.ok(html.includes('工作区禁用会同时关闭'))
+  assert.ok(html.includes('aria-pressed="true">显示'))
+  assert.ok(html.includes('aria-pressed="false">关闭'))
+})
+
+test('the workspace-disable notice explains both scopes and can be silenced', () => {
+  const html = renderToStaticMarkup(
+    createElement(WorkspaceDisableNotice, { tt, onClose: () => {}, onSilence: () => {} }),
+  )
+  assert.ok(html.includes('role="dialog"'))
+  assert.ok(html.includes('工作区禁用的效果'))
+  assert.ok(html.includes('全局禁用只关闭模型调用'))
+  assert.ok(html.includes('工作区禁用会同时关闭'))
+  // Dismissing once and silencing forever are two different controls.
+  assert.ok(html.includes('知道了'))
+  assert.ok(html.includes('不再提示'))
+  assert.ok(html.includes('dsm-linkBtn'))
 })
 
 test('a settings error is shown inline', () => {
@@ -288,6 +318,32 @@ test('a card renders its controls and tags', () => {
   assert.ok(html.includes('>启用<'))
   // The dot that used to sit left of the label is gone.
   assert.ok(!html.includes('dsm-splitDot'))
+})
+
+test('the action bar capsule names what the model and /name get', () => {
+  const manualOnly = renderToStaticMarkup(
+    createElement(SkillCard, cardProps({ globalModelInvocable: false, effectiveEnabled: false })),
+  )
+  assert.ok(manualOnly.includes('仅手动'))
+  assert.ok(!manualOnly.includes('不可调用'))
+
+  // It sits between the state pill and the controls, in the same action bar.
+  const foot = manualOnly.indexOf('dsm-cardFoot')
+  const pill = manualOnly.indexOf('dsm-statusPill', foot)
+  const chip = manualOnly.indexOf('dsm-callChip', foot)
+  const split = manualOnly.indexOf('dsm-split', foot)
+  assert.ok(foot > 0 && pill > foot && chip > pill && split > chip)
+
+  // A workspace disable closes /name too, which is the state worth warning about.
+  const unavailable = renderToStaticMarkup(
+    createElement(SkillCard, cardProps({ override: 'disabled', effectiveEnabled: false })),
+  )
+  assert.ok(unavailable.includes('不可调用'))
+  assert.ok(!unavailable.includes('仅手动'))
+
+  // Both entries work: no capsule at all.
+  const both = renderToStaticMarkup(createElement(SkillCard, cardProps({})))
+  assert.ok(!both.includes('dsm-callChip'))
 })
 
 test('every state offers exactly its two reverse actions', () => {

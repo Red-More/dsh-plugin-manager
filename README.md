@@ -35,7 +35,8 @@ plugin_manager install_bundle <path-to-this-repo>
   覆盖项只属于单个工作区，而一个没有任何存储内容的范围会悄悄显示另一个工作区的
   状态。
 - **标题行右侧的设置**：决定面板没有上次记录时如何选择初始工作区（列表第一个，或
-  最近创建的会话所在的工作区）；选择结果保存在 DSH 状态目录的 `settings.json`。
+  最近创建的会话所在的工作区），也可以关闭“工作区禁用”提示；该提示会在禁用时说明
+  两层禁用的差异，改动保存在 DSH 状态目录的 `settings.json`。
 - **按来源分组的列表**，在刷新与上传按钮旁实时显示技能的总数、已启用数与已禁用数。
 
 可按搜索文本、来源类别（全部 / 全局 / 工作区 / 拓展 / 内置）和启用状态过滤。各过滤器
@@ -151,7 +152,7 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 49 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 53 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 

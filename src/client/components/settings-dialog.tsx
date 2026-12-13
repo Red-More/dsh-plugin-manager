@@ -78,6 +78,38 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
         <p className="dsm-hint">{tt(copy.hint)}</p>
       </section>
 
+      <section className="dsm-settingsSection">
+        <h4 className="dsm-settingsTitle">{tt('settings.notices')}</h4>
+        <ul className="dsm-noteList">
+          <li>{tt('notice.disable.global')}</li>
+          <li>{tt('notice.disable.workspace')}</li>
+        </ul>
+        <p className="dsm-hint">{tt('notice.disable.hint')}</p>
+        <div className="dsm-tabs" role="group" aria-label={tt('settings.notices')}>
+          <button
+            type="button"
+            className="dsm-tabBtn"
+            data-active={settings.notices.workspaceDisable ? 'true' : undefined}
+            aria-pressed={settings.notices.workspaceDisable}
+            disabled={busy}
+            onClick={() => props.onChange({ notices: { workspaceDisable: true } })}
+          >
+            {tt('settings.notices.on')}
+          </button>
+          <button
+            type="button"
+            className="dsm-tabBtn"
+            data-active={settings.notices.workspaceDisable ? undefined : 'true'}
+            aria-pressed={!settings.notices.workspaceDisable}
+            disabled={busy}
+            onClick={() => props.onChange({ notices: { workspaceDisable: false } })}
+          >
+            {tt('settings.notices.off')}
+          </button>
+        </div>
+        <p className="dsm-hint">{tt('settings.notices.hint')}</p>
+      </section>
+
       <p className="dsm-hint">{tt('settings.storageHint')}</p>
     </>
   )
@@ -88,6 +120,8 @@ export interface SettingsDialogProps {
   readonly api: Api
   readonly tt: Translate
   readonly onClose: () => void
+  /** Reports the stored value, so the page can mirror it for other components. */
+  readonly onSaved?: (settings: Settings) => void
 }
 
 /**
@@ -99,7 +133,7 @@ export interface SettingsDialogProps {
  *
  * @param props - the API client, the translator and the close handler.
  */
-export function SettingsDialog({ api, tt, onClose }: SettingsDialogProps): ReactNode {
+export function SettingsDialog({ api, tt, onClose, onSaved }: SettingsDialogProps): ReactNode {
   const [settings, setSettings] = useState<Settings | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
   const [busy, setBusy] = useState(false)
@@ -111,7 +145,9 @@ export function SettingsDialog({ api, tt, onClose }: SettingsDialogProps): React
     api
       .settings()
       .then((next) => {
-        if (generation.current === mine) setSettings(next)
+        if (generation.current !== mine) return
+        setSettings(next)
+        onSaved?.(next)
       })
       .catch((caught: unknown) => {
         if (generation.current !== mine) return
@@ -120,7 +156,7 @@ export function SettingsDialog({ api, tt, onClose }: SettingsDialogProps): React
     return () => {
       generation.current += 1
     }
-  }, [api, tt])
+  }, [api, tt, onSaved])
 
   const change = useCallback(
     (patch: SettingsPatch): void => {
@@ -131,14 +167,17 @@ export function SettingsDialog({ api, tt, onClose }: SettingsDialogProps): React
       setError(undefined)
       api
         .saveSettings(patch)
-        .then((saved) => setSettings(saved))
+        .then((saved) => {
+          setSettings(saved)
+          onSaved?.(saved)
+        })
         .catch((caught: unknown) => {
           setSettings(previous)
           setError(tt('settings.saveFailed', { error: caught instanceof Error ? caught.message : String(caught) }))
         })
         .finally(() => setBusy(false))
     },
-    [api, settings, tt],
+    [api, settings, tt, onSaved],
   )
 
   const footer = (

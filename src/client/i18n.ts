@@ -53,6 +53,17 @@ export type MessageKey =
   | 'settings.storageHint'
   | 'settings.loadFailed'
   | 'settings.saveFailed'
+  | 'settings.notices'
+  | 'settings.notices.on'
+  | 'settings.notices.off'
+  | 'settings.notices.hint'
+  // notices
+  | 'notice.disable.title'
+  | 'notice.disable.global'
+  | 'notice.disable.workspace'
+  | 'notice.disable.hint'
+  | 'notice.disable.ack'
+  | 'notice.disable.silence'
   // groups and rows
   | 'group.workspace-dsh'
   | 'group.workspace-agents'
@@ -67,6 +78,8 @@ export type MessageKey =
   | 'row.shadowedHint'
   | 'row.workspaceTag'
   | 'row.providerTag'
+  | 'row.unavailableTag'
+  | 'row.unavailableHint'
   | 'list.noDescription'
   | 'list.count'
   | 'list.incomplete'
@@ -185,6 +198,17 @@ export const zh: Dictionary = {
   'settings.storageHint': '设置保存在 DSH 状态目录的 settings.json，重载插件后依然有效。',
   'settings.loadFailed': '读取设置失败：{error}',
   'settings.saveFailed': '保存失败：{error}',
+  'settings.notices': '交互提示',
+  'settings.notices.on': '显示',
+  'settings.notices.off': '关闭',
+  'settings.notices.hint': '关闭后不再弹出这条提示；随时可以在这里重新打开。',
+
+  'notice.disable.title': '工作区禁用的效果',
+  'notice.disable.global': '全局禁用只关闭模型调用，仍可在输入框用 /技能名 手动调用。',
+  'notice.disable.workspace': '工作区禁用会同时关闭模型调用和手动斜杠命令——被禁用的技能没有正文可供 /技能名 加载。',
+  'notice.disable.hint': '这是刻意取舍，避免留下一个点了会报错的调用入口。',
+  'notice.disable.ack': '知道了',
+  'notice.disable.silence': '不再提示',
 
   'group.workspace-dsh': '当前工作区 .dsh/skills',
   'group.workspace-agents': '当前工作区 .agents/skills',
@@ -193,12 +217,14 @@ export const zh: Dictionary = {
   'group.global-agents': '全局 ~/.agents/skills',
   'group.builtin': 'DSH 内置',
   'group.extension': '拓展',
-  'row.userOnlyTag': '仅手动调用',
-  'row.userOnlyHint': '该技能关闭了模型调用，仍可在输入框用 /技能名 手动调用',
+  'row.userOnlyTag': '仅手动',
+  'row.userOnlyHint': '模型不可见，仍可在输入框用 /技能名 手动调用',
   'row.shadowedTag': '被覆盖',
   'row.shadowedHint': '同名的更强来源「{source}」生效，本行不会加载',
   'row.workspaceTag': '工作区',
   'row.providerTag': '插件',
+  'row.unavailableTag': '不可调用',
+  'row.unavailableHint': '工作区禁用会同时关闭模型调用和 /技能名 手动调用',
   'list.noDescription': '（无描述）',
   'list.count': '{count} 个',
   'list.incomplete': '部分来源读取失败，下列结果可能不完整',
@@ -315,6 +341,17 @@ export const en: Dictionary = {
   'settings.storageHint': 'Preferences live in settings.json in the DSH state directory and survive a plugin reload.',
   'settings.loadFailed': 'Failed to read settings: {error}',
   'settings.saveFailed': 'Failed to save: {error}',
+  'settings.notices': 'Notices',
+  'settings.notices.on': 'Show',
+  'settings.notices.off': 'Hide',
+  'settings.notices.hint': 'When hidden this notice never pops up again until you turn it back on here.',
+
+  'notice.disable.title': 'What workspace disable does',
+  'notice.disable.global': 'A global disable only turns off model invocation; /name still works.',
+  'notice.disable.workspace': 'A workspace disable turns off both model invocation and /name: a disabled skill has no body for /name to load.',
+  'notice.disable.hint': 'That is deliberate: leaving /name available would open an entry that fails when it loads.',
+  'notice.disable.ack': 'Got it',
+  'notice.disable.silence': 'Do not show again',
 
   'group.workspace-dsh': 'Workspace .dsh/skills',
   'group.workspace-agents': 'Workspace .agents/skills',
@@ -324,11 +361,13 @@ export const en: Dictionary = {
   'group.builtin': 'DSH built-in',
   'group.extension': 'Extensions',
   'row.userOnlyTag': 'Manual only',
-  'row.userOnlyHint': 'Model invocation is off; it still loads when you type /name',
+  'row.userOnlyHint': 'The model does not see it; it still loads when you type /name',
   'row.shadowedTag': 'Shadowed',
   'row.shadowedHint': 'A stronger source "{source}" wins this name; this row is not loaded',
   'row.workspaceTag': 'Workspace',
   'row.providerTag': 'Provider',
+  'row.unavailableTag': 'Unavailable',
+  'row.unavailableHint': 'A workspace disable turns off model invocation and the /name command',
   'list.noDescription': '(no description)',
   'list.count': '{count}',
   'list.incomplete': 'Some sources failed to load; results may be incomplete',

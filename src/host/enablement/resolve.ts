@@ -53,6 +53,12 @@ export function resolveEnablement(input: ResolveInput): ResolvedEnablement {
   else if (override === 'disabled') effectiveEnabled = false
   else effectiveEnabled = globalEnabled
 
+  // `/name` follows the same layer as the model switch: a workspace override
+  // forces both (the shadow candidate does), otherwise the skill's own
+  // `user-invocable` decides. Deriving it from the frontmatter alone would keep
+  // calling a workspace-disabled skill "manual only" when `/name` is gone too.
+  const effectiveUserInvocable = override === 'enabled' ? true : override === 'disabled' ? false : row.userInvocable
+
   // Rewriting frontmatter requires a real, non-symlinked file.
   const fileWritable = row.hasFile && !row.linked
   // Enabling per workspace needs a readable body; disabling never does.
@@ -65,7 +71,7 @@ export function resolveEnablement(input: ResolveInput): ResolvedEnablement {
   return {
     override,
     effectiveEnabled,
-    userOnly: !row.modelInvocable && row.userInvocable,
+    userOnly: !effectiveEnabled && effectiveUserInvocable,
     fileWritable,
     overrideWritable,
     reason,

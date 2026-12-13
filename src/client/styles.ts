@@ -53,6 +53,9 @@ export const CSS = `
 .dsm-btnPrimary{border-color:transparent;background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground);font-weight:600}
 .dsm-btnPrimary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}
 .dsm-btnDanger{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
+/* A text-level action, for "do not show again" beside a primary button. */
+.dsm-linkBtn{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;padding:2px 4px;border-radius:4px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.dsm-linkBtn:hover{color:var(--dsw-alias-label-primary)}
 .dsm-iconBtn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border-radius:6px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
 .dsm-iconBtn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsm-iconBtn:disabled{opacity:.45;cursor:default}
@@ -134,6 +137,9 @@ export const CSS = `
 .dsm-statusPill[data-on="true"]{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-primary)}
 .dsm-statusPill[data-on="true"]::before{opacity:1}
 .dsm-statusPill[data-scoped="true"]{background:var(--dsw-alias-interactive-bg-hover)}
+/* Invocation capsule: names what the model and /name actually get. */
+.dsm-callChip{flex:0 1 auto;min-width:0;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
+.dsm-callChip[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 
 
 /* split button: fixed width, so a long pill or note can never squeeze it */
@@ -164,6 +170,9 @@ export const CSS = `
 .dsm-dialogTitle{flex:1;min-width:0;margin:0;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-dialogBody{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:14px;overflow-y:auto}
 .dsm-dialogFoot{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 14px;border-top:1px solid var(--dsw-alias-border-l1)}
+/* The workspace-disable notice: informational, dismissed by any click. */
+.dsm-noticeBody{display:flex;flex-direction:column;gap:8px}
+.dsm-noticeLine{margin:0;font-size:12.5px;line-height:1.7;color:var(--dsw-alias-label-secondary)}
 
 /* form controls */
 .dsm-field{display:flex;flex-direction:column;gap:5px}
@@ -171,6 +180,7 @@ export const CSS = `
 .dsm-settingsSection{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .dsm-settingsSection:last-of-type{border-bottom:0;padding-bottom:0}
 .dsm-settingsTitle{margin:0;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsm-noteList{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
 .dsm-input,.dsm-textarea{font:inherit;font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);outline:none;box-sizing:border-box;width:100%}
 .dsm-input:focus,.dsm-textarea:focus{border-color:var(--dsw-alias-label-secondary)}
 .dsm-textarea{min-height:120px;resize:vertical;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.6}

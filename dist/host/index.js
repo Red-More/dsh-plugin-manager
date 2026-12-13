@@ -275,6 +275,7 @@ function resolveEnablement(input) {
   if (override === "enabled") effectiveEnabled = true;
   else if (override === "disabled") effectiveEnabled = false;
   else effectiveEnabled = globalEnabled;
+  const effectiveUserInvocable = override === "enabled" ? true : override === "disabled" ? false : row.userInvocable;
   const fileWritable = row.hasFile && !row.linked;
   const overrideWritable = override === "disabled" || row.hasFile;
   let reason = null;
@@ -283,7 +284,7 @@ function resolveEnablement(input) {
   return {
     override,
     effectiveEnabled,
-    userOnly: !row.modelInvocable && row.userInvocable,
+    userOnly: !effectiveEnabled && effectiveUserInvocable,
     fileWritable,
     overrideWritable,
     reason

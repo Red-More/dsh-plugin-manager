@@ -129,20 +129,12 @@ provider 快照 (snapshot)┘        （两层合成）        （补齐全局�
 
 ---
 
-## 5. `userOnly` 的推导：现状有瑕疵，建议修正
+## 5. `userOnly` 的推导（已在 P2 修正）
 
-现状（`resolve.ts:68`）：
+早期实现只看全局层（`!row.modelInvocable && row.userInvocable`），忽略覆盖，于是：
+对"仅手动"技能设置工作区启用后模型其实能用了、设置工作区禁用后手动其实不可用了，标签都还是"仅手动"。
 
-```ts
-userOnly = !row.modelInvocable && row.userInvocable   // 只看全局层，忽略覆盖
-```
-
-后果：
-
-- 对"仅手动"技能设置**工作区启用** → 模型其实能用了，卡片仍显示"仅手动调用"。
-- 对"仅手动"技能设置**工作区禁用** → 手动其实已不可用，卡片仍显示"仅手动调用"。
-
-建议改为按**有效调用能力**推导：
+现在宿主按**有效调用能力**推导：
 
 ```ts
 const effectiveModel = override === 'enabled' ? true : override === 'disabled' ? false : row.modelInvocable
@@ -150,7 +142,8 @@ const effectiveUser  = override === 'enabled' ? true : override === 'disabled' ?
 const userOnly = !effectiveModel && effectiveUser
 ```
 
-这样"仅手动"只在真正仅手动时出现，且与 §3 矩阵严格一致。建议随 P2/P3 一起修。
+客户端不再直接渲染这个字段做标签，而是用同一规则算出"调用胶囊"（`split-button.tsx#invocationCapability`），
+因此"仅手动"只在真正仅手动时出现，与 §3 矩阵严格一致。
 
 ---
 
@@ -161,8 +154,8 @@ const userOnly = !effectiveModel && effectiveUser
 | 胶囊 | 显示条件 | 语气 | 位置 | tooltip |
 | --- | --- | --- | --- | --- |
 | 全局启用 / 全局禁用 / 当前工作区启用 / 当前工作区禁用 | 始终（现有状态胶囊） | 成功色 / 次要色 | 操作栏最左 | 与文案相同 |
-| **仅手动可用** | `!effectiveModel && effectiveUser` | 中性 | 状态胶囊右侧 | "模型不可见，仍可用 /技能名 调用" |
-| **模型与手动均不可用** | `!effectiveModel && !effectiveUser` | 警告色 | 状态胶囊右侧 | "本工作区禁用后，模型与 /技能名 都无法使用" |
+| **仅手动**（已实现） | `!effectiveModel && effectiveUser` | 中性 | 状态胶囊右侧 | "模型不可见，仍可用 /技能名 调用" |
+| **不可调用**（已实现） | `!effectiveModel && !effectiveUser` | 警告色 | 状态胶囊右侧 | "本工作区禁用后，模型与 /技能名 都无法使用" |
 | 插件 | `!hasFile`（现有"插件"标签） | 中性 | 头部标签区 | provider 名 |
 | 工作区 | `category === 'workspace'` | 中性 | 头部标签区 | 项目根路径 |
 | 被覆盖 | `shadowedBy !== null` | 警告色 | 头部标签区 | 生效来源 |
@@ -173,7 +166,8 @@ const userOnly = !effectiveModel && effectiveUser
 - 操作栏宽度固定的是**右侧控件**（拆分按钮、⋯），左侧"状态胶囊 + 说明胶囊 + 原因提示"按顺序截断；
   新增胶囊要放在**状态胶囊之后、原因提示之前**，并允许被省略号截断。
 - 头部标签区已经可能出现 4 个标签，新增"文件缺失"前应先合并"插件/工作区"这类弱信息。
-- "仅手动调用"（`row.userOnlyTag`）与"仅手动可用"语义重复，修正 §5 后应合并成一个。
+- P2 已把原头部的"仅手动调用"标签合并进这个胶囊（`row.userOnlyTag` 现在就是胶囊文案 `仅手动`），
+  头部标签区只剩"被覆盖 / 工作区 / 插件"。
 
 ### 6.2 详情页（后续）
 

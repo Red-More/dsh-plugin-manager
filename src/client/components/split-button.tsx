@@ -126,6 +126,42 @@ export function rowStateOf(skill: SkillRow): RowState {
 }
 
 /**
+ * How a skill can be invoked right now.
+ *
+ * `both`: the model sees it and `/name` loads it. `manual-only`: only `/name`.
+ * `none`: neither.
+ */
+export type InvocationKind = 'both' | 'manual-only' | 'none'
+
+/** The effective invocation switches and the label they imply. */
+export interface InvocationCapability {
+  /** Whether the model catalog includes the skill. */
+  readonly model: boolean
+  /** Whether `/name` can load the skill. */
+  readonly user: boolean
+  readonly kind: InvocationKind
+}
+
+/**
+ * Resolve the invocation switches the runtime actually applies.
+ *
+ * The shadow candidate decides this, not the frontmatter: an `enabled` override
+ * forces both switches on, and a `disabled` override forces both off because it
+ * has no body to serve `/name`. Without an override the skill's own switches
+ * decide, which is why "globally disabled" still allows `/name`.
+ *
+ * @param skill - the row.
+ * @returns the effective switches plus the capsule they call for.
+ */
+export function invocationCapability(skill: SkillRow): InvocationCapability {
+  const model =
+    skill.override === 'enabled' ? true : skill.override === 'disabled' ? false : skill.globalModelInvocable
+  const user =
+    skill.override === 'enabled' ? true : skill.override === 'disabled' ? false : skill.globalUserInvocable
+  return { model, user, kind: model ? 'both' : user ? 'manual-only' : 'none' }
+}
+
+/**
  * The writes one command actually performs.
  *
  * A command that names the global layer is a no-op there unless the row has a

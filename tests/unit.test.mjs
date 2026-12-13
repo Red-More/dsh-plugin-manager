@@ -678,3 +678,57 @@ test('the settings route reads and writes preferences', async () => {
   assert.equal(refused.status, 400)
   assert.ok(String(refused.body.error).includes('retention.days'))
 })
+
+test('userOnly follows the effective layer, not the frontmatter alone', async () => {
+  const { resolveEnablement } = await import('../src/host/enablement/resolve.js')
+
+  // A skill the frontmatter marks as manual-only.
+  const manualOnly = row({ modelInvocable: false, userInvocable: true })
+  assert.equal(resolveEnablement({ row: manualOnly, override: undefined }).userOnly, true)
+
+  // A workspace disable closes /name too, so it is no longer "manual only".
+  assert.equal(resolveEnablement({ row: manualOnly, override: 'disabled' }).userOnly, false)
+  // A workspace enable forces both switches on.
+  assert.equal(resolveEnablement({ row: manualOnly, override: 'enabled' }).userOnly, false)
+
+  // A skill the frontmatter marks as neither is not manual-only either.
+  const closed = row({ modelInvocable: false, userInvocable: false })
+  assert.equal(resolveEnablement({ row: closed, override: undefined }).userOnly, false)
+})
+
+test('the invocation capsule follows the effective switches', async () => {
+  const { invocationCapability } = await import('../src/client/components/split-button.js')
+
+  const capability = (overrides) =>
+    invocationCapability({
+      override: 'default',
+      globalModelInvocable: true,
+      globalUserInvocable: true,
+      ...overrides,
+    })
+
+  assert.deepEqual(capability({}), { model: true, user: true, kind: 'both' })
+
+  // Globally disabled: the model is out, /name still works.
+  assert.deepEqual(capability({ globalModelInvocable: false }), {
+    model: false,
+    user: true,
+    kind: 'manual-only',
+  })
+
+  // The frontmatter can close /name as well.
+  assert.deepEqual(capability({ globalModelInvocable: false, globalUserInvocable: false }), {
+    model: false,
+    user: false,
+    kind: 'none',
+  })
+
+  // A workspace disable closes both, whatever the frontmatter says.
+  assert.deepEqual(capability({ override: 'disabled' }), { model: false, user: false, kind: 'none' })
+
+  // A workspace enable forces both on.
+  assert.deepEqual(
+    capability({ override: 'enabled', globalModelInvocable: false, globalUserInvocable: false }),
+    { model: true, user: true, kind: 'both' },
+  )
+})

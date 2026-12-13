@@ -42,8 +42,9 @@ center column:
   workspace's state.
 - **A settings entry** in the header picks how the panel chooses its starting
   workspace when it has no remembered one (first in the list, or the workspace
-  of the most recently created session); the choice lives in `settings.json` in
-  the DSH state directory.
+  of the most recently created session), and can turn off the workspace-disable
+  notice that explains why the two disable scopes differ. The choice lives in
+  `settings.json` in the DSH state directory.
 - **A list grouped by source**, with live counts of total, enabled and disabled
   skills beside a refresh and an upload button.
 
@@ -178,7 +179,7 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 49 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 53 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 

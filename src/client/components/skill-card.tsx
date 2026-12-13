@@ -32,7 +32,7 @@ import { useRef, type ReactNode } from 'react'
 import type { SkillRow } from '../../shared/types.js'
 import { usePopover, type Translate } from '../hooks.js'
 import { AnchoredMenu } from './anchored-menu.js'
-import { EnablementSplit, disabledReason, rowActions, type RowCommand } from './split-button.js'
+import { EnablementSplit, disabledReason, invocationCapability, rowActions, type RowCommand } from './split-button.js'
 import { SkillGlyph } from './icons.js'
 
 /** Props for {@link SkillCard}. */
@@ -82,6 +82,9 @@ export function SkillCard(props: SkillCardProps): ReactNode {
   // Rebuilt from the row on every render: a state change replaces the main label
   // and both menu commands in the same commit, so no stale option can linger.
   const actions = rowActions(skill, tt)
+  // The invocation capsule names what the model and `/name` actually get; the
+  // head-row "manual only" tag it replaces could not tell the two states apart.
+  const invocation = invocationCapability(skill)
 
   // One trigger, always the last item of the action bar, so every card holds it
   // at the same place whether or not the row carries a reason.
@@ -116,11 +119,6 @@ export function SkillCard(props: SkillCardProps): ReactNode {
             {skill.name}
           </span>
           <span className="dsm-tags">
-            {skill.userOnly ? (
-              <span className="dsm-tag" data-tone="muted" title={tt('row.userOnlyHint')}>
-                {tt('row.userOnlyTag')}
-              </span>
-            ) : null}
             {shadowed ? (
               <span
                 className="dsm-tag"
@@ -156,6 +154,15 @@ export function SkillCard(props: SkillCardProps): ReactNode {
           >
             {statusLabel}
           </span>
+          {invocation.kind === 'both' ? null : (
+            <span
+              className="dsm-callChip"
+              data-tone={invocation.kind === 'none' ? 'warn' : undefined}
+              title={tt(invocation.kind === 'none' ? 'row.unavailableHint' : 'row.userOnlyHint')}
+            >
+              {tt(invocation.kind === 'none' ? 'row.unavailableTag' : 'row.userOnlyTag')}
+            </span>
+          )}
           {reason === '' ? null : (
             <span className="dsm-cardNote" title={reason}>
               {reason}
