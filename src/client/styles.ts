@@ -206,9 +206,37 @@ export const CSS = `
 .dsm-hintError{font-size:11px;color:var(--dsw-alias-state-error-primary)}
 .dsm-inputRow{display:flex;gap:8px;align-items:center}
 .dsm-inputRow .dsm-input{flex:1;min-width:0}
-.dsm-tabs{display:flex;gap:4px;padding:3px;border-radius:9px;background:var(--dsw-alias-interactive-bg-hover)}
+/* A path field: the input keeps focus and typing, the button commits the pick.
+   Both carry the same height so the row never looks like two controls stacked. */
+.dsm-pathRow{display:flex;gap:8px;align-items:stretch}
+.dsm-pathRow .dsm-input{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsm-pathRow .dsm-btn{flex:none}
+/* A file input triggered by its own button: the native control keeps its own
+   width and styling, so it is hidden rather than restyled. */
+.dsm-hiddenFile{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+/* The detected-skill list: one row per bundle the source turned out to hold. */
+.dsm-detectList{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;padding:2px}
+.dsm-detectRow{display:flex;flex-direction:column;gap:3px;padding:6px 8px;border:1px solid var(--dsm-stroke);border-radius:8px;cursor:pointer}
+.dsm-detectRowMain{display:flex;align-items:center;gap:8px;min-width:0}
+.dsm-detectRow:hover{border-color:var(--dsm-stroke-strong)}
+/* An unticked row is dimmed rather than hidden: the skill still exists, it is
+   just not part of this install. */
+.dsm-detectRow[data-checked="true"]{background:var(--dsw-alias-bg-base)}
+.dsm-detectRow:not([data-checked="true"]){opacity:.55}
+.dsm-detectRow .dsm-input{cursor:text}
+.dsm-check{flex:none;appearance:auto;width:13px;height:13px;margin:0;accent-color:var(--dsw-alias-label-primary);cursor:pointer}
+.dsm-detectActions{display:flex;align-items:center;gap:8px}
+.dsm-detectRow .dsm-input{flex:1;min-width:0;font-size:12px;padding:4px 8px}
+.dsm-detectRow .dsm-input[data-invalid="true"]{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
+.dsm-detectMeta{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:1px;max-width:44%;text-align:right}
+.dsm-detectSource{font-size:10.5px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.dsm-detectDesc{font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsm-detectHead{display:flex;align-items:center;gap:8px}
+.dsm-detectCount{font-size:11.5px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.dsm-tabs{display:flex;gap:4px;padding:3px;border-radius:9px;background:var(--dsw-alias-bg-base);border:1px solid var(--dsm-stroke)}
 .dsm-tabBtn{appearance:none;flex:1;font:inherit;font-size:12.5px;padding:6px 10px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
-.dsm-tabBtn[data-active="true"]{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-weight:600}
+.dsm-tabBtn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsm-tabBtn[data-active="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);font-weight:600}
 
 /* folder browser */
 .dsm-browseList{flex:1;min-height:0;overflow-y:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:4px}

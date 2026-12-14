@@ -4,7 +4,7 @@ import path11 from "node:path";
 
 // src/shared/constants.ts
 var API_PREFIX = "/api/dsh-plugin-manager";
-var VERSION = "0.3.0";
+var VERSION = "0.4.0";
 var ROUTES = {
   list: `${API_PREFIX}/list`,
   read: `${API_PREFIX}/read`,
@@ -16,6 +16,7 @@ var ROUTES = {
   update: `${API_PREFIX}/update`,
   delete: `${API_PREFIX}/delete`,
   install: `${API_PREFIX}/install`,
+  detect: `${API_PREFIX}/detect`,
   settings: `${API_PREFIX}/settings`,
   restore: `${API_PREFIX}/restore`,
   cleanup: `${API_PREFIX}/cleanup`,
@@ -36,6 +37,19 @@ var CONTENT_MAX = 64 * 1024;
 var DESCRIPTION_MAX = 400;
 var FOLDER_INSTALL_LIMITS = { maxFiles: 512, maxBytes: 32 * 1024 * 1024 };
 var ZIP_LIMITS = { maxEntries: 4096, maxTotalBytes: 200 * 1024 * 1024, maxEntryBytes: 32 * 1024 * 1024 };
+var DETECT_MAX_DEPTH = 4;
+var DETECT_SKIP_DIRS = [
+  ".git",
+  ".hg",
+  ".svn",
+  "node_modules",
+  ".trash",
+  "dist",
+  "build",
+  ".next",
+  "target",
+  "vendor"
+];
 
 // src/host/frontmatter/parse.ts
 function isNestedBlock(value) {
@@ -1492,12 +1506,14 @@ function createLifecycle(deps) {
 
 // src/host/routes/index.ts
 import { existsSync } from "node:fs";
-import { mkdir as mkdir3, readFile as readFile4, readdir as readdir3, rename as rename2, stat as stat7, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir3, readFile as readFile4, readdir as readdir4, rename as rename2, rm as rm2, stat as stat7, writeFile as writeFile2 } from "node:fs/promises";
 import path9 from "node:path";
 
 // src/shared/settings.ts
 var WORKSPACE_RULES = ["registry-first", "latest-session"];
-var SETTINGS_VERSION = 1;
+var INSTALL_HOMES = ["dsh", "agents"];
+var INSTALL_MODES = ["copy", "link"];
+var SETTINGS_VERSION = 2;
 var RETENTION_DAYS_MIN = 1;
 var RETENTION_DAYS_MAX = 365;
 var RETENTION_PRESETS = [7, 30, 60];
@@ -1505,10 +1521,22 @@ var DEFAULT_RETENTION_DAYS = RETENTION_PRESETS[0] ?? 7;
 var DEFAULT_SETTINGS = {
   workspaceRule: "registry-first",
   notices: { workspaceDisable: true },
-  retention: { enabled: true, days: DEFAULT_RETENTION_DAYS }
+  retention: { enabled: true, days: DEFAULT_RETENTION_DAYS },
+  // A global install is a copy into `~/.dsh/skills`; a workspace install is a
+  // link into `<workspace>/.agents/skills`.
+  install: {
+    global: { home: "dsh", mode: "copy" },
+    workspace: { home: "agents", mode: "link" }
+  }
 };
 function isWorkspaceRule(value) {
   return typeof value === "string" && WORKSPACE_RULES.includes(value);
+}
+function isInstallHome(value) {
+  return typeof value === "string" && INSTALL_HOMES.includes(value);
+}
+function isInstallMode(value) {
+  return typeof value === "string" && INSTALL_MODES.includes(value);
 }
 function recordOf(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
@@ -1519,10 +1547,18 @@ function daysOf(value) {
   if (value < RETENTION_DAYS_MIN || value > RETENTION_DAYS_MAX) return void 0;
   return value;
 }
+function installDefaultOf(raw, fallback) {
+  const source = recordOf(raw);
+  return {
+    home: isInstallHome(source["home"]) ? source["home"] : fallback.home,
+    mode: isInstallMode(source["mode"]) ? source["mode"] : fallback.mode
+  };
+}
 function sanitizeSettings(raw) {
   const source = recordOf(raw);
   const notices = recordOf(source["notices"]);
   const retention = recordOf(source["retention"]);
+  const install = recordOf(source["install"]);
   const days = daysOf(retention["days"]);
   return {
     workspaceRule: isWorkspaceRule(source["workspaceRule"]) ? source["workspaceRule"] : DEFAULT_SETTINGS.workspaceRule,
@@ -1532,6 +1568,10 @@ function sanitizeSettings(raw) {
     retention: {
       enabled: typeof retention["enabled"] === "boolean" ? retention["enabled"] : DEFAULT_SETTINGS.retention.enabled,
       days: days ?? DEFAULT_SETTINGS.retention.days
+    },
+    install: {
+      global: installDefaultOf(install["global"], DEFAULT_SETTINGS.install.global),
+      workspace: installDefaultOf(install["workspace"], DEFAULT_SETTINGS.install.workspace)
     }
   };
 }
@@ -1539,8 +1579,15 @@ function mergeSettings(base, patch) {
   return {
     workspaceRule: patch.workspaceRule ?? base.workspaceRule,
     notices: { ...base.notices, ...patch.notices },
-    retention: { ...base.retention, ...patch.retention }
+    retention: { ...base.retention, ...patch.retention },
+    install: {
+      global: { ...base.install.global, ...patch.install?.global },
+      workspace: { ...base.install.workspace, ...patch.install?.workspace }
+    }
   };
+}
+function installDefaultFor(settings, target) {
+  return settings.install[target];
 }
 function parseSettingsPatch(raw) {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
@@ -1581,6 +1628,32 @@ function parseSettingsPatch(raw) {
       }
       patch.retention = { ...patch.retention ?? {}, days };
     }
+  }
+  if (source["install"] !== void 0) {
+    if (typeof source["install"] !== "object" || source["install"] === null || Array.isArray(source["install"])) {
+      return { ok: false, error: "install must be an object" };
+    }
+    const install = recordOf(source["install"]);
+    const parsed = {};
+    for (const target of ["global", "workspace"]) {
+      if (install[target] === void 0) continue;
+      const entry = recordOf(install[target]);
+      const next = {};
+      if (entry["home"] !== void 0) {
+        if (!isInstallHome(entry["home"])) {
+          return { ok: false, error: `install.${target}.home must be one of ${INSTALL_HOMES.join(", ")}` };
+        }
+        next.home = entry["home"];
+      }
+      if (entry["mode"] !== void 0) {
+        if (!isInstallMode(entry["mode"])) {
+          return { ok: false, error: `install.${target}.mode must be one of ${INSTALL_MODES.join(", ")}` };
+        }
+        next.mode = entry["mode"];
+      }
+      if (next.home !== void 0 || next.mode !== void 0) parsed[target] = next;
+    }
+    if (parsed.global !== void 0 || parsed.workspace !== void 0) patch.install = parsed;
   }
   return { ok: true, patch };
 }
@@ -1696,75 +1769,219 @@ function inflateEntry(buffer, localOffset, method, compressedSize, uncompressedS
 
 // src/host/install/sources.ts
 var SKILL_FILE2 = "SKILL.md";
-function prepareFromZip(buffer) {
-  const entries = readZip(buffer, ZIP_LIMITS);
-  const warnings = [];
-  const candidates = entries.filter((entry) => path7.posix.basename(entry.path) === SKILL_FILE2).sort((a, b) => a.path.split("/").length - b.path.split("/").length);
-  const chosen = candidates[0];
-  if (chosen === void 0) throw new Error("install: the archive contains no SKILL.md");
-  if (candidates.length > 1) {
-    warnings.push(
-      `install: the archive contains ${candidates.length} SKILL.md files; installed the shallowest at ${chosen.path}`
-    );
-  }
-  const prefix = chosen.path.slice(0, chosen.path.length - SKILL_FILE2.length);
-  const files = entries.filter((entry) => entry.path.startsWith(prefix)).map((entry) => ({ relativePath: entry.path.slice(prefix.length), data: entry.data })).filter((file) => file.relativePath !== "");
-  return { files, source: chosen.path, warnings };
+function isSkippedDir(name2) {
+  if (name2.startsWith(".")) return true;
+  return DETECT_SKIP_DIRS.includes(name2);
 }
-async function prepareFromFolder(folderPath) {
-  const info = await stat5(folderPath).catch(() => void 0);
-  if (info === void 0 || !info.isDirectory()) {
-    throw new Error(`install: cannot read folder ${folderPath}`);
-  }
-  let root = path7.resolve(folderPath);
-  const direct = path7.join(root, SKILL_FILE2);
-  const hasDirect = await stat5(direct).then((s) => s.isFile()).catch(() => false);
-  if (!hasDirect) {
-    const children = (await readdir2(root, { withFileTypes: true })).filter(
-      (entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules"
-    );
-    const bundles = children.filter(async (entry) => entry.isDirectory());
-    const found = [];
-    for (const entry of bundles) {
-      const candidate = path7.join(root, entry.name, SKILL_FILE2);
-      if (await stat5(candidate).then((s) => s.isFile()).catch(() => false)) found.push(entry.name);
-    }
-    if (found.length === 0) throw new Error(`install: ${folderPath} contains no SKILL.md`);
-    if (found.length > 1) {
-      throw new Error(`install: ${folderPath} contains ${found.length} skill bundles; point at one of them`);
-    }
-    root = path7.join(root, found[0]);
-  }
+function within(parent, child) {
+  if (parent === "") return true;
+  return child === parent || child.startsWith(`${parent}/`);
+}
+function joinPosix(prefix, name2) {
+  return prefix === "" ? name2 : `${prefix}/${name2}`;
+}
+function parentOf(filePath) {
+  const index = filePath.lastIndexOf("/");
+  return index === -1 ? "" : filePath.slice(0, index);
+}
+function toSkillName(raw) {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function messageOf3(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+async function readTreeFile(file) {
+  if (file.data !== null) return file.data;
+  if (file.absolute === null) throw new Error(`install: no readable source for ${file.path}`);
+  return readFile3(file.absolute);
+}
+async function walkFolder(folderPath) {
   const files = [];
-  const warnings = [];
+  const visited = /* @__PURE__ */ new Set();
   let total = 0;
-  const walk = async (current, prefix) => {
-    const entries = await readdir2(current, { withFileTypes: true });
+  const walk = async (absolute, prefix, depth) => {
+    const resolved = path7.resolve(absolute).toLowerCase();
+    if (visited.has(resolved)) return;
+    visited.add(resolved);
+    const entries = await readdir2(absolute, { withFileTypes: true }).catch(() => void 0);
+    if (entries === void 0) return;
     for (const entry of entries) {
-      if (entry.name === ".git" || entry.name === "node_modules" || entry.name.startsWith(".")) continue;
-      const absolute = path7.join(current, entry.name);
-      const relative = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+      const childAbsolute = path7.join(absolute, entry.name);
+      const childPrefix = joinPosix(prefix, entry.name);
+      const descend = async () => {
+        if (depth >= DETECT_MAX_DEPTH) return;
+        if (isSkippedDir(entry.name)) return;
+        await walk(childAbsolute, childPrefix, depth + 1);
+      };
       if (entry.isDirectory()) {
-        await walk(absolute, relative);
+        await descend();
         continue;
       }
-      if (!entry.isFile()) continue;
-      const info2 = await stat5(absolute);
-      total += info2.size;
-      if (files.length + 1 > FOLDER_INSTALL_LIMITS.maxFiles) {
+      if (entry.isSymbolicLink()) {
+        const info2 = await stat5(childAbsolute).catch(() => void 0);
+        if (info2?.isDirectory() === true) {
+          await descend();
+          continue;
+        }
+        if (info2?.isFile() !== true) continue;
+      } else if (!entry.isFile()) {
+        continue;
+      }
+      const info = await stat5(childAbsolute).catch(() => void 0);
+      if (info === void 0 || !info.isFile()) continue;
+      total += info.size;
+      if (files.length >= FOLDER_INSTALL_LIMITS.maxFiles) {
         throw new Error(`install: folder has more than ${FOLDER_INSTALL_LIMITS.maxFiles} files`);
       }
       if (total > FOLDER_INSTALL_LIMITS.maxBytes) {
         throw new Error(`install: folder exceeds the ${FOLDER_INSTALL_LIMITS.maxBytes} byte limit`);
       }
-      files.push({ relativePath: relative, data: await readFile3(absolute) });
+      files.push({ path: childPrefix, size: info.size, data: null, absolute: childAbsolute });
     }
   };
-  await walk(root, "");
-  if (!files.some((file) => file.relativePath === SKILL_FILE2)) {
-    throw new Error(`install: ${root} has no SKILL.md at its root`);
+  await walk(path7.resolve(folderPath), "", 0);
+  return files;
+}
+function bundleRoots(files) {
+  const roots = /* @__PURE__ */ new Set();
+  for (const file of files) {
+    if (path7.posix.basename(file.path) !== SKILL_FILE2) continue;
+    roots.add(parentOf(file.path));
   }
-  return { files, source: root, warnings };
+  return [...roots].sort((a, b) => {
+    const depth = a.split("/").length - b.split("/").length;
+    return depth !== 0 ? depth : a.localeCompare(b);
+  });
+}
+function filesOfRoot(files, root, roots) {
+  const nested = roots.filter((entry) => entry !== root && within(root, entry));
+  return files.filter((file) => {
+    if (!within(root, file.path)) return false;
+    for (const entry of nested) {
+      if (file.path.startsWith(`${entry}/`)) return false;
+    }
+    return true;
+  });
+}
+async function describeRoot(root, owned, fallbackName) {
+  const warnings = [];
+  const folder = root === "" ? fallbackName : path7.posix.basename(root);
+  const directory = toSkillName(folder);
+  const instruction = owned.find((file) => file.path === joinPosix(root, SKILL_FILE2));
+  let declared = null;
+  let description = "";
+  if (instruction !== void 0) {
+    try {
+      const parsed = parseFrontmatter((await readTreeFile(instruction)).toString("utf8"));
+      const rawName = parsed.data["name"];
+      if (typeof rawName === "string") {
+        const normalized = toSkillName(rawName);
+        if (normalized !== "" && normalized !== directory) declared = normalized;
+      }
+      const rawDescription = parsed.data["description"];
+      if (typeof rawDescription === "string") description = rawDescription.replace(/\s+/g, " ").trim();
+    } catch (error) {
+      warnings.push(`install: cannot read ${joinPosix(root, SKILL_FILE2)}: ${messageOf3(error)}`);
+    }
+  }
+  const name2 = isSkillName(directory) ? directory : declared ?? toSkillName(fallbackName);
+  if (!isSkillName(name2)) {
+    warnings.push(`install: "${root === "" ? "." : root}" does not yield a kebab-case skill name`);
+  }
+  return {
+    skill: { name: name2, description, dir: root, files: owned.length, declaredName: declared },
+    warnings
+  };
+}
+function sourceOf(root, filesPromise, fallbackName) {
+  return {
+    root,
+    async scan() {
+      const files = await filesPromise();
+      const roots = bundleRoots(files);
+      if (roots.length === 0) return { skills: [], warnings: [], source: root };
+      const skills = [];
+      const warnings = [];
+      const seen = /* @__PURE__ */ new Map();
+      for (const candidate of roots) {
+        const described = await describeRoot(candidate, filesOfRoot(files, candidate, roots), fallbackName);
+        warnings.push(...described.warnings);
+        const where = candidate === "" ? "." : candidate;
+        const duplicate = seen.get(described.skill.name);
+        if (duplicate !== void 0) {
+          warnings.push(
+            `install: ${described.skill.name} appears twice (${duplicate} and ${where}); only the first is installed`
+          );
+          continue;
+        }
+        seen.set(described.skill.name, where);
+        skills.push(described.skill);
+      }
+      return { skills, warnings, source: root };
+    },
+    async prepare(sourcePath) {
+      const files = await filesPromise();
+      const roots = bundleRoots(files);
+      const wanted = sourcePath === "." ? "" : sourcePath;
+      if (wanted !== "" && !roots.includes(wanted)) {
+        throw new Error(`install: no skill bundle at ${sourcePath === "" ? "." : sourcePath} under ${root}`);
+      }
+      const owned = filesOfRoot(files, wanted, roots);
+      if (!owned.some((file) => file.path === joinPosix(wanted, SKILL_FILE2))) {
+        throw new Error(`install: ${sourcePath === "" ? "." : sourcePath} has no SKILL.md`);
+      }
+      const prepared = await Promise.all(
+        owned.map(async (file) => ({
+          relativePath: wanted === "" ? file.path : file.path.slice(wanted.length + 1),
+          data: await readTreeFile(file)
+        }))
+      );
+      return {
+        files: prepared,
+        source: wanted === "" ? root : path7.posix.join(root, wanted),
+        warnings: []
+      };
+    }
+  };
+}
+async function openFolderSource(folderPath, hintName) {
+  const info = await stat5(folderPath).catch(() => void 0);
+  if (info === void 0 || !info.isDirectory()) {
+    throw new Error(`install: cannot read folder ${folderPath}`);
+  }
+  const root = path7.resolve(folderPath);
+  let cached;
+  const files = () => {
+    cached ??= walkFolder(root);
+    return cached;
+  };
+  return sourceOf(root, files, hintName ?? path7.basename(root));
+}
+function openZipSource(buffer, hintName) {
+  let cached;
+  const files = () => {
+    cached ??= Promise.resolve(
+      readZip(buffer, ZIP_LIMITS).map((entry) => ({
+        path: entry.path,
+        size: entry.data.length,
+        data: entry.data,
+        absolute: null
+      }))
+    );
+    return cached;
+  };
+  return sourceOf(hintName ?? "archive", files, hintName ?? "skill");
+}
+async function detectInFolder(folderPath, hintName) {
+  const source = await openFolderSource(folderPath, hintName);
+  const scan = await source.scan();
+  if (scan.skills.length === 0) throw new Error(`install: ${folderPath} contains no SKILL.md`);
+  return scan;
+}
+async function detectInZip(buffer, hintName) {
+  const scan = await openZipSource(buffer, hintName).scan();
+  if (scan.skills.length === 0) throw new Error("install: the archive contains no SKILL.md");
+  return scan;
 }
 function parseGithubUrl(url) {
   let parsed;
@@ -1797,6 +2014,31 @@ function parseGithubUrl(url) {
   return { owner, repo: repo.replace(/\.git$/i, ""), ref, skillDir };
 }
 var GITHUB_HEADERS = { "user-agent": "dsh-plugin-manager", accept: "application/vnd.github+json" };
+async function detectInGithub(url) {
+  if (url.trim() === "") throw new Error("install: no URL was provided");
+  const location = parseGithubUrl(url);
+  const bundle = await prepareFromGithub(url);
+  const parsed = parseFrontmatter(bundle.files[0]?.data.toString("utf8") ?? "");
+  const rawName = parsed.data["name"];
+  const candidate = typeof rawName === "string" ? toSkillName(rawName) : "";
+  const folder = path7.posix.basename(location.skillDir);
+  const name2 = isSkillName(candidate) ? candidate : toSkillName(folder);
+  const rawDescription = parsed.data["description"];
+  const description = typeof rawDescription === "string" ? rawDescription.replace(/\s+/g, " ").trim() : "";
+  return {
+    source: `github:${location.owner}/${location.repo}/${location.skillDir}`,
+    warnings: bundle.warnings,
+    skills: [
+      {
+        name: name2,
+        description,
+        dir: "",
+        files: bundle.files.length,
+        declaredName: candidate !== "" && candidate !== name2 ? candidate : null
+      }
+    ]
+  };
+}
 async function prepareFromGithub(url) {
   const location = parseGithubUrl(url);
   const warnings = [];
@@ -1831,18 +2073,24 @@ async function prepareFromGithub(url) {
       }
     }
   } catch (error) {
-    warnings.push(`install: could not list sibling files (${error instanceof Error ? error.message : String(error)})`);
+    warnings.push(`install: could not list sibling files (${messageOf3(error)})`);
   }
   return { files, source: `github:${location.owner}/${location.repo}/${location.skillDir}`, warnings };
 }
 
 // src/host/install/writer.ts
-import { mkdir as mkdir2, stat as stat6, writeFile } from "node:fs/promises";
+import { lstat as lstat3, mkdir as mkdir2, readdir as readdir3, rm, stat as stat6, symlink, writeFile } from "node:fs/promises";
 import path8 from "node:path";
 function destinationRoot(request) {
-  if (request.target === "global") return path8.join(request.dshHome, "skills");
-  if (request.workspaceRoot === null) throw new Error("install: a workspace install needs a workspace");
-  return path8.join(request.workspaceRoot, ".dsh", "skills");
+  const home = request.home ?? "dsh";
+  if (request.target === "global") {
+    const base = home === "agents" ? request.agentsHome : request.dshHome;
+    return path8.join(base, "skills");
+  }
+  if (request.workspaceRoot === null || request.workspaceRoot === "") {
+    throw new Error("install: a workspace install needs a workspace");
+  }
+  return path8.join(request.workspaceRoot, home === "agents" ? ".agents" : ".dsh", "skills");
 }
 function normalizeSkillFile(files, name2) {
   const index = files.findIndex((file) => file.relativePath === "SKILL.md");
@@ -1860,30 +2108,84 @@ function normalizeSkillFile(files, name2) {
   next[index] = { relativePath: "SKILL.md", data: Buffer.from(rewritten, "utf8") };
   return { files: next, note };
 }
+async function isEmptyElsewhere(directory) {
+  const entries = await readdir3(directory).catch(() => void 0);
+  if (entries === void 0) return true;
+  return entries.every((entry) => entry.startsWith("."));
+}
+async function resolveDestination(request) {
+  const root = destinationRoot(request);
+  const directory = path8.join(root, request.name);
+  const wanted = request.mode ?? "copy";
+  const linkSource = request.linkSource ?? null;
+  const warnings = [];
+  if (wanted !== "link") return { root, directory, linked: false, warnings };
+  if (linkSource === null || linkSource === "") {
+    warnings.push("install: this source has no lasting folder to link to, so it was copied instead");
+    return { root, directory, linked: false, warnings };
+  }
+  const source = path8.resolve(linkSource);
+  if (source === path8.resolve(directory)) {
+    warnings.push("install: the source is already the destination, so it was left as it is");
+    return { root, directory, linked: false, warnings };
+  }
+  const info = await stat6(source).catch(() => void 0);
+  if (info === void 0 || !info.isDirectory()) {
+    warnings.push("install: the source folder is gone, so the skill was copied instead");
+    return { root, directory, linked: false, warnings };
+  }
+  return { root, directory, linked: true, warnings };
+}
+async function linkDirectory(directory, source) {
+  await mkdir2(path8.dirname(directory), { recursive: true });
+  const type = process.platform === "win32" ? "junction" : "dir";
+  await symlink(path8.resolve(source), directory, type);
+}
 async function writeBundle(request) {
   if (!isSkillName(request.name)) {
     throw new Error("install: name must be kebab-case");
   }
-  const root = destinationRoot(request);
-  const destination = path8.join(root, request.name);
-  const existing = await stat6(destination).catch(() => void 0);
-  if (existing !== void 0) {
-    return { installed: [], skipped: [{ name: request.name, reason: "exists" }], warnings: [] };
+  const destination = await resolveDestination(request);
+  const warnings = [...request.bundle.warnings, ...destination.warnings];
+  const link = await lstat3(destination.directory).catch(() => void 0);
+  const existing = await stat6(destination.directory).catch(() => void 0);
+  if (link !== void 0 && existing === void 0) {
+    await rm(destination.directory, { force: true });
+  } else if (existing !== void 0) {
+    if (!(existing.isDirectory() && await isEmptyElsewhere(destination.directory))) {
+      return { installed: [], skipped: [{ name: request.name, reason: "exists" }], warnings: [] };
+    }
+    await rm(destination.directory, { recursive: true, force: true });
+  }
+  if (destination.linked) {
+    const source = request.linkSource;
+    if (source === void 0 || source === null) throw new Error("install: a link install needs a source folder");
+    await linkDirectory(destination.directory, source);
+    const sourceName = path8.basename(path8.resolve(source));
+    if (sourceName !== request.name) {
+      warnings.push(
+        `install: linked as "${request.name}" but SKILL.md still lives in "${sourceName}"; the link was not rewritten`
+      );
+    }
+    return {
+      installed: [{ name: request.name, path: path8.join(destination.directory, "SKILL.md") }],
+      skipped: [],
+      warnings
+    };
   }
   const { files, note } = normalizeSkillFile(request.bundle.files, request.name);
-  const warnings = [...request.bundle.warnings];
   if (note !== null) warnings.push(note);
-  await mkdir2(destination, { recursive: true });
+  await mkdir2(destination.directory, { recursive: true });
   for (const file of files) {
-    const target = path8.resolve(destination, file.relativePath);
-    if (!target.startsWith(path8.resolve(destination) + path8.sep) && target !== path8.resolve(destination)) {
+    const target = path8.resolve(destination.directory, file.relativePath);
+    if (!target.startsWith(path8.resolve(destination.directory) + path8.sep) && target !== path8.resolve(destination.directory)) {
       throw new Error(`install: refusing to write outside the bundle: ${file.relativePath}`);
     }
     await mkdir2(path8.dirname(target), { recursive: true });
     await writeFile(target, file.data);
   }
   return {
-    installed: [{ name: request.name, path: path8.join(destination, "SKILL.md") }],
+    installed: [{ name: request.name, path: path8.join(destination.directory, "SKILL.md") }],
     skipped: [],
     warnings
   };
@@ -1929,7 +2231,7 @@ var RouteError = class extends Error {
     this.status = status;
   }
 };
-function messageOf3(error) {
+function messageOf4(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -1955,7 +2257,7 @@ function createRoutes(deps) {
         return;
       }
       deps.warn(error);
-      writeJson(response, 500, { error: messageOf3(error) });
+      writeJson(response, 500, { error: messageOf4(error) });
     }
   };
   const list = wrap(async (_request, response, url) => {
@@ -2050,7 +2352,7 @@ function createRoutes(deps) {
     const info = await stat7(target).catch(() => void 0);
     if (info === void 0 || !info.isDirectory()) throw new RouteError(404, "not a directory");
     const entries = [];
-    for (const entry of await readdir3(target, { withFileTypes: true })) {
+    for (const entry of await readdir4(target, { withFileTypes: true })) {
       if (entry.isDirectory()) {
         entries.push({ name: entry.name, path: path9.join(target, entry.name) });
         continue;
@@ -2148,8 +2450,16 @@ function createRoutes(deps) {
     if (typeof description !== "string" || description.trim() === "") throw new RouteError(400, "description is required");
     const bodyText = typeof content === "string" ? content : "";
     if (bodyText.length > CONTENT_MAX) throw new RouteError(400, `content exceeds ${CONTENT_MAX} bytes`);
+    const home = body["home"] === void 0 ? "dsh" : body["home"];
+    if (!isInstallHome(home)) throw new RouteError(400, "home must be 'dsh' or 'agents'");
     const workspace = await resolveWorkspace(deps, body["workspace"]);
-    const root = destinationRoot({ target, workspaceRoot: workspace, dshHome: deps.dshHome });
+    const root = destinationRoot({
+      target,
+      workspaceRoot: workspace,
+      dshHome: deps.dshHome,
+      agentsHome: deps.agentsHome,
+      home
+    });
     const directory = path9.join(root, String(name2));
     if (existsSync(directory)) throw new RouteError(409, `skill '${String(name2)}' already exists`);
     await mkdir3(directory, { recursive: true });
@@ -2193,9 +2503,14 @@ ${description.trim()}
     const workspace = await resolveWorkspace(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), body["path"]);
     if (!skill.hasFile) throw new RouteError(400, "provider-backed skills cannot be deleted here");
-    if (skill.linked) throw new RouteError(400, "linked skills cannot be deleted here");
     const target = skill.dir ?? skill.path;
     if (target === null) throw new RouteError(400, "this skill has no file to delete");
+    if (skill.linked) {
+      await rm2(target, { recursive: true, force: true });
+      deps.invalidate();
+      writeJson(response, 200, { ok: true, name: skill.name, trashed: target, unlinked: true });
+      return;
+    }
     const trash = path9.join(path9.dirname(target), ".trash");
     await mkdir3(trash, { recursive: true });
     const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
@@ -2204,39 +2519,144 @@ ${description.trim()}
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: skill.name, trashed: moved });
   });
-  const install = wrap(async (request, response) => {
+  const installPolicy = (target, rawHome, rawMode) => {
+    if (rawHome !== void 0 && !isInstallHome(rawHome)) {
+      throw new RouteError(400, "home must be 'dsh' or 'agents'");
+    }
+    if (rawMode !== void 0 && !isInstallMode(rawMode)) {
+      throw new RouteError(400, "mode must be 'copy' or 'link'");
+    }
+    const fallback = installDefaultFor(deps.settingsStore.get(), target);
+    return {
+      home: isInstallHome(rawHome) ? rawHome : fallback.home,
+      mode: isInstallMode(rawMode) ? rawMode : fallback.mode
+    };
+  };
+  const installItems = (raw) => {
+    if (!Array.isArray(raw) || raw.length === 0) return [];
+    const items = [];
+    for (const entry of raw) {
+      const record = typeof entry === "object" && entry !== null ? entry : {};
+      const sourcePath = typeof record["sourcePath"] === "string" ? record["sourcePath"].trim() : "";
+      const name2 = typeof record["name"] === "string" ? record["name"].trim() : "";
+      if (!isSkillName(name2)) throw new RouteError(400, "every install item needs a kebab-case name");
+      items.push({ sourcePath, name: name2 });
+    }
+    return items;
+  };
+  const detect = wrap(async (request, response) => {
+    await deps.settingsReady;
     const body = await readJsonBody(request, INSTALL_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body, or the archive exceeds the size limit");
-    const { target, name: name2, sourceType } = body;
+    const sourceType = body["sourceType"];
+    let scan;
+    try {
+      if (sourceType === "folder") {
+        const folderPath = typeof body["folderPath"] === "string" ? body["folderPath"].trim() : "";
+        if (folderPath === "") throw new Error("install: no folder was provided");
+        scan = await detectInFolder(folderPath, typeof body["hintName"] === "string" ? body["hintName"] : void 0);
+      } else if (sourceType === "zip") {
+        const encoded = typeof body["zipBase64"] === "string" ? body["zipBase64"] : "";
+        if (encoded === "") throw new Error("install: no archive was provided");
+        scan = await detectInZip(Buffer.from(encoded, "base64"));
+      } else if (sourceType === "github") {
+        const githubUrl = typeof body["githubUrl"] === "string" ? body["githubUrl"].trim() : "";
+        if (githubUrl === "") throw new Error("install: no URL was provided");
+        scan = await detectInGithub(githubUrl);
+      } else {
+        throw new RouteError(400, "sourceType must be 'github', 'folder' or 'zip'");
+      }
+    } catch (error) {
+      if (error instanceof RouteError) throw error;
+      throw new RouteError(400, messageOf4(error));
+    }
+    const payload = {
+      skills: scan.skills,
+      warnings: scan.warnings,
+      source: scan.source
+    };
+    writeJson(response, 200, payload);
+  });
+  const install = wrap(async (request, response) => {
+    await deps.settingsReady;
+    const body = await readJsonBody(request, INSTALL_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body, or the archive exceeds the size limit");
+    const { target, sourceType } = body;
     if (target !== "global" && target !== "workspace") throw new RouteError(400, "target must be 'global' or 'workspace'");
-    if (!isSkillName(String(name2))) throw new RouteError(400, "name must be kebab-case");
     if (sourceType !== "github" && sourceType !== "folder" && sourceType !== "zip") {
       throw new RouteError(400, "sourceType must be 'github', 'folder' or 'zip'");
     }
     const workspace = await resolveWorkspace(deps, body["workspace"]);
-    let bundle;
+    const policy = installPolicy(target, body["home"], body["mode"]);
+    let source = null;
+    let githubBundle = null;
+    const folderPath = typeof body["folderPath"] === "string" ? body["folderPath"].trim() : "";
+    const zipBase64 = typeof body["zipBase64"] === "string" ? body["zipBase64"] : "";
     try {
       if (sourceType === "github") {
-        bundle = await prepareFromGithub(String(body["githubUrl"] ?? ""));
+        githubBundle = await prepareFromGithub(String(body["githubUrl"] ?? ""));
       } else if (sourceType === "folder") {
-        bundle = await prepareFromFolder(String(body["folderPath"] ?? ""));
+        source = await openFolderSource(folderPath);
       } else {
-        const encoded = typeof body["zipBase64"] === "string" ? body["zipBase64"] : "";
-        if (encoded === "") throw new Error("install: no archive was provided");
-        bundle = prepareFromZip(Buffer.from(encoded, "base64"));
+        if (zipBase64 === "") throw new Error("install: no archive was provided");
+        source = openZipSource(Buffer.from(zipBase64, "base64"));
       }
     } catch (error) {
-      throw new RouteError(400, messageOf3(error));
+      throw new RouteError(400, messageOf4(error));
     }
-    const result = await writeBundle({
+    const installOne = async (name2, bundle, linkSource) => writeBundle({
       target,
       workspaceRoot: workspace,
-      name: String(name2),
+      name: name2,
       bundle,
-      dshHome: deps.dshHome
+      dshHome: deps.dshHome,
+      agentsHome: deps.agentsHome,
+      home: policy.home,
+      mode: policy.mode,
+      linkSource
     });
+    const installed = [];
+    const skipped = [];
+    const warnings = [];
+    const absorb = (result) => {
+      installed.push(...result.installed);
+      skipped.push(...result.skipped);
+      warnings.push(...result.warnings);
+    };
+    if (githubBundle !== null) {
+      const name2 = String(body["name"] ?? "");
+      if (!isSkillName(name2)) throw new RouteError(400, "name must be kebab-case");
+      absorb(await installOne(name2, githubBundle, null));
+    } else if (source !== null) {
+      const items = installItems(body["items"]);
+      const linkTargetOf = (sourcePath) => {
+        if (sourceType !== "folder" || folderPath === "") return null;
+        const root = path9.resolve(folderPath);
+        const relative = sourcePath === "" || sourcePath === "." ? "" : sourcePath;
+        return relative === "" ? root : path9.join(root, relative);
+      };
+      try {
+        if (items.length > 0) {
+          for (const item of items) {
+            absorb(
+              await installOne(item.name, await source.prepare(item.sourcePath), linkTargetOf(item.sourcePath))
+            );
+          }
+        } else {
+          const name2 = String(body["name"] ?? "");
+          if (!isSkillName(name2)) throw new RouteError(400, "name must be kebab-case");
+          const scan = await source.scan();
+          const only = scan.skills[0];
+          if (only === void 0) throw new Error("install: the source contains no SKILL.md");
+          absorb(await installOne(name2, await source.prepare(only.dir), linkTargetOf(only.dir)));
+        }
+      } catch (error) {
+        if (error instanceof RouteError) throw error;
+        throw new RouteError(400, messageOf4(error));
+      }
+    }
     deps.invalidate();
-    writeJson(response, 200, result);
+    writeJson(response, 200, { installed, skipped, warnings });
   });
   const health = wrap(async (_request, response) => {
     writeJson(response, 200, { ok: true, plugin: "skill-manager", version: VERSION });
@@ -2255,7 +2675,8 @@ ${description.trim()}
     { path: ROUTES.create, handler: create },
     { path: ROUTES.update, handler: update },
     { path: ROUTES.delete, handler: remove },
-    { path: ROUTES.install, handler: install }
+    { path: ROUTES.install, handler: install },
+    { path: ROUTES.detect, handler: detect }
   ];
   return table.map((route) => ({ kind: "exact", path: route.path, auth: "anonymous", handler: route.handler }));
 }
@@ -2303,13 +2724,13 @@ var SettingsStore = class {
       text = await readFile5(this.filePath, "utf8");
     } catch (error) {
       if (isMissing3(error)) return;
-      this.lastError = messageOf4(error);
+      this.lastError = messageOf5(error);
       return;
     }
     try {
       this.current = sanitizeSettings(JSON.parse(text));
     } catch (error) {
-      this.lastError = messageOf4(error);
+      this.lastError = messageOf5(error);
       this.current = DEFAULT_SETTINGS;
     }
   }
@@ -2344,7 +2765,7 @@ var SettingsStore = class {
 function isMissing3(error) {
   return typeof error === "object" && error !== null && error.code === "ENOENT";
 }
-function messageOf4(error) {
+function messageOf5(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -2372,7 +2793,7 @@ function resolveHome(explicit, envName, folder) {
   if (typeof fromEnv === "string" && fromEnv !== "") return fromEnv;
   return path11.join(homedir(), folder);
 }
-function messageOf5(error) {
+function messageOf6(error) {
   return error instanceof Error ? error.message : String(error);
 }
 function apply(ctx, config = {}) {
@@ -2386,10 +2807,10 @@ function apply(ctx, config = {}) {
     }
   };
   const store = new OverrideStore({ filePath: path11.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
-  const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf5(error)}`));
+  const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf6(error)}`));
   const settingsStore = new SettingsStore({ filePath: path11.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
   const settingsReady = settingsStore.load().catch(
-    (error) => warn(`skill-manager: cannot load settings: ${messageOf5(error)}`)
+    (error) => warn(`skill-manager: cannot load settings: ${messageOf6(error)}`)
   );
   const customSkillDirs = () => {
     const collected = /* @__PURE__ */ new Set();
@@ -2417,7 +2838,7 @@ function apply(ctx, config = {}) {
         });
       }
     } catch (error) {
-      warn(`skill-manager: cannot list workspaces: ${messageOf5(error)}`);
+      warn(`skill-manager: cannot list workspaces: ${messageOf6(error)}`);
     }
     return rows;
   };
@@ -2503,7 +2924,7 @@ function apply(ctx, config = {}) {
       }
       return { rows, complete: snapshot.complete };
     } catch (error) {
-      warn(`skill-manager: registry snapshot failed: ${messageOf5(error)}`);
+      warn(`skill-manager: registry snapshot failed: ${messageOf6(error)}`);
       return { rows: [], complete: false };
     }
   };
@@ -2525,7 +2946,7 @@ function apply(ctx, config = {}) {
     now: () => Date.now(),
     warn
   });
-  const lifecycleReady = Promise.all([storeReady, settingsReady]).then(() => lifecycle.run()).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf5(error)}`));
+  const lifecycleReady = Promise.all([storeReady, settingsReady]).then(() => lifecycle.run()).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf6(error)}`));
   const cleanup = createCleanup({ store, settings: settingsStore, now: () => Date.now() });
   const catalog = createCatalog({
     dshHome,
@@ -2544,7 +2965,7 @@ function apply(ctx, config = {}) {
     try {
       provider?.invalidate();
     } catch (error) {
-      warn(`skill-manager: invalidate failed: ${messageOf5(error)}`);
+      warn(`skill-manager: invalidate failed: ${messageOf6(error)}`);
     }
     try {
       ctx.emit("skills/change");
@@ -2561,7 +2982,7 @@ function apply(ctx, config = {}) {
       const whenToUse = typeof rawWhenToUse === "string" && rawWhenToUse.trim() !== "" ? rawWhenToUse.trim() : void 0;
       return { description, whenToUse, content: parsed.body, path: filePath };
     } catch (error) {
-      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf5(error)}`);
+      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf6(error)}`);
       return void 0;
     }
   };
@@ -2579,7 +3000,7 @@ function apply(ctx, config = {}) {
         }
       );
     } catch (error) {
-      warn(`skill-manager: override provider registration failed: ${messageOf5(error)}`);
+      warn(`skill-manager: override provider registration failed: ${messageOf6(error)}`);
       provider = null;
     }
     return () => {

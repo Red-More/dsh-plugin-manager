@@ -123,14 +123,46 @@ The upload button opens a dialog with three sources:
   directory are fetched when available.
 - **本地文件夹** — type a host path, or press 从本地选择文件夹 to browse the
   host's directories in-app.
-- **ZIP** — choose an archive. The shallowest `SKILL.md` inside becomes the
-  bundle, and its sibling resources come along. Archives are read in-app with a
-  zero-dependency reader: zip64, encrypted entries, unknown compression methods,
-  absolute paths and `..` escapes are rejected.
+- **ZIP** — choose an archive. Archives are read in-app with a zero-dependency
+  reader: zip64, encrypted entries, unknown compression methods, absolute paths
+  and `..` escapes are rejected.
 
-Choose an install location (global `~/.dsh/skills`, or a workspace's
-`.dsh/skills`) and a name (kebab-case, prefilled from the source). Installing
-never overwrites: a name that already exists is reported as skipped.
+**A folder or an archive is scanned for every skill it holds.** As soon as a
+source is chosen the dialog walks it (up to 4 levels, skipping `.git`,
+`node_modules`, `dist` and similar), treats every directory with a `SKILL.md` as
+one skill, and carries that skill's own sibling files — a nested skill's files are
+never folded into its parent's. Each one is listed under "detected skills" with
+its name prefilled from the directory (falling back to the declared `name:` when
+the directory is not a legal name), and the name can be edited.
+
+Every row has a checkbox and starts ticked; clicking anywhere on a row toggles it,
+while clicking the name field only renames it. "Select all / Invert" and an
+"n of m selected" count sit above the list, so installing a few skills out of a
+collection takes two clicks. A row whose name the harness would reject can never
+be ticked or submitted.
+
+GitHub goes through the same detection: the host fetches `SKILL.md` and derives the
+name by the same rule (the declared `name:` first, otherwise the last segment of
+the repository path), so all three sources share one name field and one look. The
+list appears only once skills are actually found, and the naming rule is shown
+only when it is broken.
+
+Three fields decide where it lands:
+
+| field | choices |
+| --- | --- |
+| location | global `~/.dsh/skills` / `~/.agents/skills`, or workspace `.dsh/skills` / `.agents/skills` |
+| directory | `.dsh` or `.agents` |
+| method | copy (write the files) or link (one link to the source folder) |
+
+All three are prefilled from the settings defaults (global: `.dsh` + copy,
+workspace: `.agents` + link); changing one in the dialog affects that upload only.
+An archive or GitHub source has no folder to keep, so asking for a link falls back
+to a copy with a notice. Installing never overwrites: an existing name is reported
+as skipped.
+
+A skill installed as a link is tagged "软链" on its card and can be deleted
+directly — deleting removes the link only, never the source folder.
 
 ## Where skills come from
 

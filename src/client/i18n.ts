@@ -85,6 +85,21 @@ export type MessageKey =
   | 'settings.timing'
   | 'settings.timing.live'
   | 'settings.timing.file'
+  // install defaults
+  | 'settings.install'
+  | 'settings.installHint'
+  | 'settings.install.global'
+  | 'settings.install.workspace'
+  | 'settings.install.home'
+  | 'settings.install.mode'
+  | 'settings.install.dsh'
+  | 'settings.install.agents'
+  | 'settings.install.copy'
+  | 'settings.install.link'
+  | 'settings.install.copyHint'
+  | 'settings.install.linkHint'
+  | 'settings.install.globalDefault'
+  | 'settings.install.workspaceDefault'
   // notices
   | 'notice.disable.title'
   | 'notice.disable.global'
@@ -119,6 +134,8 @@ export type MessageKey =
   | 'row.orphanedNote'
   | 'row.clearConfig'
   | 'row.clearConfigHint'
+  | 'row.linkedTag'
+  | 'row.linkedHint'
   | 'list.noDescription'
   | 'list.count'
   | 'list.incomplete'
@@ -160,11 +177,38 @@ export type MessageKey =
   | 'upload.folderLabel'
   | 'upload.zipLabel'
   | 'upload.pickFolder'
+  | 'upload.pickZip'
+  | 'upload.folderPlaceholder'
+  | 'upload.zipPlaceholder'
+  | 'upload.zipEmpty'
   | 'upload.nameLabel'
-  | 'upload.nameHint'
   | 'upload.targetLabel'
   | 'upload.targetGlobal'
   | 'upload.targetWorkspace'
+  | 'upload.homeLabel'
+  | 'upload.homeDsh'
+  | 'upload.homeAgents'
+  | 'upload.resolvedGlobal'
+  | 'upload.resolvedWorkspace'
+  | 'upload.fromSettings'
+  | 'upload.modeLabel'
+  | 'upload.modeCopy'
+  | 'upload.modeLink'
+  | 'upload.modeCopyHint'
+  | 'upload.modeLinkHint'
+  | 'upload.modeLinkFallback'
+  | 'upload.detected'
+  | 'upload.detectedFiles'
+  | 'upload.detectFailed'
+  | 'upload.detectRetry'
+  | 'upload.itemsLabel'
+  | 'upload.installAll'
+  | 'upload.declaredName'
+  | 'upload.selectedCount'
+  | 'upload.selectAll'
+  | 'upload.selectInvert'
+  | 'upload.selectRow'
+  | 'upload.selectHint'
   | 'upload.submit'
   | 'upload.submitting'
   | 'upload.result'
@@ -179,6 +223,7 @@ export type MessageKey =
   | 'edit.submit'
   | 'delete.title'
   | 'delete.confirm'
+  | 'delete.confirmLinked'
   | 'common.cancel'
   | 'common.close'
   | 'common.confirm'
@@ -270,6 +315,21 @@ export const zh: Dictionary = {
   'settings.timing.live': '在这里切换启用状态会立即写入，面板随即读到新状态，新的对话从一开始就使用它。已经存在的对话不会中途改变：需要等该 agent 结束，或你打断并重新输入指令，才会使用新配置；DSH 重启后同样生效。',
   'settings.timing.file': '如果技能文件是在面板之外被修改或删除的，点刷新、切换页面或重新进入技能管理即可重新扫描；扫描结果不依赖旧缓存。',
 
+  'settings.install': '导入默认值',
+  'settings.installHint': '上传技能时对话框会按这里选的目录和方式预填；也可以在对话框里单次改动。',
+  'settings.install.global': '导入到全局',
+  'settings.install.workspace': '导入到工作区',
+  'settings.install.home': '默认目录',
+  'settings.install.mode': '导入方式',
+  'settings.install.dsh': '.dsh',
+  'settings.install.agents': '.agents',
+  'settings.install.copy': '复制',
+  'settings.install.link': '软链',
+  'settings.install.copyHint': '复制：把技能文件写进目标目录，源文件夹之后可以移动或删除。',
+  'settings.install.linkHint': '软链：目标目录里只放一个指向源文件夹的链接，改动源文件夹会立刻生效。压缩包和 GitHub 来源没有可保留的文件夹，会自动改为复制。',
+  'settings.install.globalDefault': '全局默认 ~/.dsh/skills + 复制',
+  'settings.install.workspaceDefault': '工作区默认 .agents/skills + 软链',
+
   'notice.disable.title': '工作区禁用的效果',
   'notice.disable.global': '全局禁用只关闭模型调用，仍可在输入框用 /技能名 手动调用。',
   'notice.disable.workspace': '工作区禁用会同时关闭模型调用和手动斜杠命令——被禁用的技能没有正文可供 /技能名 加载。',
@@ -303,6 +363,8 @@ export const zh: Dictionary = {
   'row.orphanedNote': '技能文件已不存在，只剩覆盖记录',
   'row.clearConfig': '清除配置',
   'row.clearConfigHint': '删除这条工作区覆盖记录',
+  'row.linkedTag': '软链',
+  'row.linkedHint': '这个技能是指向源文件夹的软链；删除只会移除链接',
   'list.noDescription': '（无描述）',
   'list.count': '{count} 个',
   'list.incomplete': '部分来源读取失败，下列结果可能不完整',
@@ -344,11 +406,38 @@ export const zh: Dictionary = {
   'upload.folderLabel': '文件夹路径',
   'upload.zipLabel': 'ZIP 压缩包',
   'upload.pickFolder': '从本地选择文件夹',
+  'upload.pickZip': '选择压缩包',
+  'upload.folderPlaceholder': '/absolute/path/to/my-skill',
+  'upload.zipPlaceholder': '/absolute/path/to/my-skill.zip',
+  'upload.zipEmpty': '尚未选择压缩包',
   'upload.nameLabel': '技能名称',
-  'upload.nameHint': '小写字母、数字和连字符',
   'upload.targetLabel': '安装位置',
-  'upload.targetGlobal': '全局 ~/.dsh/skills',
-  'upload.targetWorkspace': '工作区 .dsh/skills',
+  'upload.targetGlobal': '全局',
+  'upload.targetWorkspace': '工作区',
+  'upload.homeLabel': '目录',
+  'upload.homeDsh': '.dsh',
+  'upload.homeAgents': '.agents',
+  'upload.resolvedGlobal': '~/{home}/skills',
+  'upload.resolvedWorkspace': '工作区 {home}/skills',
+  'upload.fromSettings': '按设置默认值',
+  'upload.modeLabel': '导入方式',
+  'upload.modeCopy': '复制',
+  'upload.modeLink': '软链',
+  'upload.modeCopyHint': '文件被复制到目标目录，源文件夹之后可以移动或删除。',
+  'upload.modeLinkHint': '目标目录里只放一个指向源文件夹的链接，改动源文件夹会立刻生效。',
+  'upload.modeLinkFallback': '该来源没有可保留的文件夹，将改为复制。',
+  'upload.detected': '识别到 {count} 个技能',
+  'upload.detectedFiles': '{count} 个文件',
+  'upload.detectFailed': '识别失败：{error}',
+  'upload.detectRetry': '重新识别',
+  'upload.itemsLabel': '识别到的技能',
+  'upload.installAll': '安装 ({count})',
+  'upload.declaredName': 'SKILL.md 里声明的是 {name}',
+  'upload.selectedCount': '已选 {selected} / {total}',
+  'upload.selectAll': '全选',
+  'upload.selectInvert': '反选',
+  'upload.selectRow': '选择 {name}',
+  'upload.selectHint': '勾选要安装的技能；名称可直接编辑，点整行可切换勾选。',
   'upload.submit': '上传',
   'upload.submitting': '上传中',
   'upload.result': '已安装：{name}',
@@ -363,6 +452,7 @@ export const zh: Dictionary = {
   'edit.submit': '保存',
   'delete.title': '删除技能',
   'delete.confirm': '确定删除「{name}」？文件会移入 .trash，可以恢复。',
+  'delete.confirmLinked': '确定删除软链「{name}」？只会移除链接，源文件夹不受影响。',
   'common.cancel': '取消',
   'common.close': '关闭',
   'common.confirm': '确定',
@@ -452,6 +542,21 @@ export const en: Dictionary = {
   'settings.timing.live': 'A toggle here is written immediately and the panel sees it at once; new conversations start from it. An existing conversation does not change mid-flight: the new configuration applies once that agent finishes, or when you interrupt and send a new instruction; a harness restart also applies it.',
   'settings.timing.file': 'If a skill file was changed or deleted outside this panel, press refresh, switch page, or re-enter the skill manager to rescan; the result never comes from a stale cache.',
 
+  'settings.install': 'Install defaults',
+  'settings.installHint': 'The upload dialog prefills these; each upload can still change them for that one install.',
+  'settings.install.global': 'Global installs',
+  'settings.install.workspace': 'Workspace installs',
+  'settings.install.home': 'Default directory',
+  'settings.install.mode': 'Method',
+  'settings.install.dsh': '.dsh',
+  'settings.install.agents': '.agents',
+  'settings.install.copy': 'Copy',
+  'settings.install.link': 'Link',
+  'settings.install.copyHint': 'Copy: the skill files are written into the target directory, so the source folder can move or be deleted afterwards.',
+  'settings.install.linkHint': 'Link: the target directory holds one link to the source folder, so edits to the source apply immediately. An archive or GitHub source has no folder to keep, so it falls back to a copy.',
+  'settings.install.globalDefault': 'Global default: ~/.dsh/skills + copy',
+  'settings.install.workspaceDefault': 'Workspace default: .agents/skills + link',
+
   'notice.disable.title': 'What workspace disable does',
   'notice.disable.global': 'A global disable only turns off model invocation; /name still works.',
   'notice.disable.workspace': 'A workspace disable turns off both model invocation and /name: a disabled skill has no body for /name to load.',
@@ -485,6 +590,8 @@ export const en: Dictionary = {
   'row.orphanedNote': 'The skill file is gone; only the override record remains',
   'row.clearConfig': 'Clear',
   'row.clearConfigHint': 'Delete this workspace override record',
+  'row.linkedTag': 'Link',
+  'row.linkedHint': 'This skill is a link to its source folder; deleting removes the link only',
   'list.noDescription': '(no description)',
   'list.count': '{count}',
   'list.incomplete': 'Some sources failed to load; results may be incomplete',
@@ -526,11 +633,38 @@ export const en: Dictionary = {
   'upload.folderLabel': 'Folder path',
   'upload.zipLabel': 'ZIP archive',
   'upload.pickFolder': 'Choose folder',
+  'upload.pickZip': 'Choose archive',
+  'upload.folderPlaceholder': '/absolute/path/to/my-skill',
+  'upload.zipPlaceholder': '/absolute/path/to/my-skill.zip',
+  'upload.zipEmpty': 'No archive chosen',
   'upload.nameLabel': 'Skill name',
-  'upload.nameHint': 'lowercase letters, digits and hyphens',
   'upload.targetLabel': 'Install to',
-  'upload.targetGlobal': 'Global ~/.dsh/skills',
-  'upload.targetWorkspace': 'Workspace .dsh/skills',
+  'upload.targetGlobal': 'Global',
+  'upload.targetWorkspace': 'Workspace',
+  'upload.homeLabel': 'Directory',
+  'upload.homeDsh': '.dsh',
+  'upload.homeAgents': '.agents',
+  'upload.resolvedGlobal': '~/{home}/skills',
+  'upload.resolvedWorkspace': 'Workspace {home}/skills',
+  'upload.fromSettings': 'from the settings default',
+  'upload.modeLabel': 'Method',
+  'upload.modeCopy': 'Copy',
+  'upload.modeLink': 'Link',
+  'upload.modeCopyHint': 'The files are copied into the target directory, so the source folder can move or be deleted afterwards.',
+  'upload.modeLinkHint': 'The target directory holds one link to the source folder, so edits to the source apply immediately.',
+  'upload.modeLinkFallback': 'This source has no lasting folder, so it will be copied.',
+  'upload.detected': '{count} skills detected',
+  'upload.detectedFiles': '{count} files',
+  'upload.detectFailed': 'Detection failed: {error}',
+  'upload.detectRetry': 'Detect again',
+  'upload.itemsLabel': 'Detected skills',
+  'upload.installAll': 'Install ({count})',
+  'upload.declaredName': 'SKILL.md declares {name}',
+  'upload.selectedCount': '{selected} of {total} selected',
+  'upload.selectAll': 'Select all',
+  'upload.selectInvert': 'Invert',
+  'upload.selectRow': 'Select {name}',
+  'upload.selectHint': 'Tick the skills to install; names are editable and a whole row toggles the tick.',
   'upload.submit': 'Upload',
   'upload.submitting': 'Uploading',
   'upload.result': 'Installed: {name}',
@@ -545,6 +679,7 @@ export const en: Dictionary = {
   'edit.submit': 'Save',
   'delete.title': 'Delete skill',
   'delete.confirm': 'Delete "{name}"? The files move to .trash and can be restored.',
+  'delete.confirmLinked': 'Delete the link "{name}"? Only the link is removed; the source folder is untouched.',
   'common.cancel': 'Cancel',
   'common.close': 'Close',
   'common.confirm': 'Confirm',

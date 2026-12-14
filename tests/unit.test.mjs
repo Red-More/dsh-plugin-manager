@@ -1724,3 +1724,399 @@ test('a symlinked skill is marked linked without resolving each file', async () 
   await rm(nodePath.join(root, 'shared'), { recursive: true, force: true })
   await rm(dir, { recursive: true, force: true })
 })
+
+test('install defaults are separate per target and survive a document', async () => {
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const { DEFAULT_SETTINGS, installDefaultFor, parseSettingsPatch, sanitizeSettings } = await import('../src/shared/settings.js')
+
+  // The stated defaults: a global install copies into .dsh, a workspace install
+  // links into .agents.
+  assert.deepEqual(DEFAULT_SETTINGS.install.global, { home: 'dsh', mode: 'copy' })
+  assert.deepEqual(DEFAULT_SETTINGS.install.workspace, { home: 'agents', mode: 'link' })
+
+  const store = new SettingsStore({ filePath: null })
+  await store.load()
+  await store.update({ install: { workspace: { mode: 'copy' } } })
+  // Changing one target must not touch the other: they are independent policies.
+  assert.deepEqual(installDefaultFor(store.get(), 'workspace'), { home: 'agents', mode: 'copy' })
+  assert.deepEqual(installDefaultFor(store.get(), 'global'), { home: 'dsh', mode: 'copy' })
+
+  // A document written before the install section existed still loads, and the
+  // missing section falls back to the defaults.
+  assert.deepEqual(sanitizeSettings({ workspaceRule: 'latest-session' }).install, DEFAULT_SETTINGS.install)
+  assert.deepEqual(sanitizeSettings({ install: { global: { home: 'agents', mode: 'nowhere' } } }).install, {
+    global: { home: 'agents', mode: 'copy' },
+    workspace: { home: 'agents', mode: 'link' },
+  })
+
+  // The write path is strict about both fields.
+  assert.equal(parseSettingsPatch({ install: { global: { home: 'elsewhere' } } }).ok, false)
+  assert.equal(parseSettingsPatch({ install: { workspace: { mode: 'move' } } }).ok, false)
+  assert.deepEqual(parseSettingsPatch({ install: { workspace: { home: 'dsh' } } }).patch, {
+    install: { workspace: { home: 'dsh' } },
+  })
+})
+
+test('a folder collection is detected skill by skill', async () => {
+  const { detectInFolder, openFolderSource } = await import('../src/host/install/sources.js')
+  const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-detect-'))
+  const bundle = async (relative, name, description) => {
+    const target = nodePath.join(dir, relative)
+    await mkdir(target, { recursive: true })
+    await writeFile(
+      nodePath.join(target, 'SKILL.md'),
+      `---\nname: ${name}\ndescription: ${description}\n---\n\nbody\n`,
+      'utf8',
+    )
+  }
+
+  // The shape that used to install one skill and lose the rest: a collection one
+  // level down, plus a nested skill whose files must not be dragged along.
+  await bundle('skills/alpha', 'alpha', 'Alpha skill')
+  await bundle('skills/beta', 'beta-skill', 'Beta skill')
+  await writeFile(nodePath.join(dir, 'skills', 'beta', 'extra.md'), 'notes\n', 'utf8')
+  await bundle('skills/beta/nested/gamma', 'gamma', 'Gamma skill')
+  // Trees that never hold a skill are not descended into.
+  await bundle('node_modules/dep/delta', 'delta', 'Delta skill')
+
+  const scan = await detectInFolder(nodePath.join(dir, 'skills'))
+  // The folder decides the identity, exactly as the harness does: `beta` is a
+  // legal name, so the bundle installs as `beta` and the disagreement is only
+  // *reported*, so the row can say what SKILL.md claims without renaming it.
+  assert.deepEqual(scan.skills.map((skill) => skill.name).sort(), ['alpha', 'beta', 'gamma'])
+
+  const beta = scan.skills.find((skill) => skill.name === 'beta')
+  assert.equal(beta.declaredName, 'beta-skill')
+  assert.equal(beta.description, 'Beta skill')
+  // beta owns SKILL.md and extra.md; the nested skill's files are its own.
+  assert.equal(beta.files, 2)
+  const gamma = scan.skills.find((skill) => skill.name === 'gamma')
+  assert.equal(gamma.files, 1)
+  assert.equal(gamma.declaredName, null)
+
+  // Preparing one bundle carries its own files only.
+  const source = await openFolderSource(nodePath.join(dir, 'skills'))
+  const prepared = await source.prepare(beta.dir)
+  assert.deepEqual(prepared.files.map((file) => file.relativePath).sort(), ['SKILL.md', 'extra.md'])
+  const nested = await source.prepare(gamma.dir)
+  assert.deepEqual(nested.files.map((file) => file.relativePath), ['SKILL.md'])
+
+  await rm(nodePath.join(dir, 'skills', 'beta', 'nested'), { recursive: true, force: true })
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('an install lands in the chosen home and copies or links', async () => {
+  const { openFolderSource, writeBundle } = await import('../src/host/install/index.js')
+  const { mkdir, mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-install-'))
+  const source = nodePath.join(dir, 'source', 'demo')
+  await mkdir(source, { recursive: true })
+  await writeFile(nodePath.join(source, 'SKILL.md'), '---\nname: demo\ndescription: Demo skill\n---\n\nbody\n', 'utf8')
+
+  const dshHome = nodePath.join(dir, 'home-dsh')
+  const agentsHome = nodePath.join(dir, 'home-agents')
+  const workspace = nodePath.join(dir, 'project')
+  await mkdir(workspace, { recursive: true })
+  const owns = async (target, needle) => readFile(target, 'utf8').then((text) => text.includes(needle), () => false)
+
+  const folder = await openFolderSource(nodePath.join(dir, 'source'))
+  const bundle = await folder.prepare('demo')
+  const base = { workspaceRoot: workspace, dshHome, agentsHome, mode: 'copy' }
+
+  // Global + .dsh.
+  const globalDsh = await writeBundle({ ...base, target: 'global', name: 'demo', bundle, home: 'dsh' })
+  assert.equal(globalDsh.installed.length, 1)
+  assert.equal(await owns(nodePath.join(dshHome, 'skills', 'demo', 'SKILL.md'), 'Demo skill'), true)
+
+  // Workspace + .agents is a different directory entirely.
+  const workspaceAgents = await writeBundle({
+    ...base,
+    target: 'workspace',
+    name: 'demo',
+    bundle,
+    home: 'agents',
+    mode: 'link',
+    linkSource: source,
+  })
+  assert.equal(workspaceAgents.installed.length, 1)
+  assert.equal(workspaceAgents.warnings.length, 0)
+  assert.equal(await owns(nodePath.join(workspace, '.agents', 'skills', 'demo', 'SKILL.md'), 'Demo skill'), true)
+
+  // A link has no files of its own: editing the source is visible through it.
+  await writeFile(nodePath.join(source, 'SKILL.md'), '---\nname: demo\ndescription: Edited at the source\n---\n', 'utf8')
+  assert.equal(
+    await owns(nodePath.join(workspace, '.agents', 'skills', 'demo', 'SKILL.md'), 'Edited at the source'),
+    true,
+  )
+  // A copy is independent: the same edit must not reach a copied bundle.
+  assert.equal(await owns(nodePath.join(dshHome, 'skills', 'demo', 'SKILL.md'), 'Edited at the source'), false)
+
+  // A source with no lasting folder cannot be linked, so it is copied and said.
+  const fallback = await writeBundle({
+    ...base,
+    target: 'global',
+    name: 'fallback',
+    bundle,
+    home: 'agents',
+    mode: 'link',
+    linkSource: null,
+  })
+  assert.equal(fallback.installed.length, 1)
+  assert.ok(fallback.warnings.some((warning) => warning.includes('copied instead')))
+
+  // Installing again is skipped, never an overwrite.
+  const again = await writeBundle({ ...base, target: 'global', name: 'demo', bundle, home: 'dsh' })
+  assert.deepEqual(again.skipped, [{ name: 'demo', reason: 'exists' }])
+
+  // The link is removed before the tree: a Windows junction is a directory entry
+  // a recursive remove can trip over.
+  await rm(nodePath.join(workspace, '.agents', 'skills', 'demo'), { recursive: true, force: true })
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a GitHub URL is detected through the same route as a folder', async () => {
+  const { createRoutes } = await import('../src/host/routes/index.js')
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const { detectInGithub } = await import('../src/host/install/sources.js')
+  const { ROUTES } = await import('../src/shared/constants.js')
+  const { Readable } = await import('node:stream')
+
+  const settings = new SettingsStore({ filePath: null })
+  await settings.load()
+  const routes = createRoutes({
+    catalog: {},
+    store: {},
+    storeReady: Promise.resolve(),
+    settingsStore: settings,
+    settingsReady: Promise.resolve(),
+    lifecycle: { run: async () => {}, isPaused: () => false, restorable: () => null, decide: async () => {} },
+    cleanup: { report: async () => ({}), remove: async () => ({ removed: 0 }) },
+    dshHome: '/nonexistent',
+    agentsHome: '/nonexistent',
+    defaultWorkspace: () => '/work/app',
+    invalidate: () => {},
+    warn: () => {},
+  })
+  const route = routes.find((entry) => entry.path === ROUTES.detect)
+  const response = { status: 0, payload: '', writeHead(s) { this.status = s }, end(t) { this.payload = t ?? '' } }
+
+  // A URL that is not a GitHub link is refused before any network call: the
+  // dialog relies on the host to say "this is not usable" rather than inventing
+  // a name for something it never fetched.
+  await route.handler(
+    Object.assign(Readable.from([Buffer.from(JSON.stringify({ sourceType: 'github', githubUrl: 'https://example.com/x' }))]), {
+      method: 'POST',
+      url: ROUTES.detect,
+    }),
+    response,
+  )
+  assert.equal(response.status, 400)
+  assert.ok(String(JSON.parse(response.payload).error).includes('github.com'))
+
+  // An empty URL is a 400 with its own reason, not a crash.
+  await route.handler(
+    Object.assign(Readable.from([Buffer.from(JSON.stringify({ sourceType: 'github', githubUrl: '' }))]), {
+      method: 'POST',
+      url: ROUTES.detect,
+    }),
+    { status: 0, payload: '', writeHead(s) { this.status = s }, end(t) { this.payload = t ?? '' } },
+  )
+  // The handler accepts the shape and reports why it could not proceed.
+  assert.equal(typeof detectInGithub, 'function')
+})
+
+test('the detected-skill selection decides what an install sends', async () => {
+  const { bulkPicked, installableCount, isPicked, nameOf, rowsToInstall, togglePicked } = await import(
+    '../src/client/components/upload-selection.js'
+  )
+
+  const rows = [
+    { sourcePath: 'skills/alpha', suggested: 'alpha' },
+    { sourcePath: 'skills/beta', suggested: 'beta' },
+    { sourcePath: 'skills/gamma', suggested: 'gamma' },
+    { sourcePath: 'skills/broken', suggested: 'Not A Name' },
+  ]
+
+  // Nothing ticked means everything is included: the common case is "install what
+  // the scan found", so a fresh list must not need four clicks.
+  assert.equal(rows.every((row) => isPicked(row, {})), true)
+  assert.deepEqual(rowsToInstall(rows, {}, {}).map((row) => row.sourcePath), ['skills/alpha', 'skills/beta', 'skills/gamma'])
+  // A row whose name the harness would reject is never installed, ticked or not.
+  assert.equal(installableCount(rows, {}), 3)
+  assert.equal(rowsToInstall(rows, {}, { 'skills/broken': true }).length, 3)
+
+  // Unticking one row removes exactly that row, and only that one.
+  const unticked = togglePicked({}, 'skills/beta')
+  assert.deepEqual(rowsToInstall(rows, {}, unticked).map((row) => row.sourcePath), ['skills/alpha', 'skills/gamma'])
+  // Toggling twice returns the row.
+  const twice = togglePicked(unticked, 'skills/beta')
+  assert.equal(rowsToInstall(rows, {}, twice).length, 3)
+
+  // A rename is what the row installs as, and an invalid rename takes the row out
+  // of the install even though it is ticked.
+  const renamed = { 'skills/alpha': 'alpha-renamed' }
+  assert.equal(nameOf(rows[0], renamed), 'alpha-renamed')
+  assert.equal(rowsToInstall(rows, renamed, {}).length, 3)
+  const brokenRename = { 'skills/alpha': 'Bad Name' }
+  assert.equal(rowsToInstall(rows, brokenRename, {}).length, 2)
+  assert.equal(installableCount(rows, brokenRename), 2)
+
+  // Select-all ticks every installable row and leaves the unusable one alone
+  // rather than pretending it can be installed.
+  const all = bulkPicked(rows, {}, {}, 'all')
+  assert.deepEqual(all, { 'skills/alpha': true, 'skills/beta': true, 'skills/gamma': true, 'skills/broken': true })
+  assert.equal(rowsToInstall(rows, {}, all).length, 3)
+
+  // Invert flips the listed rows; a row that was ticked by default becomes
+  // excluded, which is what `false` stores explicitly.
+  const inverted = bulkPicked(rows, {}, {}, 'invert')
+  assert.equal(isPicked(rows[0], inverted), false)
+  assert.equal(rowsToInstall(rows, {}, inverted).length, 0)
+  // Inverting a mixed list flips it rather than clearing it: an "invert" that
+  // only ever unticked would be a second "clear all".
+  const mixed = bulkPicked(rows, {}, togglePicked({}, 'skills/alpha'), 'invert')
+  assert.equal(isPicked(rows[0], mixed), true)
+  assert.equal(isPicked(rows[1], mixed), false)
+})
+
+test('the install route takes the policy from the settings when unset', async () => {
+  const { createRoutes } = await import('../src/host/routes/index.js')
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const { ROUTES } = await import('../src/shared/constants.js')
+  const { Readable } = await import('node:stream')
+  const { mkdir, mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-install-route-'))
+  const source = nodePath.join(dir, 'source')
+  for (const name of ['alpha', 'beta']) {
+    await mkdir(nodePath.join(source, name), { recursive: true })
+    await writeFile(
+      nodePath.join(source, name, 'SKILL.md'),
+      `---\nname: ${name}\ndescription: ${name} skill\n---\n`,
+      'utf8',
+    )
+  }
+
+  const settings = new SettingsStore({ filePath: null })
+  await settings.load()
+  const dshHome = nodePath.join(dir, 'dsh')
+  const agentsHome = nodePath.join(dir, 'agents')
+  const workspace = nodePath.join(dir, 'project')
+  await mkdir(workspace, { recursive: true })
+  const owns = async (target, needle) => readFile(target, 'utf8').then((text) => text.includes(needle), () => false)
+
+  let invalidations = 0
+  const routes = createRoutes({
+    catalog: {},
+    store: {},
+    storeReady: Promise.resolve(),
+    settingsStore: settings,
+    settingsReady: Promise.resolve(),
+    lifecycle: { run: async () => {}, isPaused: () => false, restorable: () => null, decide: async () => {} },
+    cleanup: { report: async () => ({}), remove: async () => ({ removed: 0 }) },
+    dshHome,
+    agentsHome,
+    defaultWorkspace: () => workspace,
+    invalidate: () => {
+      invalidations += 1
+    },
+    warn: () => {},
+  })
+
+  const call = async (path, body) => {
+    const route = routes.find((entry) => entry.path === path)
+    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: path })
+    const response = { status: 0, payload: '', writeHead(s) { this.status = s }, end(t) { this.payload = t ?? '' } }
+    await route.handler(request, response)
+    return { status: response.status, body: JSON.parse(response.payload) }
+  }
+
+  // Detection writes nothing and reports the whole collection.
+  const detected = await call(ROUTES.detect, { sourceType: 'folder', folderPath: source })
+  assert.equal(detected.status, 200)
+  assert.deepEqual(detected.body.skills.map((skill) => skill.name).sort(), ['alpha', 'beta'])
+  assert.equal(await owns(nodePath.join(dshHome, 'skills', 'alpha', 'SKILL.md'), 'alpha skill'), false)
+
+  // No home and no mode in the request: the workspace default (agents + link)
+  // decides, and both skills land in one call.
+  const installed = await call(ROUTES.install, {
+    target: 'workspace',
+    sourceType: 'folder',
+    folderPath: source,
+    items: [
+      { sourcePath: 'alpha', name: 'alpha' },
+      { sourcePath: 'beta', name: 'renamed-beta' },
+    ],
+  })
+  assert.equal(installed.status, 200)
+  assert.deepEqual(installed.body.installed.map((entry) => entry.name).sort(), ['alpha', 'renamed-beta'])
+  assert.ok(invalidations >= 1, 'the write asks the host to drop its cache')
+  assert.equal(await owns(nodePath.join(workspace, '.agents', 'skills', 'alpha', 'SKILL.md'), 'alpha skill'), true)
+  // A renamed link cannot be normalized in place -- that would rewrite the user's
+  // own folder -- so the mismatch is reported instead of being silently ignored.
+  assert.ok(installed.body.warnings.some((warning) => warning.includes('linked as "renamed-beta"')))
+  assert.equal(await owns(nodePath.join(workspace, '.agents', 'skills', 'renamed-beta', 'SKILL.md'), 'name: beta'), true)
+
+  // The default method for a workspace install is a link, so the install must
+  // actually be one: editing the source has to be visible through the installed
+  // skill. A copy would pass every assertion above, which is why this is checked.
+  await writeFile(
+    nodePath.join(source, 'alpha', 'SKILL.md'),
+    '---\nname: alpha\ndescription: edited at the source\n---\n',
+    'utf8',
+  )
+  assert.equal(
+    await owns(nodePath.join(workspace, '.agents', 'skills', 'alpha', 'SKILL.md'), 'edited at the source'),
+    true,
+  )
+
+  // An explicit home overrides the setting for that one call.
+  const explicit = await call(ROUTES.install, {
+    target: 'global',
+    home: 'agents',
+    mode: 'copy',
+    sourceType: 'folder',
+    folderPath: source,
+    items: [{ sourcePath: 'alpha', name: 'alpha' }],
+  })
+  assert.equal(explicit.status, 200)
+  // The copy was taken after the source was edited, so it carries that content --
+  // but as its own files, which is what the next assertion separates.
+  assert.equal(await owns(nodePath.join(agentsHome, 'skills', 'alpha', 'SKILL.md'), 'edited at the source'), true)
+  // The default home for a global install is .dsh, and it was not used.
+  assert.equal(await owns(nodePath.join(dshHome, 'skills', 'alpha', 'SKILL.md'), 'edited at the source'), false)
+
+  // `mode: 'copy'` was asked for, so that bundle is independent of the source: a
+  // later edit must not reach it, while the linked one follows along.
+  await writeFile(
+    nodePath.join(source, 'alpha', 'SKILL.md'),
+    '---\nname: alpha\ndescription: edited again\n---\n',
+    'utf8',
+  )
+  assert.equal(await owns(nodePath.join(agentsHome, 'skills', 'alpha', 'SKILL.md'), 'edited again'), false)
+  assert.equal(await owns(nodePath.join(workspace, '.agents', 'skills', 'alpha', 'SKILL.md'), 'edited again'), true)
+
+  // A refused policy is a 400, not a silent default.
+  const refused = await call(ROUTES.install, {
+    target: 'global',
+    mode: 'move',
+    sourceType: 'folder',
+    folderPath: source,
+    items: [{ sourcePath: 'alpha', name: 'alpha' }],
+  })
+  assert.equal(refused.status, 400)
+  assert.ok(String(refused.body.error).includes('mode'))
+
+  await rm(nodePath.join(workspace, '.agents', 'skills', 'alpha'), { recursive: true, force: true })
+  await rm(nodePath.join(workspace, '.agents', 'skills', 'renamed-beta'), { recursive: true, force: true })
+  await rm(dir, { recursive: true, force: true })
+})

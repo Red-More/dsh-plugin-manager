@@ -206,12 +206,17 @@ export function CreateDialog({ api, tt, draft: template, workspace, onClose, onC
       )}
       <label className="dsm-field">
         <span className="dsm-label">{tt('upload.nameLabel')}</span>
-        <input className="dsm-input" value={name} spellCheck={false} onChange={(event) => setName(event.target.value)} />
-        {nameValid ? (
-          <span className="dsm-hint">{tt('upload.nameHint')}</span>
-        ) : (
-          <span className="dsm-hintError">{tt('common.nameInvalid')}</span>
-        )}
+        {/* The naming rule is stated only when it was broken. A permanent hint
+            under a filled-in field is noise: the field already shows a correct
+            value, so the sentence explains nothing. */}
+        <input
+          className="dsm-input"
+          value={name}
+          spellCheck={false}
+          aria-invalid={!nameValid}
+          onChange={(event) => setName(event.target.value)}
+        />
+        {nameValid ? null : <span className="dsm-hintError">{tt('common.nameInvalid')}</span>}
       </label>
       <label className="dsm-field">
         <span className="dsm-label">{tt('create.description')}</span>
@@ -291,7 +296,11 @@ export function ConfirmDeleteDialog({ api, tt, row, workspace, onClose, onDelete
           {error}
         </div>
       )}
-      <p className="dsm-hint">{tt('delete.confirm', { name: row.name })}</p>
+      {/* A linked skill is only a link: deleting it must not sound like it
+          deletes the source folder the user keeps elsewhere. */}
+      <p className="dsm-hint">
+        {tt(row.linked ? 'delete.confirmLinked' : 'delete.confirm', { name: row.name })}
+      </p>
     </Dialog>
   )
 }

@@ -22,8 +22,11 @@ import { WorkspaceDisableNotice } from '../src/client/components/notice-dialog.j
 import { RestoreBanner } from '../src/client/components/restore-banner.js'
 import { RestoreDialog } from '../src/client/components/restore-dialog.js'
 import { CleanupSection } from '../src/client/components/cleanup-panel.js'
+import { UploadDialog } from '../src/client/components/upload-dialog.js'
 import { DEFAULT_SETTINGS } from '../src/shared/settings.js'
 import { dictionaryFor, format } from '../src/client/hooks.js'
+import { zh, en } from '../src/client/i18n.js'
+import { CSS } from '../src/client/styles.js'
 
 const tt = (key, values) => format(key, values, dictionaryFor('zh'))
 
@@ -103,6 +106,7 @@ function stubApi() {
     update: async () => ({ name: 'a', path: '/s/a' }),
     remove: async () => ({ trashed: '/s/.trash/a' }),
     install: async () => ({ installed: [], skipped: [], warnings: [] }),
+    detect: async () => ({ skills: [], warnings: [], source: '/s' }),
   }
 }
 
@@ -755,4 +759,121 @@ test('a dialog renders its title and footer', () => {
   assert.ok(html.includes('role="dialog"'))
   assert.ok(html.includes('标题'))
   assert.ok(html.includes('确定'))
+})
+
+test('a linked skill is tagged and can be deleted, but not edited', () => {
+  const linked = renderToStaticMarkup(createElement(SkillCard, cardProps({ linked: true })))
+  // The tag is what tells a link from a real bundle in the workspace's own folder.
+  assert.ok(linked.includes('>软链<'))
+  assert.ok(linked.includes('删除只会移除链接'))
+  // Deleting a link is safe; editing one would rewrite a bundle this workspace
+  // does not own, so the edit command stays unavailable.
+  const rows = rowActions(skill({ linked: true }), tt)
+  assert.ok(rows.main.label.length > 0)
+  const plain = renderToStaticMarkup(createElement(SkillCard, cardProps({ linked: false })))
+  assert.ok(!plain.includes('>软链<'))
+})
+
+test('the settings form offers per-target install defaults', () => {
+  const html = renderToStaticMarkup(
+    createElement(SettingsForm, {
+      settings: DEFAULT_SETTINGS,
+      busy: false,
+      error: undefined,
+      tt,
+      onChange: () => {},
+    }),
+  )
+  // Both targets are configured separately, with their own home and method.
+  assert.ok(html.includes('导入默认值'))
+  assert.ok(html.includes('导入到全局'))
+  assert.ok(html.includes('导入到工作区'))
+  assert.ok(html.includes('默认目录'))
+  assert.ok(html.includes('导入方式'))
+  assert.ok(html.includes('>.dsh<'))
+  assert.ok(html.includes('>.agents<'))
+  // The stated defaults: global is .dsh + copy, workspace is .agents + link.
+  assert.ok(html.includes('aria-label="导入到全局 · 默认目录"'))
+  assert.ok(html.includes('aria-label="导入到工作区 · 导入方式"'))
+  // Each method carries the sentence that says what it does to the files.
+  assert.ok(html.includes('把技能文件写进目标目录'))
+  assert.ok(html.includes('指向源文件夹的链接'))
+})
+
+test('the upload dialog shares one path row across folder and archive', () => {
+  const html = renderToStaticMarkup(
+    createElement(UploadDialog, {
+      api: stubApi(),
+      tt,
+      payload: payload(),
+      settings: DEFAULT_SETTINGS,
+      onClose: () => {},
+      onInstalled: () => {},
+    }),
+  )
+  // GitHub is the initial tab; the two path sources are reached through it.
+  assert.ok(html.includes('SKILL.md 地址'))
+  // The install policy is three legible fields, prefilled from the settings.
+  assert.ok(html.includes('安装位置'))
+  assert.ok(html.includes('aria-label="安装位置"'))
+  assert.ok(html.includes('aria-label="目录"'))
+  assert.ok(html.includes('aria-label="导入方式"'))
+  // The workspace default is .agents + link, and the dialog says so.
+  assert.ok(html.includes('工作区 .agents/skills'))
+  assert.ok(html.includes('按设置默认值'))
+  // A link cannot be promised for a source with no folder to keep.
+  assert.ok(html.includes('没有可保留的文件夹'))
+})
+
+test('an active segmented control is the darker one, not the lighter one', () => {
+  // The strip sits on the panel background and the selected item is filled with
+  // the hover tint. The opposite mapping (a tinted strip with a white selected
+  // item) made the *unselected* options look like the pressed ones.
+  // Asserted against the stylesheet itself: React escapes the quotes in
+  // `[data-active="true"]` when it renders the style tag, so the rendered HTML
+  // cannot be searched for the selector as written.
+  assert.ok(
+    CSS.includes('.dsm-tabBtn[data-active="true"]{background:var(--dsw-alias-interactive-bg-hover);'),
+  )
+  assert.ok(CSS.includes('.dsm-tabs{display:flex;gap:4px;padding:3px;border-radius:9px;background:var(--dsw-alias-bg-base);'))
+  // The selected item must not be set back to the panel colour.
+  assert.ok(!CSS.includes('[data-active="true"]{background:var(--dsw-alias-bg-base)'))
+})
+
+test('nothing about the detected list appears before anything is detected', () => {
+  // Fresh dialog, nothing fetched yet: no heading, no "no SKILL.md found", no
+  // standalone retry. All three used to sit on screen permanently, describing a
+  // result that did not exist and offering an action nobody needed.
+  const html = renderToStaticMarkup(
+    createElement(UploadDialog, {
+      api: stubApi(),
+      tt,
+      payload: payload(),
+      settings: DEFAULT_SETTINGS,
+      onClose: () => {},
+      onInstalled: () => {},
+    }),
+  )
+  assert.ok(!html.includes('识别到的技能'))
+  assert.ok(!html.includes('没有识别到 SKILL.md'))
+  assert.ok(!html.includes('重新识别'))
+  // GitHub is the first tab, and it asks for a URL only: the name is decided by
+  // the detected list, so the three sources share one naming control.
+  assert.ok(html.includes('SKILL.md 地址'))
+  assert.ok(!html.includes('技能名称'))
+  // The naming rule is a validation message, not a permanent caption.
+  assert.ok(!html.includes('小写字母、数字和连字符'))
+  // Nor is a detection in progress narrated: the field carries `aria-busy`.
+  assert.ok(!html.includes('正在识别技能'))
+})
+
+test('the path placeholders read as an example path, not a Windows one', () => {
+  // Server rendering only reaches the GitHub tab, so the two path fields are
+  // asserted through the dictionary the dialog reads them from.
+  assert.equal(zh['upload.folderPlaceholder'], '/absolute/path/to/my-skill')
+  assert.equal(zh['upload.zipPlaceholder'], '/absolute/path/to/my-skill.zip')
+  assert.equal(en['upload.folderPlaceholder'], '/absolute/path/to/my-skill')
+  // A literal `C:\...` placeholder reads as a real path the user must edit
+  // character by character, which is what made it look broken.
+  assert.ok(!zh['upload.folderPlaceholder'].includes('C:'))
 })

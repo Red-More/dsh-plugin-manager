@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-manager",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Skill manager for DeepSeek Harness: browse every skill by source, install from GitHub, a local folder, or a ZIP archive, and override enablement per workspace.",
   "type": "module",
   "license": "MIT",

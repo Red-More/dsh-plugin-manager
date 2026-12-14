@@ -10,12 +10,14 @@
  */
 
 import { ROUTES } from '../shared/constants.js'
-import type { Settings, SettingsPatch } from '../shared/settings.js'
+import type { InstallHome, InstallMode, Settings, SettingsPatch } from '../shared/settings.js'
 import type {
   BrowsePayload,
   CleanupKind,
   CleanupReport,
   CleanupResult,
+  DetectBody,
+  DetectPayload,
   InstallResult,
   ListPayload,
   OverrideMemory,
@@ -88,11 +90,29 @@ export interface UpdateBody {
 export interface InstallBody {
   target: 'global' | 'workspace'
   workspace?: string
-  name: string
   sourceType: 'github' | 'folder' | 'zip'
+  /**
+   * Which home layout to install into. Omitted means the settings default for
+   * the chosen target, so the dialog only sends a value the user actually chose.
+   */
+  home?: InstallHome
+  /** Copy the bundle or link to its source. Omitted means the settings default. */
+  mode?: InstallMode
+  /** The skills to install, one entry per detected source root. */
+  items?: InstallItem[]
+  /** The single name a GitHub install uses. */
+  name?: string
   githubUrl?: string
   folderPath?: string
   zipBase64?: string
+}
+
+/** One skill to install: where it comes from and what it is called here. */
+export interface InstallItem {
+  /** The detected source root: an absolute folder, or an archive-relative path. */
+  sourcePath: string
+  /** The destination skill name. */
+  name: string
 }
 
 /** The client surface the components use. */
@@ -107,6 +127,8 @@ export interface Api {
   update(body: UpdateBody): Promise<{ name: string; path: string }>
   remove(name: string, path: string, workspace?: string): Promise<{ trashed: string }>
   install(body: InstallBody): Promise<InstallResult>
+  /** Inspect a folder or archive without writing anything, to see what it holds. */
+  detect(body: DetectBody): Promise<DetectPayload>
   settings(): Promise<Settings>
   saveSettings(patch: SettingsPatch): Promise<Settings>
   /** Answer the restore question for a retired workspace configuration. */
@@ -202,6 +224,10 @@ export function createApi(): Api {
 
     async install(body) {
       return (await request(ROUTES.install, { method: 'POST', body: JSON.stringify(body) })) as InstallResult
+    },
+
+    async detect(body) {
+      return (await request(ROUTES.detect, { method: 'POST', body: JSON.stringify(body) })) as DetectPayload
     },
 
     async settings() {

@@ -20,6 +20,51 @@ export type WorkspaceRule = 'registry-first' | 'latest-session'
 /** Every workspace rule, in display order. */
 export const WORKSPACE_RULES: readonly WorkspaceRule[] = ['registry-first', 'latest-session']
 
+/**
+ * Which home directory a skill is installed into.
+ *
+ * The harness discovers skills from two home layouts, `~/.dsh/skills` and
+ * `~/.agents/skills` (and their per-workspace twins), so an install has to name
+ * which of the two it targets rather than assuming `.dsh`.
+ */
+export type InstallHome = 'dsh' | 'agents'
+
+/** Every install home, in display order. */
+export const INSTALL_HOMES: readonly InstallHome[] = ['dsh', 'agents']
+
+/** How a bundle reaches its destination: written files, or a link to the source. */
+export type InstallMode = 'copy' | 'link'
+
+/** Every install mode, in display order. */
+export const INSTALL_MODES: readonly InstallMode[] = ['copy', 'link']
+
+/** The defaults one install target starts from. */
+export interface InstallDefault {
+  /** The home directory the bundle lands in. */
+  readonly home: InstallHome
+  /** Whether the files are copied or linked. */
+  readonly mode: InstallMode
+}
+
+/**
+ * Per-target install defaults.
+ *
+ * The two targets are deliberately configured separately: a global install is a
+ * copy into `~/.dsh/skills` (it must survive the source folder being moved), and
+ * a workspace install is a link into `<workspace>/.agents/skills` (the source is
+ * the project's own skill folder, so edits should apply immediately).
+ */
+export interface InstallSettings {
+  readonly global: InstallDefault
+  readonly workspace: InstallDefault
+}
+
+/** A partial update of one target's defaults. */
+export interface InstallDefaultPatch {
+  readonly home?: InstallHome
+  readonly mode?: InstallMode
+}
+
 /** The workspace-disable explainer preference. */
 export interface NoticeSettings {
   /** Whether the "workspace disable also closes /name" notice is shown. */
@@ -43,6 +88,7 @@ export interface Settings {
   readonly workspaceRule: WorkspaceRule
   readonly notices: NoticeSettings
   readonly retention: RetentionSettings
+  readonly install: InstallSettings
 }
 
 /** A partial update; omitted sections and fields keep their current value. */
@@ -50,10 +96,14 @@ export interface SettingsPatch {
   readonly workspaceRule?: WorkspaceRule
   readonly notices?: Partial<NoticeSettings>
   readonly retention?: Partial<RetentionSettings>
+  readonly install?: {
+    readonly global?: InstallDefaultPatch
+    readonly workspace?: InstallDefaultPatch
+  }
 }
 
 /** Version of the durable `settings.json` document. */
-export const SETTINGS_VERSION = 1
+export const SETTINGS_VERSION = 2
 
 /** Retention bounds. A day is the smallest meaningful unit. */
 export const RETENTION_DAYS_MIN = 1
@@ -75,11 +125,27 @@ export const DEFAULT_SETTINGS: Settings = {
   workspaceRule: 'registry-first',
   notices: { workspaceDisable: true },
   retention: { enabled: true, days: DEFAULT_RETENTION_DAYS },
+  // A global install is a copy into `~/.dsh/skills`; a workspace install is a
+  // link into `<workspace>/.agents/skills`.
+  install: {
+    global: { home: 'dsh', mode: 'copy' },
+    workspace: { home: 'agents', mode: 'link' },
+  },
 }
 
 /** True when a value names a known workspace rule. */
 export function isWorkspaceRule(value: unknown): value is WorkspaceRule {
   return typeof value === 'string' && (WORKSPACE_RULES as readonly string[]).includes(value)
+}
+
+/** True when a value names a known install home. */
+export function isInstallHome(value: unknown): value is InstallHome {
+  return typeof value === 'string' && (INSTALL_HOMES as readonly string[]).includes(value)
+}
+
+/** True when a value names a known install mode. */
+export function isInstallMode(value: unknown): value is InstallMode {
+  return typeof value === 'string' && (INSTALL_MODES as readonly string[]).includes(value)
 }
 
 /** Read an object-shaped value, or an empty record. */
@@ -95,11 +161,21 @@ function daysOf(value: unknown): number | undefined {
   return value
 }
 
+/** Repair one install target, field by field. */
+function installDefaultOf(raw: unknown, fallback: InstallDefault): InstallDefault {
+  const source = recordOf(raw)
+  return {
+    home: isInstallHome(source['home']) ? source['home'] : fallback.home,
+    mode: isInstallMode(source['mode']) ? source['mode'] : fallback.mode,
+  }
+}
+
 /** Field-by-field repair used by the load path. */
 export function sanitizeSettings(raw: unknown): Settings {
   const source = recordOf(raw)
   const notices = recordOf(source['notices'])
   const retention = recordOf(source['retention'])
+  const install = recordOf(source['install'])
   const days = daysOf(retention['days'])
 
   return {
@@ -119,6 +195,10 @@ export function sanitizeSettings(raw: unknown): Settings {
           : DEFAULT_SETTINGS.retention.enabled,
       days: days ?? DEFAULT_SETTINGS.retention.days,
     },
+    install: {
+      global: installDefaultOf(install['global'], DEFAULT_SETTINGS.install.global),
+      workspace: installDefaultOf(install['workspace'], DEFAULT_SETTINGS.install.workspace),
+    },
   }
 }
 
@@ -128,7 +208,16 @@ export function mergeSettings(base: Settings, patch: SettingsPatch): Settings {
     workspaceRule: patch.workspaceRule ?? base.workspaceRule,
     notices: { ...base.notices, ...patch.notices },
     retention: { ...base.retention, ...patch.retention },
+    install: {
+      global: { ...base.install.global, ...patch.install?.global },
+      workspace: { ...base.install.workspace, ...patch.install?.workspace },
+    },
   }
+}
+
+/** The install defaults for one target. */
+export function installDefaultFor(settings: Settings, target: 'global' | 'workspace'): InstallDefault {
+  return settings.install[target]
 }
 
 /** The outcome of parsing a POST body. */
@@ -154,6 +243,10 @@ export function parseSettingsPatch(raw: unknown): SettingsPatchResult {
     workspaceRule?: WorkspaceRule
     notices?: { workspaceDisable?: boolean }
     retention?: { enabled?: boolean; days?: number }
+    install?: {
+      global?: InstallDefaultPatch
+      workspace?: InstallDefaultPatch
+    }
   } = {}
 
   if (source['workspaceRule'] !== undefined) {
@@ -191,6 +284,33 @@ export function parseSettingsPatch(raw: unknown): SettingsPatchResult {
       }
       patch.retention = { ...(patch.retention ?? {}), days }
     }
+  }
+
+  if (source['install'] !== undefined) {
+    if (typeof source['install'] !== 'object' || source['install'] === null || Array.isArray(source['install'])) {
+      return { ok: false, error: 'install must be an object' }
+    }
+    const install = recordOf(source['install'])
+    const parsed: { global?: InstallDefaultPatch; workspace?: InstallDefaultPatch } = {}
+    for (const target of ['global', 'workspace'] as const) {
+      if (install[target] === undefined) continue
+      const entry = recordOf(install[target])
+      const next: { home?: InstallHome; mode?: InstallMode } = {}
+      if (entry['home'] !== undefined) {
+        if (!isInstallHome(entry['home'])) {
+          return { ok: false, error: `install.${target}.home must be one of ${INSTALL_HOMES.join(', ')}` }
+        }
+        next.home = entry['home']
+      }
+      if (entry['mode'] !== undefined) {
+        if (!isInstallMode(entry['mode'])) {
+          return { ok: false, error: `install.${target}.mode must be one of ${INSTALL_MODES.join(', ')}` }
+        }
+        next.mode = entry['mode']
+      }
+      if (next.home !== undefined || next.mode !== undefined) parsed[target] = next
+    }
+    if (parsed.global !== undefined || parsed.workspace !== undefined) patch.install = parsed
   }
 
   return { ok: true, patch }

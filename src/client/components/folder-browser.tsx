@@ -9,7 +9,7 @@
  * @module dsh-plugin-manager/client/components/folder-browser
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { BrowsePayload } from '../../shared/types.js'
 import type { Api } from '../api.js'
 import type { Translate } from '../hooks.js'
@@ -22,10 +22,17 @@ export interface FolderBrowserProps {
   readonly tt: Translate
   readonly onClose: () => void
   readonly onPick: (path: string) => void
+  /**
+   * Directory the first listing opens on. Omitted keeps the host's home
+   * directory, which is where the upload dialog has always started.
+   */
+  readonly initialPath?: string
+  /** Heading to show instead of the generic browse title. */
+  readonly title?: string
 }
 
 /** Render the folder browser dialog. */
-export function FolderBrowser({ api, tt, onClose, onPick }: FolderBrowserProps): ReactNode {
+export function FolderBrowser({ api, tt, onClose, onPick, initialPath, title }: FolderBrowserProps): ReactNode {
   const [listing, setListing] = useState<BrowsePayload | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
   const [loading, setLoading] = useState(true)
@@ -45,13 +52,19 @@ export function FolderBrowser({ api, tt, onClose, onPick }: FolderBrowserProps):
     [api],
   )
 
+  // The starting directory is read once, at mount. A caller that changes
+  // `initialPath` while the dialog is open is re-mounting it rather than
+  // steering a live listing, and reading the prop here instead of closing over
+  // it keeps `load` dependent on `api` alone: otherwise a parent re-render could
+  // replay the first request and undo the navigation the user has already done.
+  const initialRef = useRef(initialPath)
   useEffect(() => {
-    void load()
+    void load(initialRef.current)
   }, [load])
 
   return (
     <Dialog
-      title={tt('browse.title')}
+      title={title ?? tt('browse.title')}
       elevated
       onClose={onClose}
       footer={

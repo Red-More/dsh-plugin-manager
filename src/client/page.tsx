@@ -106,7 +106,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
       {dialog === undefined ? null : dialog.kind === 'settings' ? (
         <SettingsDialog api={api} tt={tt} onClose={close} onSaved={setSettings} />
       ) : dialog.kind === 'upload' ? (
-        <UploadDialog api={api} tt={tt} payload={payload} onClose={close} onInstalled={refresh} />
+        <UploadDialog api={api} tt={tt} payload={payload} settings={settings} onClose={close} onInstalled={refresh} />
       ) : dialog.kind === 'edit' ? (
         <EditDialog api={api} tt={tt} row={dialog.row} workspace={workspace} onClose={close} onSaved={done} />
       ) : dialog.kind === 'duplicate' ? (

@@ -67,8 +67,11 @@ export function SkillCard(props: SkillCardProps): ReactNode {
   const moreRef = useRef<HTMLButtonElement | null>(null)
 
   const canEdit = skill.hasFile && !skill.linked && skill.fileWritable && skill.path !== null
-  // A leftover record has no bundle left to move to the trash.
-  const canDelete = skill.hasFile && !skill.linked && !skill.orphaned
+  // A leftover record has no bundle left to move to the trash. A linked row can
+  // be deleted: the host removes the link itself, never the folder it points at,
+  // so the action stays safe while editing a shared source through the link
+  // would rewrite a bundle this workspace does not own.
+  const canDelete = skill.hasFile && !skill.orphaned
 
   // The status line names the layer that currently decides the row: a workspace
   // override when one is set, otherwise the global frontmatter.
@@ -140,6 +143,14 @@ export function SkillCard(props: SkillCardProps): ReactNode {
             {providerBacked ? (
               <span className="dsm-tag" data-tone="muted" title={skill.provider}>
                 {tt('row.providerTag')}
+              </span>
+            ) : null}
+            {/* A linked row is otherwise indistinguishable from a real folder, so
+                the tag is what warns that this name is shared and that the
+                delete action will only unlink it. */}
+            {skill.linked ? (
+              <span className="dsm-tag" data-tone="muted" title={tt('row.linkedHint')}>
+                {tt('row.linkedTag')}
               </span>
             ) : null}
           </span>

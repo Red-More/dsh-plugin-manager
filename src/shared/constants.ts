@@ -10,7 +10,7 @@
 export const API_PREFIX = '/api/dsh-plugin-manager'
 
 /** Plugin version, reported by the health route. */
-export const VERSION = '0.3.0'
+export const VERSION = '0.4.0'
 
 /**
  * Route table. The Host registers these absolute paths; the browser half calls
@@ -28,6 +28,7 @@ export const ROUTES = {
   update: `${API_PREFIX}/update`,
   delete: `${API_PREFIX}/delete`,
   install: `${API_PREFIX}/install`,
+  detect: `${API_PREFIX}/detect`,
   settings: `${API_PREFIX}/settings`,
   restore: `${API_PREFIX}/restore`,
   cleanup: `${API_PREFIX}/cleanup`,
@@ -78,3 +79,26 @@ export const FOLDER_INSTALL_LIMITS = { maxFiles: 512, maxBytes: 32 * 1024 * 1024
 
 /** Archive expansion limits. */
 export const ZIP_LIMITS = { maxEntries: 4096, maxTotalBytes: 200 * 1024 * 1024, maxEntryBytes: 32 * 1024 * 1024 } as const
+
+/**
+ * How deep a source folder is searched for `SKILL.md` bundles.
+ *
+ * A folder the user points at is usually a collection (`skills/<name>/SKILL.md`)
+ * or a single nested bundle, so a few levels cover the real layouts without
+ * turning a mistyped home directory into a full-disk crawl.
+ */
+export const DETECT_MAX_DEPTH = 4
+
+/** Directories never descended into while detecting skills. */
+export const DETECT_SKIP_DIRS: readonly string[] = [
+  '.git',
+  '.hg',
+  '.svn',
+  'node_modules',
+  '.trash',
+  'dist',
+  'build',
+  '.next',
+  'target',
+  'vendor',
+]

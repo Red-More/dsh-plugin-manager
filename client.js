@@ -45,6 +45,7 @@ var ROUTES = {
   update: `${API_PREFIX}/update`,
   delete: `${API_PREFIX}/delete`,
   install: `${API_PREFIX}/install`,
+  detect: `${API_PREFIX}/detect`,
   settings: `${API_PREFIX}/settings`,
   restore: `${API_PREFIX}/restore`,
   cleanup: `${API_PREFIX}/cleanup`,
@@ -146,6 +147,9 @@ function createApi() {
     },
     async install(body) {
       return await request(ROUTES.install, { method: "POST", body: JSON.stringify(body) });
+    },
+    async detect(body) {
+      return await request(ROUTES.detect, { method: "POST", body: JSON.stringify(body) });
     },
     async settings() {
       return await request(ROUTES.settings);
@@ -362,6 +366,20 @@ var zh = {
   "settings.timing": "\u914D\u7F6E\u4F55\u65F6\u751F\u6548",
   "settings.timing.live": "\u5728\u8FD9\u91CC\u5207\u6362\u542F\u7528\u72B6\u6001\u4F1A\u7ACB\u5373\u5199\u5165\uFF0C\u9762\u677F\u968F\u5373\u8BFB\u5230\u65B0\u72B6\u6001\uFF0C\u65B0\u7684\u5BF9\u8BDD\u4ECE\u4E00\u5F00\u59CB\u5C31\u4F7F\u7528\u5B83\u3002\u5DF2\u7ECF\u5B58\u5728\u7684\u5BF9\u8BDD\u4E0D\u4F1A\u4E2D\u9014\u6539\u53D8\uFF1A\u9700\u8981\u7B49\u8BE5 agent \u7ED3\u675F\uFF0C\u6216\u4F60\u6253\u65AD\u5E76\u91CD\u65B0\u8F93\u5165\u6307\u4EE4\uFF0C\u624D\u4F1A\u4F7F\u7528\u65B0\u914D\u7F6E\uFF1BDSH \u91CD\u542F\u540E\u540C\u6837\u751F\u6548\u3002",
   "settings.timing.file": "\u5982\u679C\u6280\u80FD\u6587\u4EF6\u662F\u5728\u9762\u677F\u4E4B\u5916\u88AB\u4FEE\u6539\u6216\u5220\u9664\u7684\uFF0C\u70B9\u5237\u65B0\u3001\u5207\u6362\u9875\u9762\u6216\u91CD\u65B0\u8FDB\u5165\u6280\u80FD\u7BA1\u7406\u5373\u53EF\u91CD\u65B0\u626B\u63CF\uFF1B\u626B\u63CF\u7ED3\u679C\u4E0D\u4F9D\u8D56\u65E7\u7F13\u5B58\u3002",
+  "settings.install": "\u5BFC\u5165\u9ED8\u8BA4\u503C",
+  "settings.installHint": "\u4E0A\u4F20\u6280\u80FD\u65F6\u5BF9\u8BDD\u6846\u4F1A\u6309\u8FD9\u91CC\u9009\u7684\u76EE\u5F55\u548C\u65B9\u5F0F\u9884\u586B\uFF1B\u4E5F\u53EF\u4EE5\u5728\u5BF9\u8BDD\u6846\u91CC\u5355\u6B21\u6539\u52A8\u3002",
+  "settings.install.global": "\u5BFC\u5165\u5230\u5168\u5C40",
+  "settings.install.workspace": "\u5BFC\u5165\u5230\u5DE5\u4F5C\u533A",
+  "settings.install.home": "\u9ED8\u8BA4\u76EE\u5F55",
+  "settings.install.mode": "\u5BFC\u5165\u65B9\u5F0F",
+  "settings.install.dsh": ".dsh",
+  "settings.install.agents": ".agents",
+  "settings.install.copy": "\u590D\u5236",
+  "settings.install.link": "\u8F6F\u94FE",
+  "settings.install.copyHint": "\u590D\u5236\uFF1A\u628A\u6280\u80FD\u6587\u4EF6\u5199\u8FDB\u76EE\u6807\u76EE\u5F55\uFF0C\u6E90\u6587\u4EF6\u5939\u4E4B\u540E\u53EF\u4EE5\u79FB\u52A8\u6216\u5220\u9664\u3002",
+  "settings.install.linkHint": "\u8F6F\u94FE\uFF1A\u76EE\u6807\u76EE\u5F55\u91CC\u53EA\u653E\u4E00\u4E2A\u6307\u5411\u6E90\u6587\u4EF6\u5939\u7684\u94FE\u63A5\uFF0C\u6539\u52A8\u6E90\u6587\u4EF6\u5939\u4F1A\u7ACB\u523B\u751F\u6548\u3002\u538B\u7F29\u5305\u548C GitHub \u6765\u6E90\u6CA1\u6709\u53EF\u4FDD\u7559\u7684\u6587\u4EF6\u5939\uFF0C\u4F1A\u81EA\u52A8\u6539\u4E3A\u590D\u5236\u3002",
+  "settings.install.globalDefault": "\u5168\u5C40\u9ED8\u8BA4 ~/.dsh/skills + \u590D\u5236",
+  "settings.install.workspaceDefault": "\u5DE5\u4F5C\u533A\u9ED8\u8BA4 .agents/skills + \u8F6F\u94FE",
   "notice.disable.title": "\u5DE5\u4F5C\u533A\u7981\u7528\u7684\u6548\u679C",
   "notice.disable.global": "\u5168\u5C40\u7981\u7528\u53EA\u5173\u95ED\u6A21\u578B\u8C03\u7528\uFF0C\u4ECD\u53EF\u5728\u8F93\u5165\u6846\u7528 /\u6280\u80FD\u540D \u624B\u52A8\u8C03\u7528\u3002",
   "notice.disable.workspace": "\u5DE5\u4F5C\u533A\u7981\u7528\u4F1A\u540C\u65F6\u5173\u95ED\u6A21\u578B\u8C03\u7528\u548C\u624B\u52A8\u659C\u6760\u547D\u4EE4\u2014\u2014\u88AB\u7981\u7528\u7684\u6280\u80FD\u6CA1\u6709\u6B63\u6587\u53EF\u4F9B /\u6280\u80FD\u540D \u52A0\u8F7D\u3002",
@@ -393,6 +411,8 @@ var zh = {
   "row.orphanedNote": "\u6280\u80FD\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728\uFF0C\u53EA\u5269\u8986\u76D6\u8BB0\u5F55",
   "row.clearConfig": "\u6E05\u9664\u914D\u7F6E",
   "row.clearConfigHint": "\u5220\u9664\u8FD9\u6761\u5DE5\u4F5C\u533A\u8986\u76D6\u8BB0\u5F55",
+  "row.linkedTag": "\u8F6F\u94FE",
+  "row.linkedHint": "\u8FD9\u4E2A\u6280\u80FD\u662F\u6307\u5411\u6E90\u6587\u4EF6\u5939\u7684\u8F6F\u94FE\uFF1B\u5220\u9664\u53EA\u4F1A\u79FB\u9664\u94FE\u63A5",
   "list.noDescription": "\uFF08\u65E0\u63CF\u8FF0\uFF09",
   "list.count": "{count} \u4E2A",
   "list.incomplete": "\u90E8\u5206\u6765\u6E90\u8BFB\u53D6\u5931\u8D25\uFF0C\u4E0B\u5217\u7ED3\u679C\u53EF\u80FD\u4E0D\u5B8C\u6574",
@@ -431,11 +451,38 @@ var zh = {
   "upload.folderLabel": "\u6587\u4EF6\u5939\u8DEF\u5F84",
   "upload.zipLabel": "ZIP \u538B\u7F29\u5305",
   "upload.pickFolder": "\u4ECE\u672C\u5730\u9009\u62E9\u6587\u4EF6\u5939",
+  "upload.pickZip": "\u9009\u62E9\u538B\u7F29\u5305",
+  "upload.folderPlaceholder": "/absolute/path/to/my-skill",
+  "upload.zipPlaceholder": "/absolute/path/to/my-skill.zip",
+  "upload.zipEmpty": "\u5C1A\u672A\u9009\u62E9\u538B\u7F29\u5305",
   "upload.nameLabel": "\u6280\u80FD\u540D\u79F0",
-  "upload.nameHint": "\u5C0F\u5199\u5B57\u6BCD\u3001\u6570\u5B57\u548C\u8FDE\u5B57\u7B26",
   "upload.targetLabel": "\u5B89\u88C5\u4F4D\u7F6E",
-  "upload.targetGlobal": "\u5168\u5C40 ~/.dsh/skills",
-  "upload.targetWorkspace": "\u5DE5\u4F5C\u533A .dsh/skills",
+  "upload.targetGlobal": "\u5168\u5C40",
+  "upload.targetWorkspace": "\u5DE5\u4F5C\u533A",
+  "upload.homeLabel": "\u76EE\u5F55",
+  "upload.homeDsh": ".dsh",
+  "upload.homeAgents": ".agents",
+  "upload.resolvedGlobal": "~/{home}/skills",
+  "upload.resolvedWorkspace": "\u5DE5\u4F5C\u533A {home}/skills",
+  "upload.fromSettings": "\u6309\u8BBE\u7F6E\u9ED8\u8BA4\u503C",
+  "upload.modeLabel": "\u5BFC\u5165\u65B9\u5F0F",
+  "upload.modeCopy": "\u590D\u5236",
+  "upload.modeLink": "\u8F6F\u94FE",
+  "upload.modeCopyHint": "\u6587\u4EF6\u88AB\u590D\u5236\u5230\u76EE\u6807\u76EE\u5F55\uFF0C\u6E90\u6587\u4EF6\u5939\u4E4B\u540E\u53EF\u4EE5\u79FB\u52A8\u6216\u5220\u9664\u3002",
+  "upload.modeLinkHint": "\u76EE\u6807\u76EE\u5F55\u91CC\u53EA\u653E\u4E00\u4E2A\u6307\u5411\u6E90\u6587\u4EF6\u5939\u7684\u94FE\u63A5\uFF0C\u6539\u52A8\u6E90\u6587\u4EF6\u5939\u4F1A\u7ACB\u523B\u751F\u6548\u3002",
+  "upload.modeLinkFallback": "\u8BE5\u6765\u6E90\u6CA1\u6709\u53EF\u4FDD\u7559\u7684\u6587\u4EF6\u5939\uFF0C\u5C06\u6539\u4E3A\u590D\u5236\u3002",
+  "upload.detected": "\u8BC6\u522B\u5230 {count} \u4E2A\u6280\u80FD",
+  "upload.detectedFiles": "{count} \u4E2A\u6587\u4EF6",
+  "upload.detectFailed": "\u8BC6\u522B\u5931\u8D25\uFF1A{error}",
+  "upload.detectRetry": "\u91CD\u65B0\u8BC6\u522B",
+  "upload.itemsLabel": "\u8BC6\u522B\u5230\u7684\u6280\u80FD",
+  "upload.installAll": "\u5B89\u88C5 ({count})",
+  "upload.declaredName": "SKILL.md \u91CC\u58F0\u660E\u7684\u662F {name}",
+  "upload.selectedCount": "\u5DF2\u9009 {selected} / {total}",
+  "upload.selectAll": "\u5168\u9009",
+  "upload.selectInvert": "\u53CD\u9009",
+  "upload.selectRow": "\u9009\u62E9 {name}",
+  "upload.selectHint": "\u52FE\u9009\u8981\u5B89\u88C5\u7684\u6280\u80FD\uFF1B\u540D\u79F0\u53EF\u76F4\u63A5\u7F16\u8F91\uFF0C\u70B9\u6574\u884C\u53EF\u5207\u6362\u52FE\u9009\u3002",
   "upload.submit": "\u4E0A\u4F20",
   "upload.submitting": "\u4E0A\u4F20\u4E2D",
   "upload.result": "\u5DF2\u5B89\u88C5\uFF1A{name}",
@@ -450,6 +497,7 @@ var zh = {
   "edit.submit": "\u4FDD\u5B58",
   "delete.title": "\u5220\u9664\u6280\u80FD",
   "delete.confirm": "\u786E\u5B9A\u5220\u9664\u300C{name}\u300D\uFF1F\u6587\u4EF6\u4F1A\u79FB\u5165 .trash\uFF0C\u53EF\u4EE5\u6062\u590D\u3002",
+  "delete.confirmLinked": "\u786E\u5B9A\u5220\u9664\u8F6F\u94FE\u300C{name}\u300D\uFF1F\u53EA\u4F1A\u79FB\u9664\u94FE\u63A5\uFF0C\u6E90\u6587\u4EF6\u5939\u4E0D\u53D7\u5F71\u54CD\u3002",
   "common.cancel": "\u53D6\u6D88",
   "common.close": "\u5173\u95ED",
   "common.confirm": "\u786E\u5B9A",
@@ -533,6 +581,20 @@ var en = {
   "settings.timing": "When changes take effect",
   "settings.timing.live": "A toggle here is written immediately and the panel sees it at once; new conversations start from it. An existing conversation does not change mid-flight: the new configuration applies once that agent finishes, or when you interrupt and send a new instruction; a harness restart also applies it.",
   "settings.timing.file": "If a skill file was changed or deleted outside this panel, press refresh, switch page, or re-enter the skill manager to rescan; the result never comes from a stale cache.",
+  "settings.install": "Install defaults",
+  "settings.installHint": "The upload dialog prefills these; each upload can still change them for that one install.",
+  "settings.install.global": "Global installs",
+  "settings.install.workspace": "Workspace installs",
+  "settings.install.home": "Default directory",
+  "settings.install.mode": "Method",
+  "settings.install.dsh": ".dsh",
+  "settings.install.agents": ".agents",
+  "settings.install.copy": "Copy",
+  "settings.install.link": "Link",
+  "settings.install.copyHint": "Copy: the skill files are written into the target directory, so the source folder can move or be deleted afterwards.",
+  "settings.install.linkHint": "Link: the target directory holds one link to the source folder, so edits to the source apply immediately. An archive or GitHub source has no folder to keep, so it falls back to a copy.",
+  "settings.install.globalDefault": "Global default: ~/.dsh/skills + copy",
+  "settings.install.workspaceDefault": "Workspace default: .agents/skills + link",
   "notice.disable.title": "What workspace disable does",
   "notice.disable.global": "A global disable only turns off model invocation; /name still works.",
   "notice.disable.workspace": "A workspace disable turns off both model invocation and /name: a disabled skill has no body for /name to load.",
@@ -564,6 +626,8 @@ var en = {
   "row.orphanedNote": "The skill file is gone; only the override record remains",
   "row.clearConfig": "Clear",
   "row.clearConfigHint": "Delete this workspace override record",
+  "row.linkedTag": "Link",
+  "row.linkedHint": "This skill is a link to its source folder; deleting removes the link only",
   "list.noDescription": "(no description)",
   "list.count": "{count}",
   "list.incomplete": "Some sources failed to load; results may be incomplete",
@@ -602,11 +666,38 @@ var en = {
   "upload.folderLabel": "Folder path",
   "upload.zipLabel": "ZIP archive",
   "upload.pickFolder": "Choose folder",
+  "upload.pickZip": "Choose archive",
+  "upload.folderPlaceholder": "/absolute/path/to/my-skill",
+  "upload.zipPlaceholder": "/absolute/path/to/my-skill.zip",
+  "upload.zipEmpty": "No archive chosen",
   "upload.nameLabel": "Skill name",
-  "upload.nameHint": "lowercase letters, digits and hyphens",
   "upload.targetLabel": "Install to",
-  "upload.targetGlobal": "Global ~/.dsh/skills",
-  "upload.targetWorkspace": "Workspace .dsh/skills",
+  "upload.targetGlobal": "Global",
+  "upload.targetWorkspace": "Workspace",
+  "upload.homeLabel": "Directory",
+  "upload.homeDsh": ".dsh",
+  "upload.homeAgents": ".agents",
+  "upload.resolvedGlobal": "~/{home}/skills",
+  "upload.resolvedWorkspace": "Workspace {home}/skills",
+  "upload.fromSettings": "from the settings default",
+  "upload.modeLabel": "Method",
+  "upload.modeCopy": "Copy",
+  "upload.modeLink": "Link",
+  "upload.modeCopyHint": "The files are copied into the target directory, so the source folder can move or be deleted afterwards.",
+  "upload.modeLinkHint": "The target directory holds one link to the source folder, so edits to the source apply immediately.",
+  "upload.modeLinkFallback": "This source has no lasting folder, so it will be copied.",
+  "upload.detected": "{count} skills detected",
+  "upload.detectedFiles": "{count} files",
+  "upload.detectFailed": "Detection failed: {error}",
+  "upload.detectRetry": "Detect again",
+  "upload.itemsLabel": "Detected skills",
+  "upload.installAll": "Install ({count})",
+  "upload.declaredName": "SKILL.md declares {name}",
+  "upload.selectedCount": "{selected} of {total} selected",
+  "upload.selectAll": "Select all",
+  "upload.selectInvert": "Invert",
+  "upload.selectRow": "Select {name}",
+  "upload.selectHint": "Tick the skills to install; names are editable and a whole row toggles the tick.",
   "upload.submit": "Upload",
   "upload.submitting": "Uploading",
   "upload.result": "Installed: {name}",
@@ -621,6 +712,7 @@ var en = {
   "edit.submit": "Save",
   "delete.title": "Delete skill",
   "delete.confirm": 'Delete "{name}"? The files move to .trash and can be restored.',
+  "delete.confirmLinked": 'Delete the link "{name}"? Only the link is removed; the source folder is untouched.',
   "common.cancel": "Cancel",
   "common.close": "Close",
   "common.confirm": "Confirm",
@@ -657,6 +749,8 @@ var import_react11 = require("react");
 
 // src/shared/settings.ts
 var WORKSPACE_RULES = ["registry-first", "latest-session"];
+var INSTALL_HOMES = ["dsh", "agents"];
+var INSTALL_MODES = ["copy", "link"];
 var RETENTION_DAYS_MIN = 1;
 var RETENTION_DAYS_MAX = 365;
 var RETENTION_PRESETS = [7, 30, 60];
@@ -665,8 +759,15 @@ function mergeSettings(base, patch) {
   return {
     workspaceRule: patch.workspaceRule ?? base.workspaceRule,
     notices: { ...base.notices, ...patch.notices },
-    retention: { ...base.retention, ...patch.retention }
+    retention: { ...base.retention, ...patch.retention },
+    install: {
+      global: { ...base.install.global, ...patch.install?.global },
+      workspace: { ...base.install.workspace, ...patch.install?.workspace }
+    }
   };
+}
+function installDefaultFor(settings, target) {
+  return settings.install[target];
 }
 
 // src/client/components/form-dialogs.tsx
@@ -876,8 +977,17 @@ function CreateDialog({ api, tt, draft: template, workspace, onClose, onCreated 
         error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }),
         /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("label", { className: "dsm-field", children: [
           /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dsm-label", children: tt("upload.nameLabel") }),
-          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { className: "dsm-input", value: name, spellCheck: false, onChange: (event) => setName(event.target.value) }),
-          nameValid ? /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dsm-hint", children: tt("upload.nameHint") }) : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dsm-hintError", children: tt("common.nameInvalid") })
+          /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
+            "input",
+            {
+              className: "dsm-input",
+              value: name,
+              spellCheck: false,
+              "aria-invalid": !nameValid,
+              onChange: (event) => setName(event.target.value)
+            }
+          ),
+          nameValid ? null : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dsm-hintError", children: tt("common.nameInvalid") })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("label", { className: "dsm-field", children: [
           /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("span", { className: "dsm-label", children: tt("create.description") }),
@@ -941,7 +1051,7 @@ function ConfirmDeleteDialog({ api, tt, row, workspace, onClose, onDeleted }) {
       ] }),
       children: [
         error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }),
-        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { className: "dsm-hint", children: tt("delete.confirm", { name: row.name }) })
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { className: "dsm-hint", children: tt(row.linked ? "delete.confirmLinked" : "delete.confirm", { name: row.name }) })
       ]
     }
   );
@@ -1078,6 +1188,22 @@ var RULE_COPY = {
   "registry-first": { label: "settings.rule.registryFirst", hint: "settings.rule.registryFirstHint" },
   "latest-session": { label: "settings.rule.latestSession", hint: "settings.rule.latestSessionHint" }
 };
+var INSTALL_TARGETS = ["global", "workspace"];
+var INSTALL_TARGET_COPY = {
+  global: "settings.install.global",
+  workspace: "settings.install.workspace"
+};
+var INSTALL_HOME_COPY = {
+  dsh: "settings.install.dsh",
+  agents: "settings.install.agents"
+};
+var INSTALL_MODE_COPY = {
+  copy: { label: "settings.install.copy", hint: "settings.install.copyHint" },
+  link: { label: "settings.install.link", hint: "settings.install.linkHint" }
+};
+function installPatch(target, next) {
+  return target === "global" ? { install: { global: next } } : { install: { workspace: next } };
+}
 function RetentionDays({ days, busy, tt, onChange }) {
   const [draft, setDraft] = (0, import_react5.useState)(() => String(days));
   (0, import_react5.useEffect)(() => setDraft(String(days)), [days]);
@@ -1106,6 +1232,45 @@ function RetentionDays({ days, busy, tt, onChange }) {
       }
     }
   );
+}
+function InstallDefaultFields({ target, current, busy, tt, onChange }) {
+  const title = tt(INSTALL_TARGET_COPY[target]);
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dsm-field", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dsm-label", children: title }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dsm-field", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dsm-label", children: tt("settings.install.home") }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "dsm-tabs", role: "group", "aria-label": `${title} \xB7 ${tt("settings.install.home")}`, children: INSTALL_HOMES.map((home) => /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dsm-tabBtn",
+          "data-active": current.home === home ? "true" : void 0,
+          "aria-pressed": current.home === home,
+          disabled: busy,
+          onClick: () => onChange(installPatch(target, { home })),
+          children: tt(INSTALL_HOME_COPY[home])
+        },
+        home
+      )) })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("div", { className: "dsm-field", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { className: "dsm-label", children: tt("settings.install.mode") }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { className: "dsm-tabs", role: "group", "aria-label": `${title} \xB7 ${tt("settings.install.mode")}`, children: INSTALL_MODES.map((mode) => /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dsm-tabBtn",
+          "data-active": current.mode === mode ? "true" : void 0,
+          "aria-pressed": current.mode === mode,
+          disabled: busy,
+          onClick: () => onChange(installPatch(target, { mode })),
+          children: tt(INSTALL_MODE_COPY[mode].label)
+        },
+        mode
+      )) })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dsm-hint", children: tt(INSTALL_MODE_COPY[current.mode].hint) })
+  ] });
 }
 function SettingsForm(props) {
   const { settings, busy, error, tt } = props;
@@ -1225,6 +1390,21 @@ function SettingsForm(props) {
     ] }),
     props.cleanup,
     /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("section", { className: "dsm-settingsSection", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h4", { className: "dsm-settingsTitle", children: tt("settings.install") }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dsm-hint", children: tt("settings.installHint") }),
+      INSTALL_TARGETS.map((target) => /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+        InstallDefaultFields,
+        {
+          target,
+          current: installDefaultFor(settings, target),
+          busy,
+          tt,
+          onChange: props.onChange
+        },
+        target
+      ))
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("section", { className: "dsm-settingsSection", children: [
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h4", { className: "dsm-settingsTitle", children: tt("settings.timing") }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dsm-hint", children: tt("settings.timing.live") }),
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dsm-hint", children: tt("settings.timing.file") })
@@ -1289,7 +1469,7 @@ var import_react7 = require("react");
 // src/client/components/folder-browser.tsx
 var import_react6 = require("react");
 var import_jsx_runtime6 = require("react/jsx-runtime");
-function FolderBrowser({ api, tt, onClose, onPick }) {
+function FolderBrowser({ api, tt, onClose, onPick, initialPath, title }) {
   const [listing, setListing] = (0, import_react6.useState)(void 0);
   const [error, setError] = (0, import_react6.useState)(void 0);
   const [loading, setLoading] = (0, import_react6.useState)(true);
@@ -1307,13 +1487,14 @@ function FolderBrowser({ api, tt, onClose, onPick }) {
     },
     [api]
   );
+  const initialRef = (0, import_react6.useRef)(initialPath);
   (0, import_react6.useEffect)(() => {
-    void load();
+    void load(initialRef.current);
   }, [load]);
   return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
     Dialog,
     {
-      title: tt("browse.title"),
+      title: title ?? tt("browse.title"),
       elevated: true,
       onClose,
       footer: /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(import_jsx_runtime6.Fragment, { children: [
@@ -1356,6 +1537,34 @@ function FolderBrowser({ api, tt, onClose, onPick }) {
   );
 }
 
+// src/client/components/upload-selection.ts
+function nameOf(row, names) {
+  return names[row.sourcePath] ?? row.suggested;
+}
+function isPicked(row, picked) {
+  return picked[row.sourcePath] !== false;
+}
+function rowsToInstall(rows, names, picked) {
+  return rows.filter((row) => isPicked(row, picked) && SKILL_NAME_RE.test(nameOf(row, names)));
+}
+function installableCount(rows, names) {
+  return rows.filter((row) => SKILL_NAME_RE.test(nameOf(row, names))).length;
+}
+function bulkPicked(rows, names, picked, mode) {
+  const next = {};
+  for (const row of rows) {
+    if (!SKILL_NAME_RE.test(nameOf(row, names))) {
+      next[row.sourcePath] = isPicked(row, picked);
+      continue;
+    }
+    next[row.sourcePath] = mode === "all" ? true : !isPicked(row, picked);
+  }
+  return next;
+}
+function togglePicked(picked, sourcePath) {
+  return { ...picked, [sourcePath]: !isPicked({ sourcePath, suggested: "" }, picked) };
+}
+
 // src/client/components/upload-dialog.tsx
 var import_jsx_runtime7 = require("react/jsx-runtime");
 async function readBase64(file) {
@@ -1367,36 +1576,112 @@ async function readBase64(file) {
   }
   return btoa(binary);
 }
-function suggestName(source) {
-  const cleaned = source.trim().replace(/[?#].*$/, "").replace(/\/+$/, "");
-  const segments = cleaned.split(/[\\/]/);
-  const last = segments[segments.length - 1] ?? "";
-  const base = last.toLowerCase().replace(/\.md$/i, "");
-  const candidate = base === "" || base === "skill" ? segments[segments.length - 2] ?? "" : base;
-  return candidate.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+function isGithubUrl(value) {
+  try {
+    const parsed = new URL(value);
+    const host = parsed.hostname.toLowerCase();
+    return host === "github.com" || host === "www.github.com" || host === "raw.githubusercontent.com";
+  } catch {
+    return false;
+  }
 }
-function UploadDialog({ api, tt, payload, onClose, onInstalled }) {
+function sourceLabel(dir) {
+  return dir === "" ? "." : dir;
+}
+function UploadDialog({ api, tt, payload, settings, onClose, onInstalled }) {
   const [mode, setMode] = (0, import_react7.useState)("github");
   const [githubUrl, setGithubUrl] = (0, import_react7.useState)("");
   const [folderPath, setFolderPath] = (0, import_react7.useState)("");
   const [zipBase64, setZipBase64] = (0, import_react7.useState)("");
   const [zipName, setZipName] = (0, import_react7.useState)("");
-  const [name, setName] = (0, import_react7.useState)("");
-  const [nameTouched, setNameTouched] = (0, import_react7.useState)(false);
   const [target, setTarget] = (0, import_react7.useState)("workspace");
+  const [homeChoice, setHomeChoice] = (0, import_react7.useState)(void 0);
+  const [modeChoice, setModeChoice] = (0, import_react7.useState)(void 0);
   const [browsing, setBrowsing] = (0, import_react7.useState)(false);
   const [busy, setBusy] = (0, import_react7.useState)(false);
   const [error, setError] = (0, import_react7.useState)(void 0);
   const [result, setResult] = (0, import_react7.useState)(void 0);
-  const source = mode === "github" ? githubUrl : mode === "folder" ? folderPath : zipName;
-  const effectiveName = nameTouched ? name : suggestName(source);
-  const nameValid = SKILL_NAME_RE.test(effectiveName);
+  const [detected, setDetected] = (0, import_react7.useState)([]);
+  const [detecting, setDetecting] = (0, import_react7.useState)(false);
+  const [detectError, setDetectError] = (0, import_react7.useState)(void 0);
+  const [names, setNames] = (0, import_react7.useState)({});
+  const [picked, setPicked] = (0, import_react7.useState)({});
+  const [detectWarnings, setDetectWarnings] = (0, import_react7.useState)([]);
+  const detectGeneration = (0, import_react7.useRef)(0);
+  const defaults = settings?.install[target] ?? { home: "dsh", mode: "copy" };
+  const home = homeChoice ?? defaults.home;
+  const installMode = modeChoice ?? defaults.mode;
+  const linkable = mode === "folder";
+  const installable = (0, import_react7.useMemo)(
+    () => rowsToInstall(detected, names, picked),
+    [detected, names, picked]
+  );
+  const selectable = (0, import_react7.useMemo)(() => installableCount(detected, names), [detected, names]);
   const canSubmit = (0, import_react7.useMemo)(() => {
-    if (busy || !nameValid) return false;
-    if (mode === "github") return githubUrl.trim() !== "";
-    if (mode === "folder") return folderPath.trim() !== "";
-    return zipBase64 !== "";
-  }, [busy, nameValid, mode, githubUrl, folderPath, zipBase64]);
+    if (busy) return false;
+    if (detected.length === 0) return false;
+    return installable.length > 0;
+  }, [busy, detected.length, installable.length]);
+  const detect = (0, import_react7.useCallback)(async () => {
+    const folder = folderPath.trim();
+    const github = githubUrl.trim();
+    if (mode === "folder" && folder === "") return;
+    if (mode === "zip" && zipBase64 === "") return;
+    if (mode === "github" && !isGithubUrl(github)) return;
+    detectGeneration.current += 1;
+    const mine = detectGeneration.current;
+    setDetecting(true);
+    setDetectError(void 0);
+    try {
+      const scan = await api.detect(
+        mode === "github" ? { sourceType: "github", githubUrl: github } : mode === "folder" ? { sourceType: "folder", folderPath: folder } : { sourceType: "zip", zipBase64 }
+      );
+      if (detectGeneration.current !== mine) return;
+      setDetected(
+        scan.skills.map((skill) => ({
+          sourcePath: skill.dir,
+          suggested: skill.name,
+          description: skill.description,
+          files: skill.files,
+          declaredName: skill.declaredName
+        }))
+      );
+      setNames((current) => {
+        const next = {};
+        for (const skill of scan.skills) next[skill.dir] = current[skill.dir] ?? skill.name;
+        return next;
+      });
+      setPicked((current) => {
+        const next = {};
+        for (const skill of scan.skills) next[skill.dir] = current[skill.dir] !== false;
+        return next;
+      });
+      setDetectWarnings(scan.warnings);
+    } catch (caught) {
+      if (detectGeneration.current !== mine) return;
+      setDetected([]);
+      setNames({});
+      setPicked({});
+      setDetectWarnings([]);
+      setDetectError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      if (detectGeneration.current === mine) setDetecting(false);
+    }
+  }, [api, folderPath, githubUrl, mode, zipBase64]);
+  (0, import_react7.useEffect)(() => {
+    const handle = setTimeout(() => void detect(), mode === "github" ? 600 : 320);
+    return () => clearTimeout(handle);
+  }, [detect, mode]);
+  (0, import_react7.useEffect)(() => {
+    detectGeneration.current += 1;
+    setDetected([]);
+    setNames({});
+    setPicked({});
+    setDetectError(void 0);
+    setDetectWarnings([]);
+    setResult(void 0);
+    setError(void 0);
+  }, [mode]);
   const submit = (0, import_react7.useCallback)(async () => {
     setBusy(true);
     setError(void 0);
@@ -1404,11 +1689,30 @@ function UploadDialog({ api, tt, payload, onClose, onInstalled }) {
     try {
       const outcome = await api.install({
         target,
-        name: effectiveName,
+        // `home` and `mode` are sent only when the user changed them away from
+        // the settings defaults, so the host's policy stays the single source of
+        // truth for "what the default is".
+        ...homeChoice === void 0 ? {} : { home: homeChoice },
+        ...modeChoice === void 0 ? {} : { mode: modeChoice },
         sourceType: mode,
-        ...mode === "github" ? { githubUrl: githubUrl.trim() } : {},
-        ...mode === "folder" ? { folderPath: folderPath.trim() } : {},
-        ...mode === "zip" ? { zipBase64 } : {}
+        // The name always comes from the detected row, whatever the source: there
+        // is exactly one place that decides what a skill is called here.
+        ...mode === "github" ? {
+          githubUrl: githubUrl.trim(),
+          ...installable[0] === void 0 ? {} : { name: names[installable[0].sourcePath] ?? installable[0].suggested }
+        } : mode === "folder" ? {
+          folderPath: folderPath.trim(),
+          items: installable.map((row) => ({
+            sourcePath: row.sourcePath,
+            name: names[row.sourcePath] ?? row.suggested
+          }))
+        } : {
+          zipBase64,
+          items: installable.map((row) => ({
+            sourcePath: row.sourcePath,
+            name: names[row.sourcePath] ?? row.suggested
+          }))
+        }
       });
       setResult(outcome);
       onInstalled();
@@ -1417,8 +1721,24 @@ function UploadDialog({ api, tt, payload, onClose, onInstalled }) {
     } finally {
       setBusy(false);
     }
-  }, [api, effectiveName, githubUrl, folderPath, mode, onInstalled, target, zipBase64]);
-  const workspaces = payload?.workspaces ?? [];
+  }, [
+    api,
+    folderPath,
+    githubUrl,
+    homeChoice,
+    installMode,
+    installable,
+    mode,
+    modeChoice,
+    names,
+    onInstalled,
+    target,
+    zipBase64
+  ]);
+  const homeLabel = home === "agents" ? ".agents" : ".dsh";
+  const resolvedRoot = tt(target === "global" ? "upload.resolvedGlobal" : "upload.resolvedWorkspace", {
+    home: homeLabel
+  });
   return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
       Dialog,
@@ -1427,10 +1747,19 @@ function UploadDialog({ api, tt, payload, onClose, onInstalled }) {
         onClose,
         footer: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
           /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { type: "button", className: "dsm-btn", onClick: onClose, children: tt("common.cancel") }),
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("button", { type: "button", className: "dsm-btn dsm-btnPrimary", disabled: !canSubmit, onClick: () => void submit(), children: [
-            busy ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-spinner" }) : null,
-            busy ? tt("upload.submitting") : tt("upload.submit")
-          ] })
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "dsm-btn dsm-btnPrimary",
+              disabled: !canSubmit,
+              onClick: () => void submit(),
+              children: [
+                busy ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-spinner" }) : null,
+                busy ? tt("upload.submitting") : mode === "github" || installable.length <= 1 ? tt("upload.submit") : tt("upload.installAll", { count: installable.length })
+              ]
+            }
+          )
         ] }),
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dsm-tabs", role: "tablist", children: ["github", "folder", "zip"].map((entry) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
@@ -1441,95 +1770,224 @@ function UploadDialog({ api, tt, payload, onClose, onInstalled }) {
               className: "dsm-tabBtn",
               "data-active": mode === entry ? "true" : void 0,
               "aria-selected": mode === entry,
-              onClick: () => {
-                setMode(entry);
-                setError(void 0);
-                setResult(void 0);
-              },
+              onClick: () => setMode(entry),
               children: entry === "github" ? tt("upload.sourceGithub") : entry === "folder" ? tt("upload.sourceFolder") : tt("upload.sourceZip")
             },
             entry
           )) }),
-          mode === "github" ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "dsm-field", children: [
+          mode === "github" ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-field", children: [
             /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-label", children: tt("upload.githubLabel") }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dsm-pathRow", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
               "input",
               {
                 className: "dsm-input",
                 value: githubUrl,
                 spellCheck: false,
                 placeholder: "https://github.com/owner/repo/blob/main/skill/SKILL.md",
+                title: githubUrl,
+                "aria-busy": detecting,
                 onChange: (event) => setGithubUrl(event.target.value)
               }
-            )
+            ) })
           ] }) : null,
           mode === "folder" ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-field", children: [
             /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-label", children: tt("upload.folderLabel") }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-inputRow", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-pathRow", children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
                 "input",
                 {
                   className: "dsm-input",
                   value: folderPath,
                   spellCheck: false,
-                  placeholder: "C:\\\\path\\\\to\\\\my-skill",
+                  placeholder: tt("upload.folderPlaceholder"),
+                  title: folderPath,
+                  "aria-busy": detecting,
                   onChange: (event) => setFolderPath(event.target.value)
                 }
               ),
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { type: "button", className: "dsm-btn", onClick: () => setBrowsing(true), children: tt("upload.pickFolder") })
             ] })
           ] }) : null,
-          mode === "zip" ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "dsm-field", children: [
+          mode === "zip" ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-field", children: [
             /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-label", children: tt("upload.zipLabel") }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
-              "input",
-              {
-                className: "dsm-input",
-                type: "file",
-                accept: ".zip",
-                onChange: (event) => {
-                  const file = event.target.files?.[0];
-                  if (file === void 0) {
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-pathRow", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                "input",
+                {
+                  className: "dsm-input",
+                  value: zipName,
+                  readOnly: true,
+                  spellCheck: false,
+                  placeholder: tt("upload.zipPlaceholder"),
+                  title: zipName === "" ? tt("upload.zipEmpty") : zipName,
+                  onClick: () => document.getElementById("dsm-zip-input")?.click()
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { type: "button", className: "dsm-btn", onClick: () => document.getElementById("dsm-zip-input")?.click(), children: tt("upload.pickZip") }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                "input",
+                {
+                  id: "dsm-zip-input",
+                  className: "dsm-hiddenFile",
+                  type: "file",
+                  accept: ".zip",
+                  onChange: (event) => {
+                    const file = event.target.files?.[0];
+                    if (file === void 0) {
+                      setZipBase64("");
+                      setZipName("");
+                      return;
+                    }
+                    setZipName(file.name.replace(/\.zip$/i, ""));
                     setZipBase64("");
-                    setZipName("");
-                    return;
+                    void readBase64(file).then(setZipBase64).catch((caught) => setError(caught instanceof Error ? caught.message : String(caught)));
                   }
-                  setZipName(file.name.replace(/\.zip$/i, ""));
-                  void readBase64(file).then(setZipBase64).catch((caught) => setError(caught instanceof Error ? caught.message : String(caught)));
                 }
-              }
-            )
+              )
+            ] })
           ] }) : null,
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "dsm-field", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-label", children: tt("upload.nameLabel") }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
-              "input",
-              {
-                className: "dsm-input",
-                value: effectiveName,
-                spellCheck: false,
-                onChange: (event) => {
-                  setNameTouched(true);
-                  setName(event.target.value);
-                }
-              }
-            ),
-            nameValid ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-hint", children: tt("upload.nameHint") }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-hintError", children: tt("common.nameInvalid") })
+          detectError === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-banner", "data-tone": "error", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: tt("upload.detectFailed", { error: detectError }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-bannerActions", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { type: "button", className: "dsm-linkBtn", onClick: () => void detect(), children: tt("upload.detectRetry") }) })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "dsm-field", children: [
+          detected.length === 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-detectHead", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-label", children: tt("upload.itemsLabel") }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-detectCount", children: tt("upload.detected", { count: detected.length }) })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dsm-detectList", children: detected.map((row) => {
+                const value = names[row.sourcePath] ?? row.suggested;
+                const valid = SKILL_NAME_RE.test(value);
+                const checked = isPicked(row, picked);
+                return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+                  "div",
+                  {
+                    className: "dsm-detectRow",
+                    "data-checked": checked ? "true" : void 0,
+                    "data-invalid": valid ? void 0 : "true",
+                    onClick: () => setPicked((current) => togglePicked(current, row.sourcePath)),
+                    children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-detectRowMain", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                          "input",
+                          {
+                            type: "checkbox",
+                            className: "dsm-check",
+                            checked,
+                            "aria-label": tt("upload.selectRow", { name: value }),
+                            title: tt("upload.selectRow", { name: value }),
+                            onClick: (event) => event.stopPropagation(),
+                            onChange: (event) => setPicked((current) => ({ ...current, [row.sourcePath]: event.target.checked }))
+                          }
+                        ),
+                        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                          "input",
+                          {
+                            className: "dsm-input",
+                            value,
+                            spellCheck: false,
+                            "data-invalid": valid ? void 0 : "true",
+                            "aria-invalid": !valid,
+                            onClick: (event) => event.stopPropagation(),
+                            onChange: (event) => setNames((current) => ({ ...current, [row.sourcePath]: event.target.value }))
+                          }
+                        ),
+                        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "dsm-detectMeta", children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-detectSource", title: sourceLabel(row.sourcePath), children: sourceLabel(row.sourcePath) }),
+                          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "dsm-detectDesc", children: [
+                            tt("upload.detectedFiles", { count: row.files }),
+                            row.declaredName === null ? "" : ` \xB7 ${tt("upload.declaredName", { name: row.declaredName })}`
+                          ] })
+                        ] })
+                      ] }),
+                      valid ? null : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-hintError", children: tt("common.nameInvalid") })
+                    ]
+                  },
+                  row.sourcePath === "" ? "." : row.sourcePath
+                );
+              }) }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-detectActions", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-detectCount", children: tt("upload.selectedCount", { selected: installable.length, total: selectable }) }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-spacer" }),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dsm-linkBtn",
+                    onClick: () => setPicked(bulkPicked(detected, names, picked, "all")),
+                    children: tt("upload.selectAll")
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dsm-linkBtn",
+                    onClick: () => setPicked(bulkPicked(detected, names, picked, "invert")),
+                    children: tt("upload.selectInvert")
+                  }
+                )
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-hint", children: tt("upload.selectHint") }),
+              detectWarnings.length === 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dsm-banner", "data-tone": "warn", title: detectWarnings.join("\n"), children: detectWarnings.join("; ") })
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-field", children: [
             /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-label", children: tt("upload.targetLabel") }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
-              "select",
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dsm-tabs", role: "group", "aria-label": tt("upload.targetLabel"), children: ["workspace", "global"].map((entry) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+              "button",
               {
-                className: "dsm-select",
-                value: target,
-                onChange: (event) => setTarget(event.target.value),
-                children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: "global", children: tt("upload.targetGlobal") }),
-                  /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("option", { value: "workspace", children: tt("upload.targetWorkspace") })
-                ]
-              }
-            )
+                type: "button",
+                className: "dsm-tabBtn",
+                "data-active": target === entry ? "true" : void 0,
+                "aria-pressed": target === entry,
+                onClick: () => {
+                  setTarget(entry);
+                  setHomeChoice(void 0);
+                  setModeChoice(void 0);
+                },
+                children: entry === "global" ? tt("upload.targetGlobal") : tt("upload.targetWorkspace")
+              },
+              entry
+            )) }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-hint", children: resolvedRoot })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-label", children: tt("upload.homeLabel") }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dsm-tabs", role: "group", "aria-label": tt("upload.homeLabel"), children: ["dsh", "agents"].map((entry) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "dsm-tabBtn",
+                "data-active": home === entry ? "true" : void 0,
+                "aria-pressed": home === entry,
+                onClick: () => setHomeChoice(entry),
+                children: entry === "dsh" ? tt("upload.homeDsh") : tt("upload.homeAgents")
+              },
+              entry
+            )) }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-hint", children: home === defaults.home && installMode === defaults.mode ? tt("upload.fromSettings") : "" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-field", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-label", children: tt("upload.modeLabel") }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dsm-tabs", role: "group", "aria-label": tt("upload.modeLabel"), children: ["copy", "link"].map((entry) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "dsm-tabBtn",
+                "data-active": installMode === entry ? "true" : void 0,
+                "aria-pressed": installMode === entry,
+                disabled: entry === "link" && !linkable,
+                onClick: () => setModeChoice(entry),
+                children: entry === "copy" ? tt("upload.modeCopy") : tt("upload.modeLink")
+              },
+              entry
+            )) }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "dsm-hint", children: [
+              installMode === "link" ? tt("upload.modeLinkHint") : tt("upload.modeCopyHint"),
+              linkable ? "" : ` ${tt("upload.modeLinkFallback")}`
+            ] })
           ] }),
           error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }),
           result === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dsm-banner", "data-tone": result.installed.length > 0 ? "ok" : "warn", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
@@ -1545,9 +2003,11 @@ function UploadDialog({ api, tt, payload, onClose, onInstalled }) {
       {
         api,
         tt,
+        initialPath: folderPath.trim() === "" ? void 0 : folderPath.trim(),
         onClose: () => setBrowsing(false),
-        onPick: (picked) => {
-          setFolderPath(picked);
+        onPick: (picked2) => {
+          setFolderPath(picked2);
+          setNames({});
           setBrowsing(false);
         }
       }
@@ -1974,7 +2434,7 @@ function SkillCard(props) {
   const caretRef = (0, import_react9.useRef)(null);
   const moreRef = (0, import_react9.useRef)(null);
   const canEdit = skill.hasFile && !skill.linked && skill.fileWritable && skill.path !== null;
-  const canDelete = skill.hasFile && !skill.linked && !skill.orphaned;
+  const canDelete = skill.hasFile && !skill.orphaned;
   const statusLabel = overrideScoped ? skill.effectiveEnabled ? tt("statusPill.workspaceEnabled") : tt("statusPill.workspaceDisabled") : skill.globalModelInvocable ? tt("statusPill.globalEnabled") : tt("statusPill.globalDisabled");
   const actions = rowActions(skill, tt);
   const invocation = invocationCapability(skill);
@@ -2016,7 +2476,8 @@ function SkillCard(props) {
                 }
               ) : null,
               workspaceScoped ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: skill.workspaceRoot ?? "", children: tt("row.workspaceTag") }) : null,
-              providerBacked ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: skill.provider, children: tt("row.providerTag") }) : null
+              providerBacked ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: skill.provider, children: tt("row.providerTag") }) : null,
+              skill.linked ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: tt("row.linkedHint"), children: tt("row.linkedTag") }) : null
             ] })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-desc", title: skill.description, children: skill.description === "" ? tt("list.noDescription") : skill.description }),
@@ -2808,9 +3269,37 @@ var CSS = `
 .dsm-hintError{font-size:11px;color:var(--dsw-alias-state-error-primary)}
 .dsm-inputRow{display:flex;gap:8px;align-items:center}
 .dsm-inputRow .dsm-input{flex:1;min-width:0}
-.dsm-tabs{display:flex;gap:4px;padding:3px;border-radius:9px;background:var(--dsw-alias-interactive-bg-hover)}
+/* A path field: the input keeps focus and typing, the button commits the pick.
+   Both carry the same height so the row never looks like two controls stacked. */
+.dsm-pathRow{display:flex;gap:8px;align-items:stretch}
+.dsm-pathRow .dsm-input{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsm-pathRow .dsm-btn{flex:none}
+/* A file input triggered by its own button: the native control keeps its own
+   width and styling, so it is hidden rather than restyled. */
+.dsm-hiddenFile{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+/* The detected-skill list: one row per bundle the source turned out to hold. */
+.dsm-detectList{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;padding:2px}
+.dsm-detectRow{display:flex;flex-direction:column;gap:3px;padding:6px 8px;border:1px solid var(--dsm-stroke);border-radius:8px;cursor:pointer}
+.dsm-detectRowMain{display:flex;align-items:center;gap:8px;min-width:0}
+.dsm-detectRow:hover{border-color:var(--dsm-stroke-strong)}
+/* An unticked row is dimmed rather than hidden: the skill still exists, it is
+   just not part of this install. */
+.dsm-detectRow[data-checked="true"]{background:var(--dsw-alias-bg-base)}
+.dsm-detectRow:not([data-checked="true"]){opacity:.55}
+.dsm-detectRow .dsm-input{cursor:text}
+.dsm-check{flex:none;appearance:auto;width:13px;height:13px;margin:0;accent-color:var(--dsw-alias-label-primary);cursor:pointer}
+.dsm-detectActions{display:flex;align-items:center;gap:8px}
+.dsm-detectRow .dsm-input{flex:1;min-width:0;font-size:12px;padding:4px 8px}
+.dsm-detectRow .dsm-input[data-invalid="true"]{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
+.dsm-detectMeta{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:1px;max-width:44%;text-align:right}
+.dsm-detectSource{font-size:10.5px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.dsm-detectDesc{font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsm-detectHead{display:flex;align-items:center;gap:8px}
+.dsm-detectCount{font-size:11.5px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.dsm-tabs{display:flex;gap:4px;padding:3px;border-radius:9px;background:var(--dsw-alias-bg-base);border:1px solid var(--dsm-stroke)}
 .dsm-tabBtn{appearance:none;flex:1;font:inherit;font-size:12.5px;padding:6px 10px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
-.dsm-tabBtn[data-active="true"]{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-weight:600}
+.dsm-tabBtn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsm-tabBtn[data-active="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);font-weight:600}
 
 /* folder browser */
 .dsm-browseList{flex:1;min-height:0;overflow-y:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:4px}
@@ -2875,7 +3364,7 @@ function SkillManagerPage({ api, locale }) {
         }
       }
     ),
-    dialog === void 0 ? null : dialog.kind === "settings" ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(SettingsDialog, { api, tt, onClose: close, onSaved: setSettings }) : dialog.kind === "upload" ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(UploadDialog, { api, tt, payload, onClose: close, onInstalled: refresh }) : dialog.kind === "edit" ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(EditDialog, { api, tt, row: dialog.row, workspace, onClose: close, onSaved: done }) : dialog.kind === "duplicate" ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(CreateDialog, { api, tt, draft: dialog.row, workspace, onClose: close, onCreated: done }) : /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+    dialog === void 0 ? null : dialog.kind === "settings" ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(SettingsDialog, { api, tt, onClose: close, onSaved: setSettings }) : dialog.kind === "upload" ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(UploadDialog, { api, tt, payload, settings, onClose: close, onInstalled: refresh }) : dialog.kind === "edit" ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(EditDialog, { api, tt, row: dialog.row, workspace, onClose: close, onSaved: done }) : dialog.kind === "duplicate" ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(CreateDialog, { api, tt, draft: dialog.row, workspace, onClose: close, onCreated: done }) : /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
       ConfirmDeleteDialog,
       {
         api,

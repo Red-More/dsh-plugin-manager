@@ -10,7 +10,7 @@
  */
 
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
@@ -21,10 +21,34 @@ import {
   VERSION,
   isSkillName,
 } from '../../shared/constants.js'
-import { isSkillSource, type BrowsePayload, type OverrideMemory, type ReadPayload } from '../../shared/types.js'
-import { parseSettingsPatch } from '../../shared/settings.js'
+import {
+  isSkillSource,
+  type BrowsePayload,
+  type DetectPayload,
+  type InstallResult,
+  type OverrideMemory,
+  type ReadPayload,
+} from '../../shared/types.js'
+import {
+  installDefaultFor,
+  isInstallHome,
+  isInstallMode,
+  parseSettingsPatch,
+  type InstallDefault,
+} from '../../shared/settings.js'
 import { parseFrontmatter, serializeFrontmatter, withModelInvocation } from '../frontmatter/index.js'
-import { destinationRoot, prepareFromFolder, prepareFromGithub, prepareFromZip, writeBundle } from '../install/index.js'
+import {
+  type PreparedBundle,
+  destinationRoot,
+  detectInGithub,
+  detectInFolder,
+  detectInZip,
+  openFolderSource,
+  openZipSource,
+  prepareFromGithub,
+  writeBundle,
+  type SkillSource,
+} from '../install/index.js'
 import type { Catalog } from '../catalog.js'
 import type { Cleanup } from '../cleanup.js'
 import type { Lifecycle } from '../lifecycle.js'
@@ -360,8 +384,17 @@ export function createRoutes(deps: RouteDeps): Route[] {
     const bodyText = typeof content === 'string' ? content : ''
     if (bodyText.length > CONTENT_MAX) throw new RouteError(400, `content exceeds ${CONTENT_MAX} bytes`)
 
+    const home = body['home'] === undefined ? 'dsh' : body['home']
+    if (!isInstallHome(home)) throw new RouteError(400, "home must be 'dsh' or 'agents'")
+
     const workspace = await resolveWorkspace(deps, body['workspace'])
-    const root = destinationRoot({ target, workspaceRoot: workspace, dshHome: deps.dshHome })
+    const root = destinationRoot({
+      target,
+      workspaceRoot: workspace,
+      dshHome: deps.dshHome,
+      agentsHome: deps.agentsHome,
+      home,
+    })
     const directory = path.join(root, String(name))
     if (existsSync(directory)) throw new RouteError(409, `skill '${String(name)}' already exists`)
 
@@ -409,11 +442,21 @@ export function createRoutes(deps: RouteDeps): Route[] {
     const workspace = await resolveWorkspace(deps, body['workspace'])
     const skill = await requireSkill(workspace, String(name), body['path'])
     if (!skill.hasFile) throw new RouteError(400, 'provider-backed skills cannot be deleted here')
-    if (skill.linked) throw new RouteError(400, 'linked skills cannot be deleted here')
 
-    // Deleting moves the bundle into a sibling `.trash` folder, never destroys it.
     const target = skill.dir ?? skill.path
     if (target === null) throw new RouteError(400, 'this skill has no file to delete')
+
+    // A linked skill is a link to a folder the user owns somewhere else, so
+    // deleting it removes the link and nothing else: the source folder is not
+    // ours to move or destroy.
+    if (skill.linked) {
+      await rm(target, { recursive: true, force: true })
+      deps.invalidate()
+      writeJson(response, 200, { ok: true, name: skill.name, trashed: target, unlinked: true })
+      return
+    }
+
+    // Deleting moves the bundle into a sibling `.trash` folder, never destroys it.
     const trash = path.join(path.dirname(target), '.trash')
     await mkdir(trash, { recursive: true })
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
@@ -425,44 +468,198 @@ export function createRoutes(deps: RouteDeps): Route[] {
 
   // ------------------------------------------------------------------ install
 
-  const install = wrap(async (request, response) => {
+  /**
+   * Resolve one install's policy: the requested home/mode, or the settings
+   * default for the chosen target.
+   *
+   * Resolving it per install rather than caching it means a change in the
+   * settings dialog applies to the very next upload, which is what the setting
+   * promises.
+   */
+  const installPolicy = (
+    target: 'global' | 'workspace',
+    rawHome: unknown,
+    rawMode: unknown,
+  ): InstallDefault => {
+    if (rawHome !== undefined && !isInstallHome(rawHome)) {
+      throw new RouteError(400, "home must be 'dsh' or 'agents'")
+    }
+    if (rawMode !== undefined && !isInstallMode(rawMode)) {
+      throw new RouteError(400, "mode must be 'copy' or 'link'")
+    }
+    const fallback = installDefaultFor(deps.settingsStore.get(), target)
+    return {
+      home: isInstallHome(rawHome) ? rawHome : fallback.home,
+      mode: isInstallMode(rawMode) ? rawMode : fallback.mode,
+    }
+  }
+
+  /** Parse one requested install item: a source root and the name to use. */
+  const installItems = (raw: unknown): Array<{ sourcePath: string; name: string }> => {
+    if (!Array.isArray(raw) || raw.length === 0) return []
+    const items: Array<{ sourcePath: string; name: string }> = []
+    for (const entry of raw) {
+      const record = typeof entry === 'object' && entry !== null ? (entry as Record<string, unknown>) : {}
+      const sourcePath = typeof record['sourcePath'] === 'string' ? record['sourcePath'].trim() : ''
+      const name = typeof record['name'] === 'string' ? record['name'].trim() : ''
+      if (!isSkillName(name)) throw new RouteError(400, 'every install item needs a kebab-case name')
+      items.push({ sourcePath, name })
+    }
+    return items
+  }
+
+  /**
+   * Inspect a source without writing anything.
+   *
+   * The upload dialog asks this as soon as the user picks a source, so it can
+   * show every skill the source holds and prefill their names. All three sources
+   * answer the same shape, which is what lets the dialog own one list instead of
+   * a form per source type. Nothing here touches disk, so a wrong path costs a
+   * 400 and no cleanup.
+   */
+  const detect = wrap(async (request, response) => {
+    await deps.settingsReady
     const body = await readJsonBody(request, INSTALL_BODY_MAX)
     if (body === null) throw new RouteError(400, 'invalid JSON body, or the archive exceeds the size limit')
-    const { target, name, sourceType } = body
+    const sourceType = body['sourceType']
+
+    let scan
+    try {
+      if (sourceType === 'folder') {
+        const folderPath = typeof body['folderPath'] === 'string' ? body['folderPath'].trim() : ''
+        if (folderPath === '') throw new Error('install: no folder was provided')
+        scan = await detectInFolder(folderPath, typeof body['hintName'] === 'string' ? body['hintName'] : undefined)
+      } else if (sourceType === 'zip') {
+        const encoded = typeof body['zipBase64'] === 'string' ? body['zipBase64'] : ''
+        if (encoded === '') throw new Error('install: no archive was provided')
+        scan = await detectInZip(Buffer.from(encoded, 'base64'))
+      } else if (sourceType === 'github') {
+        const githubUrl = typeof body['githubUrl'] === 'string' ? body['githubUrl'].trim() : ''
+        if (githubUrl === '') throw new Error('install: no URL was provided')
+        scan = await detectInGithub(githubUrl)
+      } else {
+        throw new RouteError(400, "sourceType must be 'github', 'folder' or 'zip'")
+      }
+    } catch (error) {
+      if (error instanceof RouteError) throw error
+      throw new RouteError(400, messageOf(error))
+    }
+
+    const payload: DetectPayload = {
+      skills: scan.skills,
+      warnings: scan.warnings,
+      source: scan.source,
+    }
+    writeJson(response, 200, payload)
+  })
+
+  const install = wrap(async (request, response) => {
+    await deps.settingsReady
+    const body = await readJsonBody(request, INSTALL_BODY_MAX)
+    if (body === null) throw new RouteError(400, 'invalid JSON body, or the archive exceeds the size limit')
+    const { target, sourceType } = body
     if (target !== 'global' && target !== 'workspace') throw new RouteError(400, "target must be 'global' or 'workspace'")
-    if (!isSkillName(String(name))) throw new RouteError(400, 'name must be kebab-case')
     if (sourceType !== 'github' && sourceType !== 'folder' && sourceType !== 'zip') {
       throw new RouteError(400, "sourceType must be 'github', 'folder' or 'zip'")
     }
 
     const workspace = await resolveWorkspace(deps, body['workspace'])
+    const policy = installPolicy(target, body['home'], body['mode'])
 
     // Failures below are user-input problems (a bad URL, a missing folder, a
     // rejected archive), so they answer 400 with the reason rather than 500.
-    let bundle
+    let source: SkillSource | null = null
+    let githubBundle: PreparedBundle | null = null
+    const folderPath = typeof body['folderPath'] === 'string' ? body['folderPath'].trim() : ''
+    const zipBase64 = typeof body['zipBase64'] === 'string' ? body['zipBase64'] : ''
+
     try {
       if (sourceType === 'github') {
-        bundle = await prepareFromGithub(String(body['githubUrl'] ?? ''))
+        githubBundle = await prepareFromGithub(String(body['githubUrl'] ?? ''))
       } else if (sourceType === 'folder') {
-        bundle = await prepareFromFolder(String(body['folderPath'] ?? ''))
+        source = await openFolderSource(folderPath)
       } else {
-        const encoded = typeof body['zipBase64'] === 'string' ? body['zipBase64'] : ''
-        if (encoded === '') throw new Error('install: no archive was provided')
-        bundle = prepareFromZip(Buffer.from(encoded, 'base64'))
+        if (zipBase64 === '') throw new Error('install: no archive was provided')
+        source = openZipSource(Buffer.from(zipBase64, 'base64'))
       }
     } catch (error) {
       throw new RouteError(400, messageOf(error))
     }
 
-    const result = await writeBundle({
-      target,
-      workspaceRoot: workspace,
-      name: String(name),
-      bundle,
-      dshHome: deps.dshHome,
-    })
+    /** Install one name from one prepared bundle. */
+    const installOne = async (
+      name: string,
+      bundle: PreparedBundle,
+      linkSource: string | null,
+    ): Promise<InstallResult> =>
+      writeBundle({
+        target,
+        workspaceRoot: workspace,
+        name,
+        bundle,
+        dshHome: deps.dshHome,
+        agentsHome: deps.agentsHome,
+        home: policy.home,
+        mode: policy.mode,
+        linkSource,
+      })
+
+    const installed: InstallResult['installed'][number][] = []
+    const skipped: InstallResult['skipped'][number][] = []
+    const warnings: string[] = []
+    const absorb = (result: InstallResult): void => {
+      installed.push(...result.installed)
+      skipped.push(...result.skipped)
+      warnings.push(...result.warnings)
+    }
+
+    if (githubBundle !== null) {
+      // A GitHub download has no folder to link to, so a link request degrades
+      // to a copy inside the writer, with a warning.
+      const name = String(body['name'] ?? '')
+      if (!isSkillName(name)) throw new RouteError(400, 'name must be kebab-case')
+      absorb(await installOne(name, githubBundle, null))
+    } else if (source !== null) {
+      const items = installItems(body['items'])
+      /**
+       * The folder a detected bundle lives in, resolved to a host path.
+       *
+       * This is what a link install points at, so it must be absolute and must
+       * refer to the actual source — never the destination. A ZIP has no such
+       * folder at all, which is why `linkSource` stays null for it and the
+       * writer degrades the request to a copy.
+       */
+      const linkTargetOf = (sourcePath: string): string | null => {
+        if (sourceType !== 'folder' || folderPath === '') return null
+        const root = path.resolve(folderPath)
+        const relative = sourcePath === '' || sourcePath === '.' ? '' : sourcePath
+        return relative === '' ? root : path.join(root, relative)
+      }
+      try {
+        if (items.length > 0) {
+          for (const item of items) {
+            absorb(
+              await installOne(item.name, await source.prepare(item.sourcePath), linkTargetOf(item.sourcePath)),
+            )
+          }
+        } else {
+          // An older client sends one `name` and no item list; scan the source
+          // and install its single bundle under that name.
+          const name = String(body['name'] ?? '')
+          if (!isSkillName(name)) throw new RouteError(400, 'name must be kebab-case')
+          const scan = await source.scan()
+          const only = scan.skills[0]
+          if (only === undefined) throw new Error('install: the source contains no SKILL.md')
+          absorb(await installOne(name, await source.prepare(only.dir), linkTargetOf(only.dir)))
+        }
+      } catch (error) {
+        if (error instanceof RouteError) throw error
+        throw new RouteError(400, messageOf(error))
+      }
+    }
+
     deps.invalidate()
-    writeJson(response, 200, result)
+    writeJson(response, 200, { installed, skipped, warnings } satisfies InstallResult)
   })
 
   // ------------------------------------------------------------------- system
@@ -486,6 +683,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
     { path: ROUTES.update, handler: update },
     { path: ROUTES.delete, handler: remove },
     { path: ROUTES.install, handler: install },
+    { path: ROUTES.detect, handler: detect },
   ]
 
   return table.map((route) => ({ kind: 'exact' as const, path: route.path, auth: 'anonymous' as const, handler: route.handler }))

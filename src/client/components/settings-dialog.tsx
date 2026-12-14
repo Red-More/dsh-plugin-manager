@@ -6,19 +6,26 @@
  * saving and the error banner.
  *
  * The form is built from sections. Today there is one (the starting workspace);
- * later phases append the notice, retention and cleanup sections to the same
- * list, which keeps this file free of layout churn.
+ * later phases append the notice, retention, install and cleanup sections to the
+ * same list, which keeps this file free of layout churn.
  *
  * @module dsh-plugin-manager/client/components/settings-dialog
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  INSTALL_HOMES,
+  INSTALL_MODES,
   RETENTION_DAYS_MAX,
   RETENTION_DAYS_MIN,
   RETENTION_PRESETS,
   WORKSPACE_RULES,
+  installDefaultFor,
   mergeSettings,
+  type InstallDefault,
+  type InstallDefaultPatch,
+  type InstallHome,
+  type InstallMode,
   type Settings,
   type SettingsPatch,
   type WorkspaceRule,
@@ -33,6 +40,46 @@ import { CleanupPanel } from './cleanup-panel.js'
 const RULE_COPY: Readonly<Record<WorkspaceRule, { readonly label: MessageKey; readonly hint: MessageKey }>> = {
   'registry-first': { label: 'settings.rule.registryFirst', hint: 'settings.rule.registryFirstHint' },
   'latest-session': { label: 'settings.rule.latestSession', hint: 'settings.rule.latestSessionHint' },
+}
+
+/** Which install target a set of defaults belongs to. */
+type InstallTarget = 'global' | 'workspace'
+
+/** Every install target, in display order. */
+const INSTALL_TARGETS: readonly InstallTarget[] = ['global', 'workspace']
+
+/** The heading copy for one install target. */
+const INSTALL_TARGET_COPY: Readonly<Record<InstallTarget, MessageKey>> = {
+  global: 'settings.install.global',
+  workspace: 'settings.install.workspace',
+}
+
+/** The button copy for one home directory. */
+const INSTALL_HOME_COPY: Readonly<Record<InstallHome, MessageKey>> = {
+  dsh: 'settings.install.dsh',
+  agents: 'settings.install.agents',
+}
+
+/**
+ * The button copy and the explainer for one install mode.
+ *
+ * The hint lives in the same table as the label on purpose: a mode cannot be
+ * added without also carrying the sentence that says what it does to the files.
+ */
+const INSTALL_MODE_COPY: Readonly<Record<InstallMode, { readonly label: MessageKey; readonly hint: MessageKey }>> = {
+  copy: { label: 'settings.install.copy', hint: 'settings.install.copyHint' },
+  link: { label: 'settings.install.link', hint: 'settings.install.linkHint' },
+}
+
+/**
+ * A one-target install patch.
+ *
+ * The branches are spelled out instead of using a computed key so the object
+ * stays a literal `global` / `workspace` pair: a computed key widens to an index
+ * signature and would quietly stop being checked against `SettingsPatch`.
+ */
+function installPatch(target: InstallTarget, next: InstallDefaultPatch): SettingsPatch {
+  return target === 'global' ? { install: { global: next } } : { install: { workspace: next } }
 }
 
 /** Props for {@link SettingsForm}. */
@@ -89,6 +136,71 @@ function RetentionDays({ days, busy, tt, onChange }: RetentionDaysProps): ReactN
         if (event.key === 'Enter') event.currentTarget.blur()
       }}
     />
+  )
+}
+
+/** Props for {@link InstallDefaultFields}. */
+interface InstallDefaultFieldsProps {
+  readonly target: InstallTarget
+  readonly current: InstallDefault
+  readonly busy: boolean
+  readonly tt: Translate
+  readonly onChange: (patch: SettingsPatch) => void
+}
+
+/**
+ * The default home and the default mode of one install target.
+ *
+ * Both targets are drawn by the same function because they differ only in which
+ * slot they write to. Rendering them identically and adjacently is what makes
+ * the difference between a global and a workspace default legible, while the
+ * per-target aria-labels keep the two visually equal control groups apart for a
+ * screen reader.
+ */
+function InstallDefaultFields({ target, current, busy, tt, onChange }: InstallDefaultFieldsProps): ReactNode {
+  const title = tt(INSTALL_TARGET_COPY[target])
+
+  return (
+    <div className="dsm-field">
+      <span className="dsm-label">{title}</span>
+      <div className="dsm-field">
+        <span className="dsm-label">{tt('settings.install.home')}</span>
+        <div className="dsm-tabs" role="group" aria-label={`${title} · ${tt('settings.install.home')}`}>
+          {INSTALL_HOMES.map((home) => (
+            <button
+              key={home}
+              type="button"
+              className="dsm-tabBtn"
+              data-active={current.home === home ? 'true' : undefined}
+              aria-pressed={current.home === home}
+              disabled={busy}
+              onClick={() => onChange(installPatch(target, { home }))}
+            >
+              {tt(INSTALL_HOME_COPY[home])}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="dsm-field">
+        <span className="dsm-label">{tt('settings.install.mode')}</span>
+        <div className="dsm-tabs" role="group" aria-label={`${title} · ${tt('settings.install.mode')}`}>
+          {INSTALL_MODES.map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className="dsm-tabBtn"
+              data-active={current.mode === mode ? 'true' : undefined}
+              aria-pressed={current.mode === mode}
+              disabled={busy}
+              onClick={() => onChange(installPatch(target, { mode }))}
+            >
+              {tt(INSTALL_MODE_COPY[mode].label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="dsm-hint">{tt(INSTALL_MODE_COPY[current.mode].hint)}</p>
+    </div>
   )
 }
 
@@ -219,6 +331,21 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
       </section>
 
       {props.cleanup}
+
+      <section className="dsm-settingsSection">
+        <h4 className="dsm-settingsTitle">{tt('settings.install')}</h4>
+        <p className="dsm-hint">{tt('settings.installHint')}</p>
+        {INSTALL_TARGETS.map((target) => (
+          <InstallDefaultFields
+            key={target}
+            target={target}
+            current={installDefaultFor(settings, target)}
+            busy={busy}
+            tt={tt}
+            onChange={props.onChange}
+          />
+        ))}
+      </section>
 
       <section className="dsm-settingsSection">
         <h4 className="dsm-settingsTitle">{tt('settings.timing')}</h4>

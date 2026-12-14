@@ -250,6 +250,41 @@ export interface InstallResult {
   readonly warnings: readonly string[]
 }
 
+/** One skill a source folder or archive turned out to contain. */
+export interface DetectedSkill {
+  /** The kebab-case name the install would use (suggested unless renamed). */
+  readonly name: string
+  /** The `description` its SKILL.md declares, one line, empty when missing. */
+  readonly description: string
+  /** The source directory the bundle is rooted at (host absolute path). */
+  readonly dir: string
+  /** How many files would be installed for it. */
+  readonly files: number
+  /** A `name:` that disagrees with the directory name, when it does. */
+  readonly declaredName: string | null
+}
+
+/**
+ * `POST /detect` request.
+ *
+ * All three sources are detected the same way, so the dialog can render one
+ * list no matter how the bundle was obtained. A folder and an archive are read
+ * locally; a GitHub URL costs a network round-trip, which is why the dialog
+ * waits for a plausible URL before asking.
+ */
+export type DetectBody =
+  | { readonly sourceType: 'folder'; readonly folderPath: string }
+  | { readonly sourceType: 'zip'; readonly zipBase64: string }
+  | { readonly sourceType: 'github'; readonly githubUrl: string }
+
+/** `POST /detect` response: what a source contains, before anything is written. */
+export interface DetectPayload {
+  readonly skills: readonly DetectedSkill[]
+  readonly warnings: readonly string[]
+  /** The source root the scan started from, for display. */
+  readonly source: string
+}
+
 /** Which of the four top entries the page shows. */
 export type TopTab = 'extensions' | 'mcp' | 'skills' | 'agents'
 
