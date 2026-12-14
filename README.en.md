@@ -2,8 +2,8 @@
 
 # Skill manager for DeepSeek Harness
 
-One place to see every skill the harness can load, install new ones, and decide
-which workspace gets which skill.
+One place to see every skill the harness can load, install new ones, add custom
+MCP servers, and decide which workspace gets which skill or server.
 
 DeepSeek Harness discovers skills from several places at once — the project you
 are in, your home directory, the harness itself, and any plugin that ships its
@@ -12,7 +12,11 @@ disagree with the global configuration without touching anyone else's.
 
 ![The skills panel](docs/screenshot.png)
 
-> 一个技能管理面板：按来源汇总所有技能、从 GitHub／本地文件夹／ZIP 安装新技能，并支持按工作区独立覆盖启用状态。
+> The skills tab: every skill by source, installs from GitHub / a local folder / a ZIP archive, and per-workspace enablement overrides.
+
+![The MCP panel](docs/screenshot-mcp.png)
+
+> The MCP tab: custom MCP servers with their connection state and tool count, and per-workspace visibility overrides.
 
 ## Install
 
