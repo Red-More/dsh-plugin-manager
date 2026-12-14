@@ -1,10 +1,37 @@
 // src/host/index.ts
 import { homedir } from "node:os";
-import path11 from "node:path";
+import path12 from "node:path";
+
+// src/shared/mcp-constants.ts
+var MCP_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
+var MCP_NAME_MAX = 32;
+function isMcpName(value) {
+  return typeof value === "string" && MCP_NAME_RE.test(value);
+}
+var MCP_OVERRIDE_PREFIX = "mcp:";
+function mcpOverrideKey(name2) {
+  return `${MCP_OVERRIDE_PREFIX}${name2}`;
+}
+var MCP_FILE_NAME = "mcp.json";
+var MCP_FORMAT_VERSION = 1;
+var MCP_FILE_MAX = 1024 * 1024;
+var MCP_BODY_MAX = 128 * 1024;
+var MCP_DESCRIPTION_MAX = 400;
+var MCP_PROBE_LIMITS = {
+  /** Whole-probe budget in milliseconds. */
+  timeoutMs: 2e4,
+  /** Tool-list pages to read. */
+  maxPages: 10,
+  /** Tool names to report. */
+  maxToolNames: 200
+};
+function mcpToolPrefix(name2) {
+  return `mcp__${name2}__`;
+}
 
 // src/shared/constants.ts
 var API_PREFIX = "/api/dsh-plugin-manager";
-var VERSION = "0.4.0";
+var VERSION = "0.5.0";
 var ROUTES = {
   list: `${API_PREFIX}/list`,
   read: `${API_PREFIX}/read`,
@@ -20,7 +47,16 @@ var ROUTES = {
   settings: `${API_PREFIX}/settings`,
   restore: `${API_PREFIX}/restore`,
   cleanup: `${API_PREFIX}/cleanup`,
-  health: `${API_PREFIX}/health`
+  health: `${API_PREFIX}/health`,
+  // The custom MCP module. It manages only servers this plugin defined itself:
+  // an official connector has no row here, so nothing under `/mcp` can reach one.
+  mcpList: `${API_PREFIX}/mcp/list`,
+  mcpSave: `${API_PREFIX}/mcp/save`,
+  mcpDelete: `${API_PREFIX}/mcp/delete`,
+  mcpSetGlobal: `${API_PREFIX}/mcp/set-global`,
+  mcpSetOverride: `${API_PREFIX}/mcp/set-override`,
+  mcpProbe: `${API_PREFIX}/mcp/probe`,
+  mcpReconnect: `${API_PREFIX}/mcp/reconnect`
 };
 var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function isSkillName(value) {
@@ -56,16 +92,16 @@ function isNestedBlock(value) {
   return typeof value === "object" && value !== null && Array.isArray(value._block);
 }
 function unquote(raw) {
-  const text = raw.trim();
-  if (text.length >= 2) {
-    const first = text[0];
-    const last = text[text.length - 1];
+  const text2 = raw.trim();
+  if (text2.length >= 2) {
+    const first = text2[0];
+    const last = text2[text2.length - 1];
     if (first === '"' && last === '"' || first === "'" && last === "'") {
-      const inner = text.slice(1, -1);
+      const inner = text2.slice(1, -1);
       return first === '"' ? inner.replace(/\\"/g, '"').replace(/\\\\/g, "\\") : inner.replace(/''/g, "'");
     }
   }
-  return text;
+  return text2;
 }
 function splitKeyValue(line) {
   let inQuote = null;
@@ -142,8 +178,8 @@ function locateFences(lines) {
   }
   return void 0;
 }
-function parseFrontmatter(text) {
-  const source = typeof text === "string" ? text : "";
+function parseFrontmatter(text2) {
+  const source = typeof text2 === "string" ? text2 : "";
   const bom = source.startsWith("\uFEFF");
   const cleaned = bom ? source.slice(1) : source;
   const eol = cleaned.includes("\r\n") ? "\r\n" : "\n";
@@ -171,9 +207,9 @@ function parseBoolean(value) {
   if (typeof value === "boolean") return value;
   if (typeof value === "number") return value === 1 ? true : value === 0 ? false : void 0;
   if (typeof value !== "string") return void 0;
-  const text = value.trim().toLowerCase();
-  if (text === "true" || text === "yes" || text === "on" || text === "1") return true;
-  if (text === "false" || text === "no" || text === "off" || text === "0") return false;
+  const text2 = value.trim().toLowerCase();
+  if (text2 === "true" || text2 === "yes" || text2 === "on" || text2 === "1") return true;
+  if (text2 === "false" || text2 === "no" || text2 === "off" || text2 === "0") return false;
   return void 0;
 }
 function invocationOf(data) {
@@ -223,8 +259,8 @@ function serializeFrontmatter(doc) {
   lines.push("---", "");
   return `${lines.join("\n")}${doc.body}`;
 }
-function withModelInvocation(text, enabled) {
-  const source = typeof text === "string" ? text : "";
+function withModelInvocation(text2, enabled) {
+  const source = typeof text2 === "string" ? text2 : "";
   const desired = enabled ? "false" : "true";
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
   const lines = source.split(/\r?\n/);
@@ -410,11 +446,11 @@ function resolveRoots(input) {
 }
 async function resolveProjectRoot(workspaceRoot) {
   if (typeof workspaceRoot !== "string" || workspaceRoot === "") return "";
-  const { stat: stat9 } = await import("node:fs/promises");
+  const { stat: stat10 } = await import("node:fs/promises");
   const start = path.resolve(workspaceRoot);
   const exists = async (candidate) => {
     try {
-      await stat9(candidate);
+      await stat10(candidate);
       return true;
     } catch {
       return false;
@@ -444,13 +480,13 @@ function truncate(value, limit) {
   return `${value.slice(0, Math.max(0, limit - 3))}...`;
 }
 async function readInstruction(instructionPath, name2, dir, spec, linked) {
-  let text;
+  let text2;
   try {
-    text = await readFile(instructionPath, "utf8");
+    text2 = await readFile(instructionPath, "utf8");
   } catch (error) {
     return { warning: `Cannot read ${instructionPath}: ${describeError(error)}` };
   }
-  const parsed = parseFrontmatter(text);
+  const parsed = parseFrontmatter(text2);
   const description = oneLine(parsed.data["description"]);
   if (description === "") {
     return { warning: `Skipping ${instructionPath}: frontmatter description is missing or empty` };
@@ -686,20 +722,20 @@ var OverrideStore = class {
     if (this.loaded) return;
     this.loaded = true;
     if (this.filePath === null) return;
-    let text;
+    let text2;
     try {
       const info = await stat2(this.filePath);
       if (info.size > MAX_FILE_BYTES) {
         this.lastError = `overrides file is too large (${info.size} bytes)`;
         return;
       }
-      text = await readFile2(this.filePath, "utf8");
+      text2 = await readFile2(this.filePath, "utf8");
     } catch (error) {
       if (isMissing2(error)) return;
       this.lastError = messageOf(error);
       return;
     }
-    const parsed = parseDocument(text);
+    const parsed = parseDocument(text2);
     this.records.clear();
     this.aliases.clear();
     const canonicalOf = async (root) => {
@@ -905,10 +941,10 @@ var OverrideStore = class {
     await writeDocumentAtomic(this.filePath, payload);
   }
 };
-function parseDocument(text) {
+function parseDocument(text2) {
   let parsed;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(text2);
   } catch {
     return { records: [], roots: [] };
   }
@@ -1276,7 +1312,7 @@ function registerOverrideProvider(ctx, options) {
   };
 }
 async function findInstructionFile(workspaceRoot, name2, homes) {
-  const { stat: stat9 } = await import("node:fs/promises");
+  const { stat: stat10 } = await import("node:fs/promises");
   const roots = [
     path6.join(workspaceRoot, ".dsh", "skills"),
     path6.join(workspaceRoot, ".agents", "skills"),
@@ -1284,7 +1320,7 @@ async function findInstructionFile(workspaceRoot, name2, homes) {
   ];
   for (const root of roots) {
     for (const candidate of [path6.join(root, name2, "SKILL.md"), path6.join(root, `${name2}.md`)]) {
-      const info = await stat9(candidate).catch(() => void 0);
+      const info = await stat10(candidate).catch(() => void 0);
       if (info?.isFile() === true) return candidate;
     }
   }
@@ -1301,6 +1337,35 @@ function getLoader(context) {
   } catch {
   }
   return void 0;
+}
+function optionalService(context, name2, probe) {
+  try {
+    const service = context.get(name2, false);
+    if (typeof service === "object" && service !== null && probe(service)) return service;
+  } catch {
+  }
+  return void 0;
+}
+function getMcpClientHost(context) {
+  return optionalService(context, "mcpClientHost", (service) => {
+    const face = service;
+    return typeof face.mount === "function" && typeof face.validate === "function";
+  });
+}
+function getTools(context) {
+  return optionalService(context, "tools", (service) => {
+    return typeof service.getAll === "function";
+  });
+}
+function getAgents(context) {
+  return optionalService(context, "agents", (service) => {
+    return typeof service.list === "function";
+  });
+}
+function getWorkingDirectory(context) {
+  return optionalService(context, "workingDirectory", (service) => {
+    return typeof service.get === "function";
+  });
 }
 
 // src/host/cleanup.ts
@@ -1417,6 +1482,16 @@ function createLifecycle(deps) {
     const { retention } = deps.settings.get();
     return retention.enabled ? Math.max(1, retention.days) * DAY_MS2 : 0;
   };
+  const purge = async (workspaceRoot) => {
+    if (deps.onPurge !== void 0) {
+      try {
+        await deps.onPurge(workspaceRoot);
+      } catch (error) {
+        deps.warn(`skill-manager: purge hook failed for '${workspaceRoot}': ${messageOf2(error)}`);
+      }
+    }
+    await deps.store.deleteRoot(workspaceRoot);
+  };
   const reconcile = async () => {
     const registry = await readRegistry();
     const sessions = await liveDirectories();
@@ -1448,7 +1523,7 @@ function createLifecycle(deps) {
       }
       if (record.registeredAt === void 0) continue;
       if (retaining === 0) {
-        if (!sessions.has(key)) await deps.store.deleteRoot(record.root);
+        if (!sessions.has(key)) await purge(record.root);
         continue;
       }
       if (record.retiredAt === void 0) {
@@ -1457,7 +1532,7 @@ function createLifecycle(deps) {
       }
       if (now - record.retiredAt < retaining) continue;
       if (sessions.has(key)) continue;
-      await deps.store.deleteRoot(record.root);
+      await purge(record.root);
     }
   };
   return {
@@ -1499,15 +1574,1173 @@ function createLifecycle(deps) {
         await deps.store.updateRoot(canonical, { retiredAt: null, promptedAt: null, registeredAt: now });
         return;
       }
-      await deps.store.deleteRoot(canonical);
+      await purge(canonical);
     }
   };
 }
 
+// src/host/mcp/resolve.ts
+function resolveMcpEnablement(input) {
+  const override = input.paused ? "default" : input.override ?? "default";
+  const globalEnabled = input.record.enabled;
+  const effectiveEnabled = override === "enabled" ? true : override === "disabled" ? false : globalEnabled;
+  return { override, effectiveEnabled, globalEnabled, reason: null, paused: input.paused };
+}
+function runtimeStateOf(status) {
+  if (typeof status !== "object" || status === null) return "unknown";
+  const state = status.state;
+  switch (state) {
+    case "connected":
+      return "connected";
+    case "connecting":
+      return "connecting";
+    case "reconnecting":
+      return "reconnecting";
+    case "failed":
+      return "failed";
+    case "closed":
+      return "disabled";
+    case "waiting-credentials":
+    case "waiting-authorization":
+      return "waiting";
+    default:
+      return "unknown";
+  }
+}
+function emptyRuntime(state = "disabled") {
+  return { state, toolCount: 0, lastError: null, tools: [] };
+}
+function runtimeInfoOf(status, tools) {
+  const state = runtimeStateOf(status);
+  const toolCount = typeof status?.toolCount === "number" ? status.toolCount : tools.length;
+  const lastError = typeof status?.lastError === "string" ? status.lastError : null;
+  return { state, toolCount, lastError, tools: [...tools] };
+}
+function mcpDisabledReasonOf(resolved, runtime, available) {
+  if (!available) return "unsupported";
+  if (resolved.paused) return "paused";
+  if (resolved.effectiveEnabled && runtime.state === "failed") return "failed";
+  return null;
+}
+function decorateMcpRow(record, resolved, runtime, available) {
+  return {
+    name: record.name,
+    description: record.description,
+    definition: record.definition,
+    scope: record.scope,
+    workspaceRoot: record.workspaceRoot,
+    globalEnabled: resolved.globalEnabled,
+    override: resolved.override,
+    effectiveEnabled: resolved.effectiveEnabled,
+    runtime,
+    reason: mcpDisabledReasonOf(resolved, runtime, available),
+    paused: resolved.paused
+  };
+}
+function definitionsFor(globals, locals) {
+  const merged = [...globals];
+  const present = new Set(merged.map((record) => record.name));
+  for (const record of locals) {
+    if (present.has(record.name)) continue;
+    merged.push(record);
+  }
+  return merged;
+}
+var MCP_SCOPE_LABELS = {
+  global: { zh: "\u5168\u5C40 MCP", en: "Global MCP" },
+  workspace: { zh: "\u5F53\u524D\u5DE5\u4F5C\u533A MCP", en: "Workspace MCP" }
+};
+
+// src/host/mcp/catalog.ts
+function belongsTo(record, scope) {
+  if (record.scope !== "workspace") return true;
+  return record.workspaceRoot === scope;
+}
+function statsOf(groups) {
+  let total = 0;
+  let enabled = 0;
+  for (const group of groups) {
+    for (const row of group.servers) {
+      total += 1;
+      if (row.effectiveEnabled) enabled += 1;
+    }
+  }
+  return { total, enabled, disabled: total - enabled };
+}
+function rowsByScope(rows) {
+  const global = [];
+  const workspace = [];
+  for (const row of rows) {
+    if (row.scope === "workspace") workspace.push(row);
+    else global.push(row);
+  }
+  return { global, workspace };
+}
+function createMcpCatalog(deps) {
+  const build = async (workspaceRoot) => {
+    const warnings = [];
+    const scope = await canonicalWorkspaceRoot(workspaceRoot);
+    const paused = deps.paused(scope);
+    const records = definitionsFor(deps.store.globals(), deps.store.forWorkspace(scope));
+    const available = deps.runtime.available();
+    const rows = [];
+    for (const record of records) {
+      if (!belongsTo(record, scope)) continue;
+      const override = paused ? void 0 : deps.overrides.get(scope, mcpOverrideKey(record.name));
+      const resolved = resolveMcpEnablement({ record, override, paused });
+      rows.push(decorateMcpRow(record, resolved, deps.runtime.info(record.name), available));
+    }
+    if (!available) {
+      warnings.push("this composition cannot mount MCP servers, so nothing here can run");
+    }
+    const failed = rows.filter((row) => row.reason === "failed");
+    if (failed.length > 0) {
+      warnings.push(`${failed.length} server(s) failed to start; open the row for the reason`);
+    }
+    const buckets = rowsByScope(rows);
+    const groups = [];
+    for (const bucket of ["global", "workspace"]) {
+      const servers = buckets[bucket];
+      if (servers.length === 0) continue;
+      groups.push({ scope: bucket, label: MCP_SCOPE_LABELS[bucket], servers });
+    }
+    return {
+      available,
+      workspace: workspaceRoot,
+      workspaces: await deps.workspaces(workspaceRoot),
+      stats: statsOf(groups),
+      groups,
+      warnings,
+      restorable: deps.restorable(scope)
+    };
+  };
+  const find = async (workspaceRoot, name2) => {
+    const payload = await build(workspaceRoot);
+    for (const group of payload.groups) {
+      for (const row of group.servers) {
+        if (row.name === name2) return row;
+      }
+    }
+    return void 0;
+  };
+  return { build, find };
+}
+
+// src/host/mcp/routes.ts
+import path7 from "node:path";
+
+// src/host/routes/http.ts
+function writeJson(response, status, body) {
+  const payload = JSON.stringify(body);
+  response.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": Buffer.byteLength(payload)
+  });
+  response.end(payload);
+}
+async function readJsonBody(request, maxBytes) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buffer.length;
+    if (total > maxBytes) return null;
+    chunks.push(buffer);
+  }
+  if (total === 0) return null;
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+function queryParam(parameter, name2) {
+  const value = parameter.get(name2);
+  return value === null || value === "" ? void 0 : value;
+}
+var RouteError = class extends Error {
+  status;
+  constructor(status, message) {
+    super(message);
+    this.name = "RouteError";
+    this.status = status;
+  }
+};
+function messageOf3(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// src/host/mcp/store.ts
+import { readFile as readFile3, stat as stat5 } from "node:fs/promises";
+function messageOf4(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function isMissing3(error) {
+  return typeof error === "object" && error !== null && error.code === "ENOENT";
+}
+function text(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function oneLine2(value) {
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/g, " ").trim().slice(0, MCP_DESCRIPTION_MAX);
+}
+function keyValueOf(raw) {
+  if (typeof raw !== "object" || raw === null) return void 0;
+  const record = raw;
+  const key = text(record["key"]);
+  if (key === "") return void 0;
+  const secret = record["secret"] === true;
+  return {
+    key,
+    value: typeof record["value"] === "string" ? record["value"] : "",
+    ...secret ? { secret: true } : {}
+  };
+}
+function keyValuesOf(raw) {
+  if (!Array.isArray(raw)) return [];
+  const rows = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const entry of raw) {
+    const row = keyValueOf(entry);
+    if (row === void 0) continue;
+    if (seen.has(row.key)) continue;
+    seen.add(row.key);
+    rows.push(row);
+  }
+  return rows;
+}
+function argsOf(raw) {
+  if (!Array.isArray(raw)) return [];
+  const args = [];
+  for (const entry of raw) {
+    if (typeof entry !== "string") continue;
+    const value = entry.trim();
+    if (value !== "") args.push(value);
+  }
+  return args;
+}
+function isTransport(value) {
+  return value === "stdio" || value === "streamable-http";
+}
+function isAuthMode(value) {
+  return value === "none" || value === "token" || value === "oauth";
+}
+function isToolLoading(value) {
+  return value === "eager" || value === "on-demand";
+}
+function normalizeDefinition(raw) {
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw;
+  if (!isTransport(record["transport"])) return null;
+  const toolLoading = isToolLoading(record["toolLoading"]) ? record["toolLoading"] : void 0;
+  if (record["transport"] === "stdio") {
+    const command = text(record["command"]);
+    if (command === "") return null;
+    const cwd = text(record["cwd"]);
+    return {
+      transport: "stdio",
+      command,
+      args: argsOf(record["args"]),
+      env: keyValuesOf(record["env"]),
+      cwd,
+      ...toolLoading !== void 0 ? { toolLoading } : {}
+    };
+  }
+  const url = text(record["url"]);
+  if (url === "") return null;
+  const auth = isAuthMode(record["auth"]) ? record["auth"] : "none";
+  const tokenRef = text(record["tokenRef"]);
+  const clientId = text(record["clientId"]);
+  const scope = text(record["scope"]);
+  return {
+    transport: "streamable-http",
+    url,
+    headers: keyValuesOf(record["headers"]),
+    auth,
+    ...auth === "token" && tokenRef !== "" ? { tokenRef } : {},
+    ...auth === "oauth" && clientId !== "" ? { clientId } : {},
+    ...auth === "oauth" && scope !== "" ? { scope } : {},
+    ...toolLoading !== void 0 ? { toolLoading } : {}
+  };
+}
+function parseDocument2(raw) {
+  if (typeof raw !== "object" || raw === null) return [];
+  const document = raw;
+  const records = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const entry of Array.isArray(document.servers) ? document.servers : []) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const record = entry;
+    const name2 = text(record["name"]);
+    if (!isMcpName(name2)) continue;
+    if (seen.has(name2)) continue;
+    const definition = normalizeDefinition(record["definition"]);
+    if (definition === null) continue;
+    const scope = record["scope"] === "workspace" ? "workspace" : "global";
+    const workspaceRoot = text(record["workspaceRoot"]);
+    if (scope === "workspace" && workspaceRoot === "") continue;
+    seen.add(name2);
+    const createdAt = typeof record["createdAt"] === "number" && Number.isFinite(record["createdAt"]) ? record["createdAt"] : 0;
+    const updatedAt = typeof record["updatedAt"] === "number" && Number.isFinite(record["updatedAt"]) ? record["updatedAt"] : createdAt;
+    records.push({
+      name: name2,
+      definition,
+      description: oneLine2(record["description"]),
+      scope,
+      workspaceRoot: scope === "workspace" ? workspaceRoot : null,
+      enabled: record["enabled"] !== false,
+      createdAt,
+      updatedAt
+    });
+  }
+  return records;
+}
+var McpStore = class {
+  filePath;
+  records = /* @__PURE__ */ new Map();
+  /** Canonical spellings, so a lookup never has to resolve a path twice. */
+  workspaceKeys = /* @__PURE__ */ new Map();
+  loaded = false;
+  lastError = null;
+  /** Serializes writes so two edits cannot interleave. */
+  queue = Promise.resolve();
+  /**
+   * @param options.filePath - where the document lives; null keeps it memory-only.
+   */
+  constructor(options) {
+    this.filePath = options.filePath;
+  }
+  /** The most recent load or write problem, for diagnostics. */
+  get error() {
+    return this.lastError;
+  }
+  /** Read the durable document into memory. Idempotent. */
+  async load() {
+    if (this.loaded) return;
+    this.loaded = true;
+    if (this.filePath === null) return;
+    let text_;
+    try {
+      const info = await stat5(this.filePath);
+      if (info.size > MCP_FILE_MAX) {
+        this.lastError = `mcp file is too large (${info.size} bytes)`;
+        return;
+      }
+      text_ = await readFile3(this.filePath, "utf8");
+    } catch (error) {
+      if (isMissing3(error)) return;
+      this.lastError = messageOf4(error);
+      return;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(text_);
+    } catch (error) {
+      this.lastError = messageOf4(error);
+      return;
+    }
+    this.records.clear();
+    this.workspaceKeys.clear();
+    for (const record of parseDocument2(parsed)) {
+      const scopeRoot = record.workspaceRoot === null ? null : await canonicalWorkspaceRoot(record.workspaceRoot);
+      this.records.set(record.name, scopeRoot === record.workspaceRoot ? record : { ...record, workspaceRoot: scopeRoot });
+      if (scopeRoot !== null) this.workspaceKeys.set(normalizeWorkspaceRoot(record.workspaceRoot ?? ""), scopeRoot);
+    }
+  }
+  /** Every definition, in insertion order. */
+  all() {
+    return [...this.records.values()];
+  }
+  /** One definition by name. */
+  get(name2) {
+    return this.records.get(name2);
+  }
+  /** Whether a name is already taken. */
+  has(name2) {
+    return this.records.has(name2);
+  }
+  /** The definitions that belong to one workspace, canonicalized. */
+  forWorkspace(workspaceRoot) {
+    const wanted = this.canonicalOf(workspaceRoot);
+    const result = [];
+    for (const record of this.records.values()) {
+      if (record.workspaceRoot === null) continue;
+      if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue;
+      result.push(record);
+    }
+    return result;
+  }
+  /** The global definitions. */
+  globals() {
+    const result = [];
+    for (const record of this.records.values()) {
+      if (record.scope !== "global") continue;
+      result.push(record);
+    }
+    return result;
+  }
+  /** Remember a spelling that already resolved to a canonical root. */
+  canonicalOf(workspaceRoot) {
+    const base = normalizeWorkspaceRoot(workspaceRoot);
+    return this.workspaceKeys.get(base) ?? base;
+  }
+  /**
+   * Create or replace one definition.
+   *
+   * A rename is expressed with `original`: the old record is dropped in the same
+   * write, so a name can never be duplicated by a half-finished edit.
+   *
+   * @param request - the definition to store.
+   * @returns the stored record, or the reason it was refused.
+   */
+  async save(request) {
+    let outcome = { ok: false, error: "save did not run" };
+    await this.runQueued(async () => {
+      const name2 = request.name.trim();
+      if (!isMcpName(name2)) return;
+      if (name2.length > MCP_NAME_MAX) return;
+      const definition = normalizeDefinition(request.definition);
+      if (definition === null) return;
+      const original = typeof request.original === "string" ? request.original.trim() : "";
+      if (name2 !== original && this.records.has(name2)) {
+        outcome = { ok: false, error: `an MCP server named '${name2}' already exists` };
+        return;
+      }
+      let workspaceRoot = null;
+      if (request.scope === "workspace") {
+        const raw = request.workspaceRoot ?? "";
+        if (raw === "") {
+          outcome = { ok: false, error: "a workspace-scoped server needs a workspace" };
+          return;
+        }
+        workspaceRoot = await canonicalWorkspaceRoot(raw);
+        this.workspaceKeys.set(normalizeWorkspaceRoot(raw), workspaceRoot);
+      }
+      const previous = original === "" ? void 0 : this.records.get(original);
+      const now = Date.now();
+      const record = {
+        name: name2,
+        definition,
+        description: oneLine2(request.description),
+        scope: request.scope,
+        workspaceRoot,
+        // Editing keeps the switch the user last set; a new definition defaults on,
+        // which is what "I just added this, please use it" means.
+        enabled: previous?.enabled ?? request.enabled !== false,
+        createdAt: previous?.createdAt !== void 0 && previous.createdAt > 0 ? previous.createdAt : now,
+        updatedAt: now
+      };
+      if (previous !== void 0) this.records.delete(original);
+      this.records.set(name2, record);
+      await this.flush();
+      outcome = { ok: true, record };
+    });
+    return outcome;
+  }
+  /**
+   * Remove one definition.
+   *
+   * @param name - the server to forget.
+   * @returns whether a record was removed.
+   */
+  async remove(name2) {
+    let removed = false;
+    await this.runQueued(async () => {
+      if (!this.records.delete(name2)) return;
+      removed = true;
+      await this.flush();
+    });
+    return removed;
+  }
+  /**
+   * Set the global layer of one definition.
+   *
+   * @param name - the server to switch.
+   * @param enabled - whether the definition is mounted at all.
+   * @returns whether a record was changed.
+   */
+  async setEnabled(name2, enabled) {
+    let changed = false;
+    await this.runQueued(async () => {
+      const record = this.records.get(name2);
+      if (record === void 0 || record.enabled === enabled) return;
+      this.records.set(name2, { ...record, enabled, updatedAt: Date.now() });
+      changed = true;
+      await this.flush();
+    });
+    return changed;
+  }
+  /**
+   * Drop every definition that belonged to one workspace.
+   *
+   * This is what the lifecycle calls when a retained configuration is purged, so a
+   * removed workspace leaves nothing behind.
+   *
+   * @param workspaceRoot - the workspace to forget.
+   * @returns how many definitions were removed.
+   */
+  async deleteWorkspace(workspaceRoot) {
+    let removed = 0;
+    await this.runQueued(async () => {
+      const wanted = this.canonicalOf(workspaceRoot);
+      for (const [name2, record] of [...this.records]) {
+        if (record.workspaceRoot === null) continue;
+        if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue;
+        this.records.delete(name2);
+        removed += 1;
+      }
+      if (removed > 0) await this.flush();
+    });
+    return removed;
+  }
+  /** Run one mutation inside the serialized write chain. */
+  async runQueued(run) {
+    const next = this.queue.then(run, run);
+    this.queue = next.then(
+      () => void 0,
+      () => void 0
+    );
+    await next;
+  }
+  /** Write the current view to disk atomically. */
+  async flush() {
+    if (this.filePath === null) return;
+    const document = {
+      version: MCP_FORMAT_VERSION,
+      servers: [...this.records.values()].map((record) => ({
+        name: record.name,
+        definition: record.definition,
+        ...record.description !== "" ? { description: record.description } : {},
+        scope: record.scope,
+        ...record.workspaceRoot !== null ? { workspaceRoot: record.workspaceRoot } : {},
+        enabled: record.enabled,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt
+      }))
+    };
+    await writeDocumentAtomic(this.filePath, `${JSON.stringify(document, null, 2)}
+`);
+  }
+};
+
+// src/host/mcp/routes.ts
+function asWorkspace(raw) {
+  if (typeof raw !== "string" || raw.trim() === "") return void 0;
+  const value = raw.trim();
+  if (!path7.isAbsolute(value)) return void 0;
+  return path7.resolve(value);
+}
+async function resolveWorkspace(deps, raw) {
+  const explicit = asWorkspace(raw);
+  if (explicit !== void 0) return explicit;
+  return deps.defaultWorkspace();
+}
+function scopeOf(raw) {
+  if (raw === "global" || raw === "workspace") return raw;
+  throw new RouteError(400, "scope must be 'global' or 'workspace'");
+}
+function createMcpRoutes(deps) {
+  const wrap = (handler) => async (request, response) => {
+    try {
+      await handler(request, response, new URL(request.url ?? "/", "http://localhost"));
+    } catch (error) {
+      if (error instanceof RouteError) {
+        writeJson(response, error.status, { error: error.message });
+        return;
+      }
+      deps.warn(error);
+      writeJson(response, 500, { error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  const settle = async () => {
+    deps.invalidate();
+    try {
+      await deps.runtime.reconcile();
+    } catch (error) {
+      deps.warn(`mcp: reconcile failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const list = wrap(async (_request, response, url) => {
+    await deps.storeReady;
+    await deps.lifecycle.run();
+    const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
+    await deps.runtime.reconcile();
+    writeJson(response, 200, await deps.catalog.build(workspace));
+  });
+  const save = wrap(async (request, response) => {
+    const body = await readJsonBody(request, MCP_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = typeof body["name"] === "string" ? body["name"].trim() : "";
+    if (!isMcpName(name2)) {
+      throw new RouteError(400, `name must match [A-Za-z0-9_-] and be at most ${MCP_NAME_MAX} characters`);
+    }
+    const scope = scopeOf(body["scope"]);
+    const definition = normalizeDefinition(body["definition"]);
+    if (definition === null) throw new RouteError(400, "the definition is incomplete for its transport");
+    const workspace = scope === "workspace" ? await resolveWorkspace(deps, body["workspace"]) : void 0;
+    if (scope === "workspace" && workspace !== void 0) {
+      const canonical = await canonicalWorkspaceRoot(workspace);
+      if (deps.lifecycle.isPaused(canonical)) {
+        throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
+      }
+    }
+    await deps.storeReady;
+    const result = await deps.store.save({
+      ...typeof body["original"] === "string" && body["original"] !== "" ? { original: body["original"] } : {},
+      name: name2,
+      description: typeof body["description"] === "string" ? body["description"] : "",
+      definition,
+      scope,
+      ...workspace !== void 0 ? { workspaceRoot: workspace } : {}
+    });
+    if (!result.ok) throw new RouteError(409, result.error);
+    if (typeof body["original"] === "string" && body["original"] !== "" && body["original"] !== name2) {
+      await deps.runtime.restart(String(body["original"]));
+    }
+    await settle();
+    writeJson(response, 200, { name: result.record.name });
+  });
+  const remove = wrap(async (request, response) => {
+    const body = await readJsonBody(request, MCP_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = typeof body["name"] === "string" ? body["name"].trim() : "";
+    if (!isMcpName(name2)) throw new RouteError(400, "name must be a legal server name");
+    await deps.storeReady;
+    if (!deps.store.has(name2)) throw new RouteError(404, "no such MCP server");
+    const record = deps.store.get(name2);
+    if (record !== void 0 && record.workspaceRoot !== null) {
+      await deps.overrides.set(record.workspaceRoot, mcpOverrideKey(name2), "default");
+    }
+    for (const root of deps.overrides.all()) {
+      if (root.name !== mcpOverrideKey(name2)) continue;
+      await deps.overrides.set(root.workspaceRoot, mcpOverrideKey(name2), "default");
+    }
+    await deps.store.remove(name2);
+    await deps.runtime.reconcile();
+    await settle();
+    writeJson(response, 200, { ok: true, name: name2 });
+  });
+  const setGlobal = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = typeof body["name"] === "string" ? body["name"].trim() : "";
+    if (!isMcpName(name2)) throw new RouteError(400, "name must be a legal server name");
+    const enabled = body["enabled"];
+    if (typeof enabled !== "boolean") throw new RouteError(400, "expected { name, enabled }");
+    await deps.storeReady;
+    if (!deps.store.has(name2)) throw new RouteError(404, "no such MCP server");
+    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const scope = await canonicalWorkspaceRoot(workspace);
+    if (deps.lifecycle.isPaused(scope)) {
+      throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
+    }
+    await deps.overrides.set(scope, mcpOverrideKey(name2), "default");
+    await deps.store.setEnabled(name2, enabled);
+    await settle();
+    writeJson(response, 200, { ok: true, name: name2, enabled, workspace });
+  });
+  const setOverride = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = typeof body["name"] === "string" ? body["name"].trim() : "";
+    if (!isMcpName(name2)) throw new RouteError(400, "name must be a legal server name");
+    const override = body["override"];
+    if (override !== "enabled" && override !== "disabled" && override !== "default") {
+      throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'");
+    }
+    await deps.storeReady;
+    const record = deps.store.get(name2);
+    if (record === void 0) throw new RouteError(404, "no such MCP server");
+    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const scope = await canonicalWorkspaceRoot(workspace);
+    if (deps.lifecycle.isPaused(scope)) {
+      throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
+    }
+    if (record.scope === "workspace" && record.workspaceRoot !== scope && override !== "default") {
+      throw new RouteError(400, "this server belongs to another workspace");
+    }
+    await deps.overrides.set(scope, mcpOverrideKey(name2), override);
+    await settle();
+    writeJson(response, 200, { ok: true, name: name2, override, workspace });
+  });
+  const probe = wrap(async (request, response) => {
+    const body = await readJsonBody(request, MCP_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = typeof body["name"] === "string" ? body["name"].trim() : "";
+    if (!isMcpName(name2)) throw new RouteError(400, "name must be a legal server name");
+    const definition = normalizeDefinition(body["definition"]);
+    if (definition === null) throw new RouteError(400, "the definition is incomplete for its transport");
+    writeJson(response, 200, await deps.runtime.probe(name2, definition));
+  });
+  const reconnect = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = typeof body["name"] === "string" ? body["name"].trim() : "";
+    if (!isMcpName(name2)) throw new RouteError(400, "name must be a legal server name");
+    await deps.storeReady;
+    if (!deps.store.has(name2)) throw new RouteError(404, "no such MCP server");
+    await deps.runtime.restart(name2);
+    await settle();
+    writeJson(response, 200, { ok: true, name: name2 });
+  });
+  const table = [
+    { path: ROUTES.mcpList, handler: list },
+    { path: ROUTES.mcpSave, handler: save },
+    { path: ROUTES.mcpDelete, handler: remove },
+    { path: ROUTES.mcpSetGlobal, handler: setGlobal },
+    { path: ROUTES.mcpSetOverride, handler: setOverride },
+    { path: ROUTES.mcpProbe, handler: probe },
+    { path: ROUTES.mcpReconnect, handler: reconnect }
+  ];
+  return table.map((route) => ({
+    kind: "exact",
+    path: route.path,
+    auth: "anonymous",
+    handler: route.handler
+  }));
+}
+
+// src/host/mcp/runtime.ts
+function messageOf5(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function noop() {
+}
+function sameSet(a, b) {
+  if (a.size !== b.size) return false;
+  for (const name2 of a) if (!b.has(name2)) return false;
+  return true;
+}
+function valueOf(row) {
+  if (row.secret === true) return row.value === "" ? `\${credential:${row.key}}` : row.value;
+  return row.value;
+}
+function mapOf(rows) {
+  const result = {};
+  for (const row of rows ?? []) {
+    if (row.key === "") continue;
+    result[row.key] = valueOf(row);
+  }
+  return result;
+}
+function configOf(name2, definition) {
+  const common = {
+    serverName: name2,
+    toolLoading: definition.toolLoading ?? "eager",
+    // A managed server that fails to start must not take down the composition:
+    // it reports `failed` and the panel shows why.
+    failOnStartupError: false
+  };
+  if (definition.transport === "stdio") {
+    return {
+      ...common,
+      transport: "stdio",
+      command: definition.command ?? "",
+      args: [...definition.args ?? []],
+      env: mapOf(definition.env),
+      ...typeof definition.cwd === "string" && definition.cwd !== "" ? { cwd: definition.cwd } : {}
+    };
+  }
+  const headers = mapOf(definition.headers);
+  if (definition.auth === "token" && typeof definition.tokenRef === "string" && definition.tokenRef !== "") {
+    headers["Authorization"] = `Bearer \${credential:${definition.tokenRef}}`;
+  }
+  if (definition.auth === "oauth") {
+    return {
+      ...common,
+      transport: "streamable-http",
+      url: definition.url ?? "",
+      headers,
+      oauth: {
+        credentialKey: `mcp-client/${name2}`,
+        ...typeof definition.clientId === "string" && definition.clientId !== "" ? { clientId: definition.clientId } : {},
+        ...typeof definition.scope === "string" && definition.scope !== "" ? { scope: definition.scope } : {}
+      }
+    };
+  }
+  return {
+    ...common,
+    transport: "streamable-http",
+    url: definition.url ?? "",
+    headers
+  };
+}
+function createMcpRuntime(deps) {
+  const mounted = /* @__PURE__ */ new Map();
+  const statuses = /* @__PURE__ */ new Map();
+  const failures = /* @__PURE__ */ new Map();
+  const restrictions = /* @__PURE__ */ new Map();
+  const toolNames = /* @__PURE__ */ new Map();
+  let queue = Promise.resolve();
+  let disposed = false;
+  let guardInstalled = false;
+  const available = () => deps.clientHost !== void 0;
+  const namesOf = (name2) => {
+    const collected = new Set(toolNames.get(name2) ?? []);
+    try {
+      const prefix = mcpToolPrefix(name2);
+      for (const entry of deps.tools?.getAll() ?? []) {
+        if (entry.name.startsWith(prefix)) collected.add(entry.name);
+      }
+    } catch {
+    }
+    return [...collected];
+  };
+  const info = (name2) => {
+    const failure = failures.get(name2);
+    if (failure !== void 0) {
+      return { state: "failed", toolCount: 0, lastError: failure, tools: [] };
+    }
+    if (!mounted.has(name2)) return emptyRuntime("disabled");
+    return runtimeInfoOf(statuses.get(name2), namesOf(name2));
+  };
+  const rememberTools = (name2) => {
+    const prefix = mcpToolPrefix(name2);
+    const collected = [];
+    try {
+      for (const entry of deps.tools?.getAll() ?? []) {
+        if (entry.name.startsWith(prefix)) collected.push(entry.name);
+      }
+    } catch {
+    }
+    toolNames.set(name2, collected);
+  };
+  const unmount = async (name2) => {
+    failures.delete(name2);
+    const instance = mounted.get(name2);
+    if (instance === void 0) return;
+    mounted.delete(name2);
+    statuses.delete(name2);
+    toolNames.delete(name2);
+    try {
+      await instance.dispose();
+    } catch (error) {
+      deps.warn(`mcp: cannot dispose '${name2}': ${messageOf5(error)}`);
+    }
+  };
+  const mountOne = async (record) => {
+    const clientHost = deps.clientHost;
+    if (clientHost === void 0) return;
+    try {
+      const config = clientHost.validate(configOf(record.name, record.definition), ["mcp", record.name]);
+      const instance = clientHost.mount(config);
+      mounted.set(record.name, instance);
+      failures.delete(record.name);
+      try {
+        const handle = await instance.ready;
+        statuses.set(record.name, readStatus(handle));
+        rememberTools(record.name);
+        if (typeof handle === "object" && handle !== null) {
+          const onChange = handle.onChange;
+          if (typeof onChange === "function") {
+            ;
+            onChange.call(handle, () => {
+              statuses.set(record.name, readStatus(handle));
+              rememberTools(record.name);
+              deps.onStateChange?.();
+            });
+          }
+        }
+      } catch (error) {
+        statuses.set(record.name, { state: "failed", reason: "load", lastError: messageOf5(error) });
+      }
+    } catch (error) {
+      failures.set(record.name, messageOf5(error));
+      deps.warn(`mcp: cannot mount '${record.name}': ${messageOf5(error)}`);
+    }
+  };
+  const readStatus = (handle) => {
+    if (typeof handle !== "object" || handle === null) return { state: "unknown" };
+    const current = handle.current;
+    if (typeof current !== "function") return { state: "unknown" };
+    try {
+      return current.call(handle);
+    } catch {
+      return { state: "unknown" };
+    }
+  };
+  const mountSet = () => {
+    const wanted = [];
+    for (const record of deps.definitions()) {
+      if (record.enabled || deps.forcedAnywhere(record)) wanted.push(record);
+    }
+    return wanted;
+  };
+  const deniedFor = (agent) => {
+    const cwd = workspaceOf(agent);
+    if (cwd === null) return [];
+    if (deps.paused(cwd)) {
+      const all = [];
+      for (const [name2] of mounted) all.push(...namesOf(name2));
+      return all;
+    }
+    const denied = [];
+    for (const record of deps.definitions()) {
+      if (!mounted.has(record.name)) continue;
+      if (deps.visibleIn(record, cwd)) continue;
+      denied.push(...namesOf(record.name));
+    }
+    return denied;
+  };
+  const workspaceOf = (agent) => {
+    const headerCwd = agent.session?.header?.cwd;
+    if (typeof headerCwd === "string" && headerCwd !== "") return headerCwd;
+    let session = agent.session;
+    if (session === void 0) {
+      try {
+        const live = deps.agents?.get(agent.id);
+        if (live !== void 0) {
+          const liveCwd = live.session?.header?.cwd;
+          if (typeof liveCwd === "string" && liveCwd !== "") return liveCwd;
+          session = live.session;
+        }
+      } catch {
+      }
+    }
+    if (session === void 0) {
+      try {
+        for (const candidate of deps.sessions?.list() ?? []) {
+          if (candidate.id !== agent.id) continue;
+          const cwd = candidate.header?.cwd;
+          if (typeof cwd === "string" && cwd !== "") return cwd;
+        }
+      } catch {
+      }
+    }
+    try {
+      const resolved = deps.workingDirectory?.get(session);
+      if (typeof resolved === "string" && resolved !== "") return resolved;
+    } catch {
+    }
+    return null;
+  };
+  const syncAgent = (agent) => {
+    const tools = agent.ctx?.tools;
+    const deny = deniedFor(agent);
+    const existing = restrictions.get(agent);
+    const next = new Set(deny);
+    if (existing !== void 0 && sameSet(existing.deny, next)) return;
+    if (deny.length === 0) {
+      if (existing !== void 0) {
+        restrictions.delete(agent);
+        try {
+          existing.dispose();
+        } catch {
+        }
+      }
+      return;
+    }
+    if (existing !== void 0) {
+      restrictions.delete(agent);
+      try {
+        existing.dispose();
+      } catch {
+      }
+    }
+    if (tools === void 0 || typeof tools.restrict !== "function") return;
+    try {
+      let dispose = noop;
+      restrictions.set(agent, { deny: next, dispose: () => dispose() });
+      dispose = tools.restrict({ deny });
+      restrictions.set(agent, { deny: next, dispose });
+    } catch (error) {
+      restrictions.delete(agent);
+      deps.warn(`mcp: cannot restrict an agent: ${messageOf5(error)}`);
+    }
+  };
+  const installGuard = () => {
+    if (guardInstalled) return;
+    const tools = deps.tools;
+    if (tools === void 0 || typeof tools.guard !== "function") return;
+    try {
+      tools.guard((exec) => {
+        const agent = exec.agent;
+        if (agent === void 0) return void 0;
+        const name2 = serverOf(exec.name);
+        if (name2 === null) return void 0;
+        const record = deps.definitions().find((entry) => entry.name === name2);
+        if (record === void 0) return void 0;
+        const cwd = workspaceOf({ id: agent.id });
+        if (cwd === null) {
+          return void 0;
+        }
+        if (deps.paused(cwd)) {
+          return `MCP server '${name2}' cannot run here: this workspace's configuration is waiting for a restore decision.`;
+        }
+        if (deps.visibleIn(record, cwd)) return void 0;
+        return `MCP server '${name2}' is not enabled in this workspace.`;
+      });
+      guardInstalled = true;
+    } catch (error) {
+      deps.warn(`mcp: cannot install the execution guard: ${messageOf5(error)}`);
+    }
+  };
+  const serverOf = (toolName) => {
+    for (const record of deps.definitions()) {
+      if (toolName.startsWith(mcpToolPrefix(record.name))) return record.name;
+    }
+    return null;
+  };
+  const reconcileOnce = async () => {
+    if (disposed) return;
+    installGuard();
+    const wanted = mountSet();
+    const wantedNames = new Set(wanted.map((record) => record.name));
+    for (const name2 of [...mounted.keys()]) {
+      if (wantedNames.has(name2)) continue;
+      await unmount(name2);
+    }
+    for (const record of wanted) {
+      const existing = mounted.get(record.name);
+      if (existing !== void 0) {
+        continue;
+      }
+      await mountOne(record);
+    }
+    refreshVisibility();
+  };
+  const refreshVisibility = () => {
+    let live = [];
+    try {
+      live = deps.agents?.list() ?? [];
+    } catch (error) {
+      deps.warn(`mcp: cannot list agents: ${messageOf5(error)}`);
+    }
+    const current = new Set(live);
+    for (const agent of [...restrictions.keys()]) {
+      if (current.has(agent)) continue;
+      const installed = restrictions.get(agent);
+      restrictions.delete(agent);
+      if (installed === void 0) continue;
+      try {
+        installed.dispose();
+      } catch {
+      }
+    }
+    for (const agent of [...live]) syncAgent(agent);
+  };
+  return {
+    available,
+    info,
+    async reconcile() {
+      const next = queue.then(reconcileOnce, reconcileOnce);
+      queue = next.then(
+        () => void 0,
+        () => void 0
+      );
+      await next;
+    },
+    async restart(name2) {
+      await unmount(name2);
+      const record = deps.definitions().find((entry) => entry.name === name2);
+      if (record === void 0) {
+        refreshVisibility();
+        return;
+      }
+      await mountOne(record);
+      refreshVisibility();
+    },
+    async probe(name2, definition) {
+      const clientHost = deps.clientHost;
+      if (clientHost === void 0) {
+        return {
+          ok: false,
+          stage: "validate",
+          message: "this composition cannot mount MCP servers",
+          durationMs: 0,
+          toolNames: [],
+          truncated: false,
+          serverInfo: null
+        };
+      }
+      const startedAt = Date.now();
+      let config;
+      try {
+        config = clientHost.validate(configOf(name2, definition), ["mcp", name2]);
+      } catch (error) {
+        return {
+          ok: false,
+          stage: "validate",
+          message: messageOf5(error),
+          durationMs: Date.now() - startedAt,
+          toolNames: [],
+          truncated: false,
+          serverInfo: null
+        };
+      }
+      try {
+        const result = await clientHost.probe(config, {
+          timeoutMs: MCP_PROBE_LIMITS.timeoutMs,
+          maxPages: MCP_PROBE_LIMITS.maxPages,
+          maxToolNames: MCP_PROBE_LIMITS.maxToolNames
+        });
+        const ok = result["ok"] === true;
+        const serverInfoRaw = result["serverInfo"];
+        return {
+          ok,
+          stage: ok ? null : result["stage"] ?? "connect",
+          message: typeof result["message"] === "string" ? result["message"] : ok ? "" : "probe failed",
+          durationMs: typeof result["durationMs"] === "number" ? result["durationMs"] : Date.now() - startedAt,
+          toolNames: Array.isArray(result["toolNames"]) ? result["toolNames"] : [],
+          truncated: result["truncated"] === true,
+          serverInfo: typeof serverInfoRaw === "object" && serverInfoRaw !== null ? {
+            name: String(serverInfoRaw["name"] ?? ""),
+            version: String(serverInfoRaw["version"] ?? "")
+          } : null
+        };
+      } catch (error) {
+        return {
+          ok: false,
+          stage: "connect",
+          message: messageOf5(error),
+          durationMs: Date.now() - startedAt,
+          toolNames: [],
+          truncated: false,
+          serverInfo: null
+        };
+      }
+    },
+    refreshVisibility,
+    dispose() {
+      disposed = true;
+      for (const [agent, installed] of restrictions) {
+        restrictions.delete(agent);
+        try {
+          installed.dispose();
+        } catch {
+        }
+      }
+      for (const instance of mounted.values()) {
+        try {
+          void instance.dispose();
+        } catch {
+        }
+      }
+      mounted.clear();
+      statuses.clear();
+      toolNames.clear();
+    }
+  };
+}
+function visibleOf(record, workspaceRoot, override, paused) {
+  if (record.scope === "workspace") {
+    if (record.workspaceRoot === null) return false;
+    if (normalizeWorkspaceRoot(record.workspaceRoot) !== normalizeWorkspaceRoot(workspaceRoot)) return false;
+  }
+  if (paused) return false;
+  if (override === "disabled") return false;
+  if (override === "enabled") return true;
+  return record.enabled;
+}
+
 // src/host/routes/index.ts
 import { existsSync } from "node:fs";
-import { mkdir as mkdir3, readFile as readFile4, readdir as readdir4, rename as rename2, rm as rm2, stat as stat7, writeFile as writeFile2 } from "node:fs/promises";
-import path9 from "node:path";
+import { mkdir as mkdir3, readFile as readFile5, readdir as readdir4, rename as rename2, rm as rm2, stat as stat8, writeFile as writeFile2 } from "node:fs/promises";
+import path10 from "node:path";
 
 // src/shared/settings.ts
 var WORKSPACE_RULES = ["registry-first", "latest-session"];
@@ -1659,8 +2892,8 @@ function parseSettingsPatch(raw) {
 }
 
 // src/host/install/sources.ts
-import { readdir as readdir2, readFile as readFile3, stat as stat5 } from "node:fs/promises";
-import path7 from "node:path";
+import { readdir as readdir2, readFile as readFile4, stat as stat6 } from "node:fs/promises";
+import path8 from "node:path";
 
 // src/host/archive/zip.ts
 import { inflateRawSync } from "node:zlib";
@@ -1787,26 +3020,26 @@ function parentOf(filePath) {
 function toSkillName(raw) {
   return raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
-function messageOf3(error) {
+function messageOf6(error) {
   return error instanceof Error ? error.message : String(error);
 }
 async function readTreeFile(file) {
   if (file.data !== null) return file.data;
   if (file.absolute === null) throw new Error(`install: no readable source for ${file.path}`);
-  return readFile3(file.absolute);
+  return readFile4(file.absolute);
 }
 async function walkFolder(folderPath) {
   const files = [];
   const visited = /* @__PURE__ */ new Set();
   let total = 0;
   const walk = async (absolute, prefix, depth) => {
-    const resolved = path7.resolve(absolute).toLowerCase();
+    const resolved = path8.resolve(absolute).toLowerCase();
     if (visited.has(resolved)) return;
     visited.add(resolved);
     const entries = await readdir2(absolute, { withFileTypes: true }).catch(() => void 0);
     if (entries === void 0) return;
     for (const entry of entries) {
-      const childAbsolute = path7.join(absolute, entry.name);
+      const childAbsolute = path8.join(absolute, entry.name);
       const childPrefix = joinPosix(prefix, entry.name);
       const descend = async () => {
         if (depth >= DETECT_MAX_DEPTH) return;
@@ -1818,7 +3051,7 @@ async function walkFolder(folderPath) {
         continue;
       }
       if (entry.isSymbolicLink()) {
-        const info2 = await stat5(childAbsolute).catch(() => void 0);
+        const info2 = await stat6(childAbsolute).catch(() => void 0);
         if (info2?.isDirectory() === true) {
           await descend();
           continue;
@@ -1827,7 +3060,7 @@ async function walkFolder(folderPath) {
       } else if (!entry.isFile()) {
         continue;
       }
-      const info = await stat5(childAbsolute).catch(() => void 0);
+      const info = await stat6(childAbsolute).catch(() => void 0);
       if (info === void 0 || !info.isFile()) continue;
       total += info.size;
       if (files.length >= FOLDER_INSTALL_LIMITS.maxFiles) {
@@ -1839,13 +3072,13 @@ async function walkFolder(folderPath) {
       files.push({ path: childPrefix, size: info.size, data: null, absolute: childAbsolute });
     }
   };
-  await walk(path7.resolve(folderPath), "", 0);
+  await walk(path8.resolve(folderPath), "", 0);
   return files;
 }
 function bundleRoots(files) {
   const roots = /* @__PURE__ */ new Set();
   for (const file of files) {
-    if (path7.posix.basename(file.path) !== SKILL_FILE2) continue;
+    if (path8.posix.basename(file.path) !== SKILL_FILE2) continue;
     roots.add(parentOf(file.path));
   }
   return [...roots].sort((a, b) => {
@@ -1865,7 +3098,7 @@ function filesOfRoot(files, root, roots) {
 }
 async function describeRoot(root, owned, fallbackName) {
   const warnings = [];
-  const folder = root === "" ? fallbackName : path7.posix.basename(root);
+  const folder = root === "" ? fallbackName : path8.posix.basename(root);
   const directory = toSkillName(folder);
   const instruction = owned.find((file) => file.path === joinPosix(root, SKILL_FILE2));
   let declared = null;
@@ -1881,7 +3114,7 @@ async function describeRoot(root, owned, fallbackName) {
       const rawDescription = parsed.data["description"];
       if (typeof rawDescription === "string") description = rawDescription.replace(/\s+/g, " ").trim();
     } catch (error) {
-      warnings.push(`install: cannot read ${joinPosix(root, SKILL_FILE2)}: ${messageOf3(error)}`);
+      warnings.push(`install: cannot read ${joinPosix(root, SKILL_FILE2)}: ${messageOf6(error)}`);
     }
   }
   const name2 = isSkillName(directory) ? directory : declared ?? toSkillName(fallbackName);
@@ -1938,24 +3171,24 @@ function sourceOf(root, filesPromise, fallbackName) {
       );
       return {
         files: prepared,
-        source: wanted === "" ? root : path7.posix.join(root, wanted),
+        source: wanted === "" ? root : path8.posix.join(root, wanted),
         warnings: []
       };
     }
   };
 }
 async function openFolderSource(folderPath, hintName) {
-  const info = await stat5(folderPath).catch(() => void 0);
+  const info = await stat6(folderPath).catch(() => void 0);
   if (info === void 0 || !info.isDirectory()) {
     throw new Error(`install: cannot read folder ${folderPath}`);
   }
-  const root = path7.resolve(folderPath);
+  const root = path8.resolve(folderPath);
   let cached;
   const files = () => {
     cached ??= walkFolder(root);
     return cached;
   };
-  return sourceOf(root, files, hintName ?? path7.basename(root));
+  return sourceOf(root, files, hintName ?? path8.basename(root));
 }
 function openZipSource(buffer, hintName) {
   let cached;
@@ -1998,7 +3231,7 @@ function parseGithubUrl(url) {
       throw new Error("install: raw URL must look like raw.githubusercontent.com/owner/repo/ref/path");
     }
     const filePath2 = rest2.join("/");
-    return { owner: owner2, repo: repo2, ref: ref2, skillDir: path7.posix.dirname(filePath2) };
+    return { owner: owner2, repo: repo2, ref: ref2, skillDir: path8.posix.dirname(filePath2) };
   }
   if (host !== "github.com" && host !== "www.github.com") {
     throw new Error(`install: unsupported host "${host}": only github.com and raw.githubusercontent.com are accepted`);
@@ -2010,7 +3243,7 @@ function parseGithubUrl(url) {
   }
   if (ref === void 0 || rest.length === 0) throw new Error("install: URL must name a branch and a path");
   const filePath = rest.join("/");
-  const skillDir = filePath.toLowerCase().endsWith("/skill.md") ? path7.posix.dirname(filePath) : filePath;
+  const skillDir = filePath.toLowerCase().endsWith("/skill.md") ? path8.posix.dirname(filePath) : filePath;
   return { owner, repo: repo.replace(/\.git$/i, ""), ref, skillDir };
 }
 var GITHUB_HEADERS = { "user-agent": "dsh-plugin-manager", accept: "application/vnd.github+json" };
@@ -2021,7 +3254,7 @@ async function detectInGithub(url) {
   const parsed = parseFrontmatter(bundle.files[0]?.data.toString("utf8") ?? "");
   const rawName = parsed.data["name"];
   const candidate = typeof rawName === "string" ? toSkillName(rawName) : "";
-  const folder = path7.posix.basename(location.skillDir);
+  const folder = path8.posix.basename(location.skillDir);
   const name2 = isSkillName(candidate) ? candidate : toSkillName(folder);
   const rawDescription = parsed.data["description"];
   const description = typeof rawDescription === "string" ? rawDescription.replace(/\s+/g, " ").trim() : "";
@@ -2073,24 +3306,24 @@ async function prepareFromGithub(url) {
       }
     }
   } catch (error) {
-    warnings.push(`install: could not list sibling files (${messageOf3(error)})`);
+    warnings.push(`install: could not list sibling files (${messageOf6(error)})`);
   }
   return { files, source: `github:${location.owner}/${location.repo}/${location.skillDir}`, warnings };
 }
 
 // src/host/install/writer.ts
-import { lstat as lstat3, mkdir as mkdir2, readdir as readdir3, rm, stat as stat6, symlink, writeFile } from "node:fs/promises";
-import path8 from "node:path";
+import { lstat as lstat3, mkdir as mkdir2, readdir as readdir3, rm, stat as stat7, symlink, writeFile } from "node:fs/promises";
+import path9 from "node:path";
 function destinationRoot(request) {
   const home = request.home ?? "dsh";
   if (request.target === "global") {
     const base = home === "agents" ? request.agentsHome : request.dshHome;
-    return path8.join(base, "skills");
+    return path9.join(base, "skills");
   }
   if (request.workspaceRoot === null || request.workspaceRoot === "") {
     throw new Error("install: a workspace install needs a workspace");
   }
-  return path8.join(request.workspaceRoot, home === "agents" ? ".agents" : ".dsh", "skills");
+  return path9.join(request.workspaceRoot, home === "agents" ? ".agents" : ".dsh", "skills");
 }
 function normalizeSkillFile(files, name2) {
   const index = files.findIndex((file) => file.relativePath === "SKILL.md");
@@ -2115,7 +3348,7 @@ async function isEmptyElsewhere(directory) {
 }
 async function resolveDestination(request) {
   const root = destinationRoot(request);
-  const directory = path8.join(root, request.name);
+  const directory = path9.join(root, request.name);
   const wanted = request.mode ?? "copy";
   const linkSource = request.linkSource ?? null;
   const warnings = [];
@@ -2124,12 +3357,12 @@ async function resolveDestination(request) {
     warnings.push("install: this source has no lasting folder to link to, so it was copied instead");
     return { root, directory, linked: false, warnings };
   }
-  const source = path8.resolve(linkSource);
-  if (source === path8.resolve(directory)) {
+  const source = path9.resolve(linkSource);
+  if (source === path9.resolve(directory)) {
     warnings.push("install: the source is already the destination, so it was left as it is");
     return { root, directory, linked: false, warnings };
   }
-  const info = await stat6(source).catch(() => void 0);
+  const info = await stat7(source).catch(() => void 0);
   if (info === void 0 || !info.isDirectory()) {
     warnings.push("install: the source folder is gone, so the skill was copied instead");
     return { root, directory, linked: false, warnings };
@@ -2137,9 +3370,9 @@ async function resolveDestination(request) {
   return { root, directory, linked: true, warnings };
 }
 async function linkDirectory(directory, source) {
-  await mkdir2(path8.dirname(directory), { recursive: true });
+  await mkdir2(path9.dirname(directory), { recursive: true });
   const type = process.platform === "win32" ? "junction" : "dir";
-  await symlink(path8.resolve(source), directory, type);
+  await symlink(path9.resolve(source), directory, type);
 }
 async function writeBundle(request) {
   if (!isSkillName(request.name)) {
@@ -2148,7 +3381,7 @@ async function writeBundle(request) {
   const destination = await resolveDestination(request);
   const warnings = [...request.bundle.warnings, ...destination.warnings];
   const link = await lstat3(destination.directory).catch(() => void 0);
-  const existing = await stat6(destination.directory).catch(() => void 0);
+  const existing = await stat7(destination.directory).catch(() => void 0);
   if (link !== void 0 && existing === void 0) {
     await rm(destination.directory, { force: true });
   } else if (existing !== void 0) {
@@ -2161,14 +3394,14 @@ async function writeBundle(request) {
     const source = request.linkSource;
     if (source === void 0 || source === null) throw new Error("install: a link install needs a source folder");
     await linkDirectory(destination.directory, source);
-    const sourceName = path8.basename(path8.resolve(source));
+    const sourceName = path9.basename(path9.resolve(source));
     if (sourceName !== request.name) {
       warnings.push(
         `install: linked as "${request.name}" but SKILL.md still lives in "${sourceName}"; the link was not rewritten`
       );
     }
     return {
-      installed: [{ name: request.name, path: path8.join(destination.directory, "SKILL.md") }],
+      installed: [{ name: request.name, path: path9.join(destination.directory, "SKILL.md") }],
       skipped: [],
       warnings
     };
@@ -2177,73 +3410,29 @@ async function writeBundle(request) {
   if (note !== null) warnings.push(note);
   await mkdir2(destination.directory, { recursive: true });
   for (const file of files) {
-    const target = path8.resolve(destination.directory, file.relativePath);
-    if (!target.startsWith(path8.resolve(destination.directory) + path8.sep) && target !== path8.resolve(destination.directory)) {
+    const target = path9.resolve(destination.directory, file.relativePath);
+    if (!target.startsWith(path9.resolve(destination.directory) + path9.sep) && target !== path9.resolve(destination.directory)) {
       throw new Error(`install: refusing to write outside the bundle: ${file.relativePath}`);
     }
-    await mkdir2(path8.dirname(target), { recursive: true });
+    await mkdir2(path9.dirname(target), { recursive: true });
     await writeFile(target, file.data);
   }
   return {
-    installed: [{ name: request.name, path: path8.join(destination.directory, "SKILL.md") }],
+    installed: [{ name: request.name, path: path9.join(destination.directory, "SKILL.md") }],
     skipped: [],
     warnings
   };
 }
 
-// src/host/routes/http.ts
-function writeJson(response, status, body) {
-  const payload = JSON.stringify(body);
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": Buffer.byteLength(payload)
-  });
-  response.end(payload);
-}
-async function readJsonBody(request, maxBytes) {
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of request) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    total += buffer.length;
-    if (total > maxBytes) return null;
-    chunks.push(buffer);
-  }
-  if (total === 0) return null;
-  try {
-    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-function queryParam(parameter, name2) {
-  const value = parameter.get(name2);
-  return value === null || value === "" ? void 0 : value;
-}
-var RouteError = class extends Error {
-  status;
-  constructor(status, message) {
-    super(message);
-    this.name = "RouteError";
-    this.status = status;
-  }
-};
-function messageOf4(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-
 // src/host/routes/index.ts
-function asWorkspace(raw) {
+function asWorkspace2(raw) {
   if (typeof raw !== "string" || raw.trim() === "") return void 0;
   const value = raw.trim();
-  if (!path9.isAbsolute(value)) return void 0;
-  return path9.resolve(value);
+  if (!path10.isAbsolute(value)) return void 0;
+  return path10.resolve(value);
 }
-async function resolveWorkspace(deps, raw) {
-  const explicit = asWorkspace(raw);
+async function resolveWorkspace2(deps, raw) {
+  const explicit = asWorkspace2(raw);
   if (explicit !== void 0) return explicit;
   return deps.defaultWorkspace();
 }
@@ -2257,21 +3446,21 @@ function createRoutes(deps) {
         return;
       }
       deps.warn(error);
-      writeJson(response, 500, { error: messageOf4(error) });
+      writeJson(response, 500, { error: messageOf3(error) });
     }
   };
   const list = wrap(async (_request, response, url) => {
     await deps.settingsReady;
     deps.invalidate();
     await deps.lifecycle.run();
-    const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
+    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
     await deps.storeReady;
     writeJson(response, 200, await deps.catalog.build(workspace));
   });
   const workspaces = wrap(async (_request, response, url) => {
     await deps.settingsReady;
     deps.invalidate();
-    const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
+    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
     writeJson(response, 200, {
       workspace,
       workspaces: await deps.catalog.workspaces(workspace)
@@ -2294,16 +3483,16 @@ function createRoutes(deps) {
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const rawRoot = body["root"];
-    if (typeof rawRoot !== "string" || !path9.isAbsolute(rawRoot)) {
+    if (typeof rawRoot !== "string" || !path10.isAbsolute(rawRoot)) {
       throw new RouteError(400, "root must be an absolute path");
     }
     const decision = body["restore"];
     if (typeof decision !== "boolean") throw new RouteError(400, "restore must be a boolean");
     await deps.storeReady;
     await deps.settingsReady;
-    await deps.lifecycle.decide(path9.resolve(rawRoot), decision);
+    await deps.lifecycle.decide(path10.resolve(rawRoot), decision);
     deps.invalidate();
-    writeJson(response, 200, { root: path9.resolve(rawRoot), restored: decision });
+    writeJson(response, 200, { root: path10.resolve(rawRoot), restored: decision });
   });
   const cleanup = wrap(async (request, response) => {
     await deps.storeReady;
@@ -2329,11 +3518,11 @@ function createRoutes(deps) {
     if (name2 === void 0 || !isSkillName(name2) || skillPath === void 0) {
       throw new RouteError(400, "expected ?name=&path=");
     }
-    const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
+    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
     const skill = await deps.catalog.find(workspace, name2, skillPath);
     if (skill === void 0) throw new RouteError(404, "skill not found at that path");
     if (skill.path === null) throw new RouteError(400, "this skill has no editable file");
-    const parsed = parseFrontmatter(await readFile4(skill.path, "utf8"));
+    const parsed = parseFrontmatter(await readFile5(skill.path, "utf8"));
     const payload = {
       name: skill.name,
       path: skill.path,
@@ -2347,34 +3536,34 @@ function createRoutes(deps) {
   });
   const browse = wrap(async (_request, response, url) => {
     const requested = queryParam(url.searchParams, "path");
-    const target = requested === void 0 ? process.env["USERPROFILE"] ?? process.env["HOME"] ?? process.cwd() : asWorkspace(requested);
+    const target = requested === void 0 ? process.env["USERPROFILE"] ?? process.env["HOME"] ?? process.cwd() : asWorkspace2(requested);
     if (target === void 0) throw new RouteError(400, "path must be absolute");
-    const info = await stat7(target).catch(() => void 0);
+    const info = await stat8(target).catch(() => void 0);
     if (info === void 0 || !info.isDirectory()) throw new RouteError(404, "not a directory");
     const entries = [];
     for (const entry of await readdir4(target, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        entries.push({ name: entry.name, path: path9.join(target, entry.name) });
+        entries.push({ name: entry.name, path: path10.join(target, entry.name) });
         continue;
       }
       if (!entry.isSymbolicLink()) continue;
-      const real = await stat7(path9.join(target, entry.name)).catch(() => void 0);
-      if (real?.isDirectory() === true) entries.push({ name: entry.name, path: path9.join(target, entry.name) });
+      const real = await stat8(path10.join(target, entry.name)).catch(() => void 0);
+      if (real?.isDirectory() === true) entries.push({ name: entry.name, path: path10.join(target, entry.name) });
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     const crumbs = [];
-    let cursor = path9.resolve(target);
+    let cursor = path10.resolve(target);
     for (; ; ) {
-      crumbs.unshift({ name: path9.basename(cursor) || cursor, path: cursor });
-      const parent = path9.dirname(cursor);
+      crumbs.unshift({ name: path10.basename(cursor) || cursor, path: cursor });
+      const parent = path10.dirname(cursor);
       if (parent === cursor) break;
       cursor = parent;
     }
     const payload = {
-      path: path9.resolve(target),
+      path: path10.resolve(target),
       crumbs,
       entries,
-      hasSkill: existsSync(path9.join(target, "SKILL.md"))
+      hasSkill: existsSync(path10.join(target, "SKILL.md"))
     };
     writeJson(response, 200, payload);
   });
@@ -2392,11 +3581,11 @@ function createRoutes(deps) {
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const { name: name2, path: skillPath, enabled } = body;
     if (typeof enabled !== "boolean") throw new RouteError(400, "expected { name, path, enabled }");
-    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), skillPath);
     if (!skill.fileWritable || skill.path === null) throw new RouteError(400, "this skill has no writable file");
-    const text = await readFile4(skill.path, "utf8");
-    await writeFile2(skill.path, withModelInvocation(text, enabled), "utf8");
+    const text2 = await readFile5(skill.path, "utf8");
+    await writeFile2(skill.path, withModelInvocation(text2, enabled), "utf8");
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: skill.name, path: skill.path, enabled });
   });
@@ -2408,7 +3597,7 @@ function createRoutes(deps) {
     if (override !== "enabled" && override !== "disabled" && override !== "default") {
       throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'");
     }
-    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
     const scope = await canonicalWorkspaceRoot(workspace);
     if (deps.lifecycle.isPaused(scope)) {
       throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
@@ -2452,7 +3641,7 @@ function createRoutes(deps) {
     if (bodyText.length > CONTENT_MAX) throw new RouteError(400, `content exceeds ${CONTENT_MAX} bytes`);
     const home = body["home"] === void 0 ? "dsh" : body["home"];
     if (!isInstallHome(home)) throw new RouteError(400, "home must be 'dsh' or 'agents'");
-    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
     const root = destinationRoot({
       target,
       workspaceRoot: workspace,
@@ -2460,12 +3649,12 @@ function createRoutes(deps) {
       agentsHome: deps.agentsHome,
       home
     });
-    const directory = path9.join(root, String(name2));
+    const directory = path10.join(root, String(name2));
     if (existsSync(directory)) throw new RouteError(409, `skill '${String(name2)}' already exists`);
     await mkdir3(directory, { recursive: true });
     const data = { name: name2, description: description.trim() };
     if (typeof whenToUse === "string" && whenToUse.trim() !== "") data["whenToUse"] = whenToUse.trim();
-    const text = serializeFrontmatter({
+    const text2 = serializeFrontmatter({
       data,
       body: bodyText === "" ? `# ${String(name2)}
 
@@ -2473,8 +3662,8 @@ ${description.trim()}
 ` : bodyText,
       hasFrontmatter: true
     });
-    const filePath = path9.join(directory, "SKILL.md");
-    await writeFile2(filePath, text, "utf8");
+    const filePath = path10.join(directory, "SKILL.md");
+    await writeFile2(filePath, text2, "utf8");
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: name2, path: filePath, root });
   });
@@ -2485,10 +3674,10 @@ ${description.trim()}
     if (typeof description !== "string" || description.trim() === "") throw new RouteError(400, "description is required");
     const bodyText = typeof content === "string" ? content : "";
     if (bodyText.length > CONTENT_MAX) throw new RouteError(400, `content exceeds ${CONTENT_MAX} bytes`);
-    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), body["path"]);
     if (!skill.fileWritable || skill.path === null) throw new RouteError(400, "this skill file cannot be edited");
-    const parsed = parseFrontmatter(await readFile4(skill.path, "utf8"));
+    const parsed = parseFrontmatter(await readFile5(skill.path, "utf8"));
     const data = { ...parsed.data, name: skill.name, description: description.trim() };
     if (typeof whenToUse === "string" && whenToUse.trim() !== "") data["whenToUse"] = whenToUse.trim();
     else delete data["whenToUse"];
@@ -2500,7 +3689,7 @@ ${description.trim()}
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const { name: name2 } = body;
-    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), body["path"]);
     if (!skill.hasFile) throw new RouteError(400, "provider-backed skills cannot be deleted here");
     const target = skill.dir ?? skill.path;
@@ -2511,10 +3700,10 @@ ${description.trim()}
       writeJson(response, 200, { ok: true, name: skill.name, trashed: target, unlinked: true });
       return;
     }
-    const trash = path9.join(path9.dirname(target), ".trash");
+    const trash = path10.join(path10.dirname(target), ".trash");
     await mkdir3(trash, { recursive: true });
     const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-    const moved = path9.join(trash, `${skill.name}-${stamp}`);
+    const moved = path10.join(trash, `${skill.name}-${stamp}`);
     await rename2(target, moved);
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: skill.name, trashed: moved });
@@ -2568,7 +3757,7 @@ ${description.trim()}
       }
     } catch (error) {
       if (error instanceof RouteError) throw error;
-      throw new RouteError(400, messageOf4(error));
+      throw new RouteError(400, messageOf3(error));
     }
     const payload = {
       skills: scan.skills,
@@ -2586,7 +3775,7 @@ ${description.trim()}
     if (sourceType !== "github" && sourceType !== "folder" && sourceType !== "zip") {
       throw new RouteError(400, "sourceType must be 'github', 'folder' or 'zip'");
     }
-    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
     const policy = installPolicy(target, body["home"], body["mode"]);
     let source = null;
     let githubBundle = null;
@@ -2602,7 +3791,7 @@ ${description.trim()}
         source = openZipSource(Buffer.from(zipBase64, "base64"));
       }
     } catch (error) {
-      throw new RouteError(400, messageOf4(error));
+      throw new RouteError(400, messageOf3(error));
     }
     const installOne = async (name2, bundle, linkSource) => writeBundle({
       target,
@@ -2631,9 +3820,9 @@ ${description.trim()}
       const items = installItems(body["items"]);
       const linkTargetOf = (sourcePath) => {
         if (sourceType !== "folder" || folderPath === "") return null;
-        const root = path9.resolve(folderPath);
+        const root = path10.resolve(folderPath);
         const relative = sourcePath === "" || sourcePath === "." ? "" : sourcePath;
-        return relative === "" ? root : path9.join(root, relative);
+        return relative === "" ? root : path10.join(root, relative);
       };
       try {
         if (items.length > 0) {
@@ -2652,7 +3841,7 @@ ${description.trim()}
         }
       } catch (error) {
         if (error instanceof RouteError) throw error;
-        throw new RouteError(400, messageOf4(error));
+        throw new RouteError(400, messageOf3(error));
       }
     }
     deps.invalidate();
@@ -2682,7 +3871,7 @@ ${description.trim()}
 }
 
 // src/host/store/settings-store.ts
-import { readFile as readFile5, stat as stat8 } from "node:fs/promises";
+import { readFile as readFile6, stat as stat9 } from "node:fs/promises";
 var MAX_FILE_BYTES2 = 256 * 1024;
 var SettingsStore = class {
   filePath;
@@ -2714,23 +3903,23 @@ var SettingsStore = class {
     if (this.loaded) return;
     this.loaded = true;
     if (this.filePath === null) return;
-    let text;
+    let text2;
     try {
-      const info = await stat8(this.filePath);
+      const info = await stat9(this.filePath);
       if (info.size > MAX_FILE_BYTES2) {
         this.lastError = `settings file is too large (${info.size} bytes)`;
         return;
       }
-      text = await readFile5(this.filePath, "utf8");
+      text2 = await readFile6(this.filePath, "utf8");
     } catch (error) {
-      if (isMissing3(error)) return;
-      this.lastError = messageOf5(error);
+      if (isMissing4(error)) return;
+      this.lastError = messageOf7(error);
       return;
     }
     try {
-      this.current = sanitizeSettings(JSON.parse(text));
+      this.current = sanitizeSettings(JSON.parse(text2));
     } catch (error) {
-      this.lastError = messageOf5(error);
+      this.lastError = messageOf7(error);
       this.current = DEFAULT_SETTINGS;
     }
   }
@@ -2762,21 +3951,21 @@ var SettingsStore = class {
     return this.current;
   }
 };
-function isMissing3(error) {
+function isMissing4(error) {
   return typeof error === "object" && error !== null && error.code === "ENOENT";
 }
-function messageOf5(error) {
+function messageOf7(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
 // src/host/workspace-choice.ts
-import path10 from "node:path";
+import path11 from "node:path";
 function chooseDefaultWorkspace(input) {
   const roots = input.registry.filter((root) => typeof root === "string" && root !== "");
   const first = roots[0] ?? null;
   if (input.rule !== "latest-session") return first;
   const cwd = input.sessionCwd;
-  if (cwd === null || cwd === "" || !path10.isAbsolute(cwd)) return first;
+  if (cwd === null || cwd === "" || !path11.isAbsolute(cwd)) return first;
   const wanted = normalizeWorkspaceRoot(cwd);
   for (const root of roots) {
     if (normalizeWorkspaceRoot(root) === wanted) return root;
@@ -2791,9 +3980,9 @@ function resolveHome(explicit, envName, folder) {
   if (typeof explicit === "string" && explicit !== "") return explicit;
   const fromEnv = process.env[envName];
   if (typeof fromEnv === "string" && fromEnv !== "") return fromEnv;
-  return path11.join(homedir(), folder);
+  return path12.join(homedir(), folder);
 }
-function messageOf6(error) {
+function messageOf8(error) {
   return error instanceof Error ? error.message : String(error);
 }
 function apply(ctx, config = {}) {
@@ -2806,11 +3995,11 @@ function apply(ctx, config = {}) {
     } catch {
     }
   };
-  const store = new OverrideStore({ filePath: path11.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
-  const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf6(error)}`));
-  const settingsStore = new SettingsStore({ filePath: path11.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
+  const store = new OverrideStore({ filePath: path12.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
+  const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf8(error)}`));
+  const settingsStore = new SettingsStore({ filePath: path12.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
   const settingsReady = settingsStore.load().catch(
-    (error) => warn(`skill-manager: cannot load settings: ${messageOf6(error)}`)
+    (error) => warn(`skill-manager: cannot load settings: ${messageOf8(error)}`)
   );
   const customSkillDirs = () => {
     const collected = /* @__PURE__ */ new Set();
@@ -2833,12 +4022,12 @@ function apply(ctx, config = {}) {
         if (typeof workspace.path !== "string" || workspace.path === "") continue;
         rows.push({
           root: workspace.path,
-          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path11.basename(workspace.path),
+          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path12.basename(workspace.path),
           ...typeof workspace.id === "string" && workspace.id !== "" ? { id: workspace.id } : {}
         });
       }
     } catch (error) {
-      warn(`skill-manager: cannot list workspaces: ${messageOf6(error)}`);
+      warn(`skill-manager: cannot list workspaces: ${messageOf8(error)}`);
     }
     return rows;
   };
@@ -2850,7 +4039,7 @@ function apply(ctx, config = {}) {
       const key = root.replace(/[\\/]+$/, "").toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
-      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path11.basename(root), registered });
+      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path12.basename(root), registered });
     };
     for (const entry of registryEntries()) push(entry.root, entry.name, true);
     try {
@@ -2902,7 +4091,7 @@ function apply(ctx, config = {}) {
       registry: registryEntries().map((entry) => entry.root),
       sessionCwd: newestSessionCwd()
     });
-    return chosen === null ? process.cwd() : path11.resolve(chosen);
+    return chosen === null ? process.cwd() : path12.resolve(chosen);
   };
   const providedRows = async (workspaceRoot) => {
     try {
@@ -2924,7 +4113,7 @@ function apply(ctx, config = {}) {
       }
       return { rows, complete: snapshot.complete };
     } catch (error) {
-      warn(`skill-manager: registry snapshot failed: ${messageOf6(error)}`);
+      warn(`skill-manager: registry snapshot failed: ${messageOf8(error)}`);
       return { rows: [], complete: false };
     }
   };
@@ -2944,9 +4133,21 @@ function apply(ctx, config = {}) {
     })),
     sessionCwds,
     now: () => Date.now(),
-    warn
+    warn,
+    // The lifecycle purges a retired configuration by dropping its overrides. MCP
+    // definitions belong to the same configuration, so they are dropped with it:
+    // a purged workspace must not leave an orphaned server definition behind that
+    // no workspace can ever show.
+    onPurge: async (workspaceRoot) => {
+      try {
+        const removed = await mcpStore.deleteWorkspace(workspaceRoot);
+        if (removed > 0) await mcpRuntime.reconcile();
+      } catch (error) {
+        warn(`skill-manager: cannot drop MCP definitions of '${workspaceRoot}': ${messageOf8(error)}`);
+      }
+    }
   });
-  const lifecycleReady = Promise.all([storeReady, settingsReady]).then(() => lifecycle.run()).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf6(error)}`));
+  const lifecycleReady = Promise.all([storeReady, settingsReady]).then(() => lifecycle.run()).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf8(error)}`));
   const cleanup = createCleanup({ store, settings: settingsStore, now: () => Date.now() });
   const catalog = createCatalog({
     dshHome,
@@ -2960,12 +4161,83 @@ function apply(ctx, config = {}) {
     isLive,
     warn
   });
+  const mcpStore = new McpStore({ filePath: path12.join(dshHome, STATE_DIR_NAME, MCP_FILE_NAME) });
+  const mcpReady = mcpStore.load().catch((error) => warn(`skill-manager: cannot load MCP definitions: ${messageOf8(error)}`));
+  const mcpOverrideIn = (workspaceRoot, name2) => {
+    return store.get(workspaceRoot, mcpOverrideKey(name2));
+  };
+  const mcpVisibleIn = (record, workspaceRoot) => {
+    const scope = normalizeWorkspaceRoot(workspaceRoot);
+    const paused = lifecycle.isPaused(scope);
+    return visibleOf(record, workspaceRoot, mcpOverrideIn(scope, record.name), paused);
+  };
+  const mcpForcedAnywhere = (record) => {
+    if (record.enabled) return true;
+    for (const entry of mcpStore.all()) {
+      if (entry.name !== record.name) continue;
+      for (const root of store.roots()) {
+        if (store.get(root.root, mcpOverrideKey(record.name)) !== "enabled") continue;
+        if (!mcpVisibleIn(record, root.root)) continue;
+        return true;
+      }
+    }
+    return false;
+  };
+  const mcpRuntime = createMcpRuntime({
+    clientHost: getMcpClientHost(ctx),
+    tools: getTools(ctx),
+    agents: getAgents(ctx),
+    sessions: ctx.sessions,
+    workingDirectory: getWorkingDirectory(ctx),
+    definitions: () => mcpStore.all(),
+    visibleIn: mcpVisibleIn,
+    forcedAnywhere: mcpForcedAnywhere,
+    paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
+    warn,
+    onStateChange: () => {
+      try {
+        ctx.emit("skills/change");
+      } catch {
+      }
+    }
+  });
+  const mcpCatalog = createMcpCatalog({
+    store: mcpStore,
+    overrides: store,
+    runtime: mcpRuntime,
+    paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
+    restorable: (workspaceRoot) => lifecycle.restorable(workspaceRoot),
+    workspaces: (activeRoot) => catalog.workspaces(activeRoot)
+  });
+  ctx.effect(() => {
+    let alive = true;
+    void Promise.all([mcpReady, lifecycleReady]).then(() => {
+      if (!alive) return void 0;
+      return mcpRuntime.reconcile();
+    }).catch((error) => warn(`skill-manager: MCP reconcile failed: ${messageOf8(error)}`));
+    const listeners = [];
+    const subscribe = (event) => {
+      try {
+        const off = ctx.on?.(event, () => mcpRuntime.refreshVisibility());
+        if (typeof off === "function") listeners.push(off);
+      } catch {
+      }
+    };
+    subscribe("agent/created");
+    subscribe("agent/disposed");
+    subscribe("tools/change");
+    return () => {
+      alive = false;
+      for (const off of listeners.splice(0)) off();
+      mcpRuntime.dispose();
+    };
+  }, "skill-manager: MCP runtime");
   let provider = null;
   const invalidate = () => {
     try {
       provider?.invalidate();
     } catch (error) {
-      warn(`skill-manager: invalidate failed: ${messageOf6(error)}`);
+      warn(`skill-manager: invalidate failed: ${messageOf8(error)}`);
     }
     try {
       ctx.emit("skills/change");
@@ -2974,15 +4246,15 @@ function apply(ctx, config = {}) {
   };
   const readSkill = async (skillName, filePath) => {
     try {
-      const { readFile: readFile6 } = await import("node:fs/promises");
-      const parsed = parseFrontmatter(await readFile6(filePath, "utf8"));
+      const { readFile: readFile7 } = await import("node:fs/promises");
+      const parsed = parseFrontmatter(await readFile7(filePath, "utf8"));
       const rawDescription = parsed.data["description"];
       const description = typeof rawDescription === "string" && rawDescription.trim() !== "" ? rawDescription.trim() : skillName;
       const rawWhenToUse = parsed.data["whenToUse"] ?? parsed.data["when-to-use"];
       const whenToUse = typeof rawWhenToUse === "string" && rawWhenToUse.trim() !== "" ? rawWhenToUse.trim() : void 0;
       return { description, whenToUse, content: parsed.body, path: filePath };
     } catch (error) {
-      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf6(error)}`);
+      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf8(error)}`);
       return void 0;
     }
   };
@@ -3000,7 +4272,7 @@ function apply(ctx, config = {}) {
         }
       );
     } catch (error) {
-      warn(`skill-manager: override provider registration failed: ${messageOf6(error)}`);
+      warn(`skill-manager: override provider registration failed: ${messageOf8(error)}`);
       provider = null;
     }
     return () => {
@@ -3037,7 +4309,21 @@ function apply(ctx, config = {}) {
       invalidate,
       warn
     });
-    const disposers = routes.map((route) => ctx.webServer.register(route));
+    const mcpRoutes = createMcpRoutes({
+      store: mcpStore,
+      storeReady: mcpReady,
+      overrides: store,
+      catalog: mcpCatalog,
+      runtime: mcpRuntime,
+      lifecycle,
+      defaultWorkspace,
+      invalidate: () => {
+        invalidate();
+        mcpRuntime.refreshVisibility();
+      },
+      warn
+    });
+    const disposers = [...routes, ...mcpRoutes].map((route) => ctx.webServer.register(route));
     return () => {
       for (const dispose of disposers.splice(0)) dispose();
     };
