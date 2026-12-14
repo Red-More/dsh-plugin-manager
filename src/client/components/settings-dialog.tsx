@@ -353,6 +353,16 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
         <p className="dsm-hint">{tt('settings.timing.file')}</p>
       </section>
 
+      {/* The MCP layer needs its own explanation: a workspace-scoped server still
+          runs, so "workspace" here means visibility rather than connection. Saying
+          that once, in the place where the two layers are already explained, is
+          better than repeating it on every row. */}
+      <section className="dsm-settingsSection">
+        <h4 className="dsm-settingsTitle">{tt('mcp.timing.title')}</h4>
+        <p className="dsm-hint">{tt('mcp.timing.live')}</p>
+        <p className="dsm-hint">{tt('mcp.timing.scope')}</p>
+      </section>
+
       <p className="dsm-hint">{tt('settings.storageHint')}</p>
     </>
   )

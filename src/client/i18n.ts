@@ -234,6 +234,119 @@ export type MessageKey =
   | 'browse.choose'
   | 'browse.empty'
   | 'browse.loading'
+  // ---- MCP module --------------------------------------------------------
+  | 'mcp.title'
+  | 'mcp.add'
+  | 'mcp.addGlobal'
+  | 'mcp.addWorkspace'
+  | 'mcp.stats.line'
+  | 'mcp.scope.all'
+  | 'mcp.scope.global'
+  | 'mcp.scope.workspace'
+  | 'mcp.transport.stdio'
+  | 'mcp.transport.http'
+  | 'mcp.row.workspaceTag'
+  | 'mcp.row.lazyTag'
+  | 'mcp.row.lazyHint'
+  | 'mcp.row.noDescription'
+  | 'mcp.row.pausedPill'
+  | 'mcp.split.enable'
+  | 'mcp.split.disable'
+  | 'mcp.split.enableWorkspace'
+  | 'mcp.split.disableWorkspace'
+  | 'mcp.statusPill.globalEnabled'
+  | 'mcp.statusPill.globalDisabled'
+  | 'mcp.statusPill.workspaceEnabled'
+  | 'mcp.statusPill.workspaceDisabled'
+  | 'mcp.action.enableGlobal'
+  | 'mcp.action.disableGlobal'
+  | 'mcp.action.enableWorkspace'
+  | 'mcp.action.disableWorkspace'
+  | 'mcp.action.test'
+  | 'mcp.action.reconnect'
+  | 'mcp.reason.failed'
+  | 'mcp.reason.paused'
+  | 'mcp.reason.unsupported'
+  | 'mcp.reason.notRunning'
+  | 'mcp.runtime.connected'
+  | 'mcp.runtime.connecting'
+  | 'mcp.runtime.reconnecting'
+  | 'mcp.runtime.failed'
+  | 'mcp.runtime.waiting'
+  | 'mcp.runtime.disabled'
+  | 'mcp.runtime.unknown'
+  | 'mcp.runtime.toolCount'
+  | 'mcp.timing.title'
+  | 'mcp.timing.live'
+  | 'mcp.timing.scope'
+  | 'mcp.list.unavailable'
+  | 'mcp.list.empty'
+  | 'mcp.list.emptyHint'
+  | 'mcp.list.emptyFiltered'
+  | 'mcp.form.create'
+  | 'mcp.form.edit'
+  | 'mcp.form.name'
+  | 'mcp.form.nameHint'
+  | 'mcp.form.description'
+  | 'mcp.form.descriptionHint'
+  | 'mcp.form.transport'
+  | 'mcp.form.stdio'
+  | 'mcp.form.http'
+  | 'mcp.form.command'
+  | 'mcp.form.commandHint'
+  | 'mcp.form.args'
+  | 'mcp.form.argsHint'
+  | 'mcp.form.env'
+  | 'mcp.form.envAdd'
+  | 'mcp.form.envHint'
+  | 'mcp.form.cwd'
+  | 'mcp.form.cwdHint'
+  | 'mcp.form.url'
+  | 'mcp.form.headers'
+  | 'mcp.form.headersAdd'
+  | 'mcp.form.headersHint'
+  | 'mcp.form.auth'
+  | 'mcp.form.authNone'
+  | 'mcp.form.authToken'
+  | 'mcp.form.authOAuth'
+  | 'mcp.form.token'
+  | 'mcp.form.tokenHint'
+  | 'mcp.form.clientId'
+  | 'mcp.form.oauthScope'
+  | 'mcp.form.toolLoading'
+  | 'mcp.form.toolLoadingEager'
+  | 'mcp.form.toolLoadingLazy'
+  | 'mcp.form.toolLoadingLazyHint'
+  | 'mcp.form.rowKey'
+  | 'mcp.form.rowValue'
+  | 'mcp.form.rowSecret'
+  | 'mcp.form.rowRemove'
+  | 'mcp.form.scope'
+  | 'mcp.form.scopeGlobal'
+  | 'mcp.form.scopeWorkspace'
+  | 'mcp.form.scopeWorkspaceHint'
+  | 'mcp.form.problem.name'
+  | 'mcp.form.problem.nameTaken'
+  | 'mcp.form.problem.command'
+  | 'mcp.form.problem.url'
+  | 'mcp.form.problem.urlInvalid'
+  | 'mcp.form.problem.token'
+  | 'mcp.form.problem.rowKey'
+  | 'mcp.form.save'
+  | 'mcp.form.saving'
+  | 'mcp.form.test'
+  | 'mcp.form.testing'
+  | 'mcp.form.testOk'
+  | 'mcp.form.testTools'
+  | 'mcp.form.testTruncated'
+  | 'mcp.form.testFailed'
+  | 'mcp.form.riskTitle'
+  | 'mcp.form.riskBody'
+  | 'mcp.form.riskAck'
+  | 'mcp.form.riskConfirm'
+  | 'mcp.delete.title'
+  | 'mcp.delete.body'
+  | 'mcp.delete.keepConfig'
 
 /** One dictionary: every key, no gaps. */
 export type Dictionary = { readonly [K in MessageKey]: string }
@@ -463,6 +576,120 @@ export const zh: Dictionary = {
   'browse.choose': '选择此文件夹',
   'browse.empty': '此文件夹下没有子目录',
   'browse.loading': '加载中',
+
+  // ---- MCP --------------------------------------------------------------
+  'mcp.title': 'MCP',
+  'mcp.add': '新建 MCP',
+  'mcp.addGlobal': '新建全局 MCP',
+  'mcp.addWorkspace': '新建工作区 MCP',
+  'mcp.stats.line': 'MCP 总数 {total} · 已启用 {enabled} · 已禁用 {disabled}',
+  'mcp.scope.all': '全部',
+  'mcp.scope.global': '全局',
+  'mcp.scope.workspace': '工作区',
+  'mcp.transport.stdio': '本地命令',
+  'mcp.transport.http': 'URL',
+  'mcp.row.workspaceTag': '工作区',
+  'mcp.row.lazyTag': '按需加载',
+  'mcp.row.lazyHint': '工具不全部下发，模型需要时再加载',
+  'mcp.row.noDescription': '（无描述）',
+  'mcp.row.pausedPill': '配置已暂停',
+  'mcp.split.enable': '启用',
+  'mcp.split.disable': '禁用',
+  'mcp.split.enableWorkspace': '启用（工作区）',
+  'mcp.split.disableWorkspace': '禁用（工作区）',
+  'mcp.statusPill.globalEnabled': '全局启用',
+  'mcp.statusPill.globalDisabled': '全局禁用',
+  'mcp.statusPill.workspaceEnabled': '当前工作区启用',
+  'mcp.statusPill.workspaceDisabled': '当前工作区禁用',
+  'mcp.action.enableGlobal': '全局启用此 MCP 服务器',
+  'mcp.action.disableGlobal': '全局禁用此 MCP 服务器',
+  'mcp.action.enableWorkspace': '仅在本工作区启用',
+  'mcp.action.disableWorkspace': '仅在本工作区禁用',
+  'mcp.action.test': '测试连接',
+  'mcp.action.reconnect': '重新连接',
+  'mcp.reason.failed': '启动或连接失败，详见上方提示',
+  'mcp.reason.paused': '该工作区的旧配置待处理，处理前所有开关暂时无效',
+  'mcp.reason.unsupported': '当前运行环境没有 MCP 客户端，无法启动服务器',
+  'mcp.reason.notRunning': '服务器未在运行，无需重新连接',
+  'mcp.runtime.connected': '已连接',
+  'mcp.runtime.connecting': '连接中',
+  'mcp.runtime.reconnecting': '重连中',
+  'mcp.runtime.failed': '连接失败',
+  'mcp.runtime.waiting': '等待授权或凭据',
+  'mcp.runtime.disabled': '未运行',
+  'mcp.runtime.unknown': '未知状态',
+  'mcp.runtime.toolCount': '{count} 个工具',
+  'mcp.timing.title': 'MCP 何时生效',
+  'mcp.timing.live': '在这里切换开关会立即写入并重新挂载，面板随即读到新状态，新的对话从一开始就使用它。已经存在的对话不会在中途的那一步改变：工具清单在每一步开始时重新捕获，所以通常从下一步起就生效；如果你希望更快，打断并重新输入指令即可。',
+  'mcp.timing.scope': '「工作区」这一层决定的是可见性：只为某个工作区启用的服务器仍然会被启动，但它的工具只在那一个工作区声明给模型，其他工作区的模型看不到这些工具，也调用不到。',
+  'mcp.list.unavailable': '当前运行环境没有 MCP 客户端服务，下面的配置会被保存，但不会启动。',
+  'mcp.list.empty': '还没有自定义 MCP 服务器',
+  'mcp.list.emptyHint': '添加一个本地命令或一个 URL，即可把它的工具接入会话。',
+  'mcp.list.emptyFiltered': '没有符合筛选条件的 MCP 服务器',
+  'mcp.form.create': '新建 MCP 服务器',
+  'mcp.form.edit': '编辑 MCP 服务器',
+  'mcp.form.name': '名称',
+  'mcp.form.nameHint': '字母、数字、- 和 _，最多 32 个字符；工具名会变成 mcp__名称__工具。',
+  'mcp.form.description': '描述',
+  'mcp.form.descriptionHint': '可选，仅用于在列表里辨认。',
+  'mcp.form.transport': '连接方式',
+  'mcp.form.stdio': '本地命令',
+  'mcp.form.http': 'URL',
+  'mcp.form.command': '启动命令',
+  'mcp.form.commandHint': '例如 npx 或 node。命令会以你的权限运行。',
+  'mcp.form.args': '参数',
+  'mcp.form.argsHint': '每行一个参数，按顺序传递。',
+  'mcp.form.env': '环境变量',
+  'mcp.form.envAdd': '添加环境变量',
+  'mcp.form.envHint': '勾选「密钥」后，值会写成凭据引用而不是明文。',
+  'mcp.form.cwd': '工作目录',
+  'mcp.form.cwdHint': '可选；留空则使用 DSH 的工作目录。',
+  'mcp.form.url': 'URL',
+  'mcp.form.headers': '请求头',
+  'mcp.form.headersAdd': '添加请求头',
+  'mcp.form.headersHint': '勾选「密钥」后，值会写成凭据引用而不是明文。',
+  'mcp.form.auth': '认证方式',
+  'mcp.form.authNone': '无',
+  'mcp.form.authToken': 'Bearer 令牌',
+  'mcp.form.authOAuth': 'OAuth',
+  'mcp.form.token': '令牌凭据名',
+  'mcp.form.tokenHint': '填写已保存的凭据名，请求会带上 Bearer 引用而不是明文。',
+  'mcp.form.clientId': 'Client ID',
+  'mcp.form.oauthScope': 'Scope',
+  'mcp.form.toolLoading': '工具加载',
+  'mcp.form.toolLoadingEager': '全部下发',
+  'mcp.form.toolLoadingLazy': '按需加载',
+  'mcp.form.toolLoadingLazyHint': '工具多时按需加载更省上下文；模型需要时会先取工具清单。',
+  'mcp.form.rowKey': '名称',
+  'mcp.form.rowValue': '值',
+  'mcp.form.rowSecret': '密钥',
+  'mcp.form.rowRemove': '删除这一行',
+  'mcp.form.scope': '保存到',
+  'mcp.form.scopeGlobal': '全局',
+  'mcp.form.scopeWorkspace': '当前工作区',
+  'mcp.form.scopeWorkspaceHint': '只在这个工作区可见；切换工作区后它会从列表里消失。',
+  'mcp.form.problem.name': '名称只能包含字母、数字、- 和 _，最多 32 个字符',
+  'mcp.form.problem.nameTaken': '已有同名的 MCP 服务器',
+  'mcp.form.problem.command': '请填写启动命令',
+  'mcp.form.problem.url': '请填写 URL',
+  'mcp.form.problem.urlInvalid': '请填写 http 或 https 地址',
+  'mcp.form.problem.token': '使用令牌认证时需要填写凭据名',
+  'mcp.form.problem.rowKey': '每一行都要填写名称',
+  'mcp.form.save': '保存',
+  'mcp.form.saving': '保存中',
+  'mcp.form.test': '测试连接',
+  'mcp.form.testing': '测试中',
+  'mcp.form.testOk': '连接成功',
+  'mcp.form.testTools': '连接成功，共 {count} 个工具',
+  'mcp.form.testTruncated': '工具列表已截断',
+  'mcp.form.testFailed': '测试失败：{message}',
+  'mcp.form.riskTitle': '运行本地命令',
+  'mcp.form.riskBody': '本地命令会以你的用户权限运行。请只添加你信任的服务器。',
+  'mcp.form.riskAck': '我了解这个命令会以我的权限运行',
+  'mcp.form.riskConfirm': '保存并运行',
+  'mcp.delete.title': '删除 MCP 服务器',
+  'mcp.delete.body': '确定删除「{name}」？它的工作区开关记录也会一并清除。',
+  'mcp.delete.keepConfig': '工作区列表里的其他配置不受影响。',
 }
 
 /** English copy. */
@@ -690,6 +917,119 @@ export const en: Dictionary = {
   'browse.choose': 'Use this folder',
   'browse.empty': 'No subfolders here',
   'browse.loading': 'Loading',
+
+  // ---- MCP --------------------------------------------------------------
+  'mcp.title': 'MCP',
+  'mcp.add': 'New MCP server',
+  'mcp.addGlobal': 'New global MCP server',
+  'mcp.addWorkspace': 'New workspace MCP server',
+  'mcp.stats.line': '{total} servers · {enabled} enabled · {disabled} disabled',
+  'mcp.scope.all': 'All',
+  'mcp.scope.global': 'Global',
+  'mcp.scope.workspace': 'Workspace',
+  'mcp.transport.stdio': 'Local command',
+  'mcp.transport.http': 'URL',
+  'mcp.row.workspaceTag': 'Workspace',
+  'mcp.row.lazyTag': 'On demand',
+  'mcp.row.lazyHint': 'Tools are not all declared up front; the model loads them when needed',
+  'mcp.row.noDescription': '(no description)',
+  'mcp.row.pausedPill': 'Configuration paused',
+  'mcp.split.enable': 'Enable',
+  'mcp.split.disable': 'Disable',
+  'mcp.split.enableWorkspace': 'Enable (workspace)',
+  'mcp.split.disableWorkspace': 'Disable (workspace)',
+  'mcp.statusPill.globalEnabled': 'Globally enabled',
+  'mcp.statusPill.globalDisabled': 'Globally disabled',
+  'mcp.statusPill.workspaceEnabled': 'Enabled in this workspace',
+  'mcp.statusPill.workspaceDisabled': 'Disabled in this workspace',
+  'mcp.action.enableGlobal': 'Enable this MCP server globally',
+  'mcp.action.disableGlobal': 'Disable this MCP server globally',
+  'mcp.action.enableWorkspace': 'Enable it in this workspace only',
+  'mcp.action.disableWorkspace': 'Disable it in this workspace only',
+  'mcp.action.test': 'Test connection',
+  'mcp.action.reconnect': 'Reconnect',
+  'mcp.reason.failed': 'Failed to start or connect; the notice above says why',
+  'mcp.reason.paused': 'This workspace has an old configuration waiting; every switch is paused until it is answered',
+  'mcp.reason.unsupported': 'This composition has no MCP client, so no server can start',
+  'mcp.reason.notRunning': 'The server is not running, so there is nothing to reconnect',
+  'mcp.runtime.connected': 'Connected',
+  'mcp.runtime.connecting': 'Connecting',
+  'mcp.runtime.reconnecting': 'Reconnecting',
+  'mcp.runtime.failed': 'Connection failed',
+  'mcp.runtime.waiting': 'Waiting for authorization or credentials',
+  'mcp.runtime.disabled': 'Not running',
+  'mcp.runtime.unknown': 'Unknown state',
+  'mcp.runtime.toolCount': '{count} tools',
+  'mcp.timing.title': 'When MCP changes take effect',
+  'mcp.timing.live': 'A switch here is written and re-mounted immediately, and the panel sees it at once; new conversations start from it. An existing conversation does not change mid-step: the tool list is captured again at the start of every step, so the new state usually applies from the next step. Interrupt and send a new instruction if you want it sooner.',
+  'mcp.timing.scope': 'The workspace layer decides visibility. A server enabled only for one workspace still runs, but its tools are declared to the model only in that workspace; models elsewhere neither see nor can call them.',  'mcp.list.unavailable': 'This composition has no MCP client service. Configurations below are still saved, but nothing will start.',
+  'mcp.list.empty': 'No custom MCP servers yet',
+  'mcp.list.emptyHint': 'Add a local command or a URL to bring its tools into your conversations.',
+  'mcp.list.emptyFiltered': 'No MCP servers match the filters',
+  'mcp.form.create': 'New MCP server',
+  'mcp.form.edit': 'Edit MCP server',
+  'mcp.form.name': 'Name',
+  'mcp.form.nameHint': 'Letters, digits, - and _, at most 32 characters; tools become mcp__name__tool.',
+  'mcp.form.description': 'Description',
+  'mcp.form.descriptionHint': 'Optional; only used to recognise the row in the list.',
+  'mcp.form.transport': 'Connection',
+  'mcp.form.stdio': 'Local command',
+  'mcp.form.http': 'URL',
+  'mcp.form.command': 'Command',
+  'mcp.form.commandHint': 'For example npx or node. The command runs with your permissions.',
+  'mcp.form.args': 'Arguments',
+  'mcp.form.argsHint': 'One argument per line, passed in order.',
+  'mcp.form.env': 'Environment',
+  'mcp.form.envAdd': 'Add variable',
+  'mcp.form.envHint': 'A row marked as a secret is stored as a credential reference, not as plain text.',
+  'mcp.form.cwd': 'Working directory',
+  'mcp.form.cwdHint': 'Optional; empty uses the DSH working directory.',
+  'mcp.form.url': 'URL',
+  'mcp.form.headers': 'Headers',
+  'mcp.form.headersAdd': 'Add header',
+  'mcp.form.headersHint': 'A row marked as a secret is stored as a credential reference, not as plain text.',
+  'mcp.form.auth': 'Authentication',
+  'mcp.form.authNone': 'None',
+  'mcp.form.authToken': 'Bearer token',
+  'mcp.form.authOAuth': 'OAuth',
+  'mcp.form.token': 'Credential name',
+  'mcp.form.tokenHint': 'Name an existing credential; the request carries a Bearer reference, not the secret.',
+  'mcp.form.clientId': 'Client ID',
+  'mcp.form.oauthScope': 'Scope',
+  'mcp.form.toolLoading': 'Tool loading',
+  'mcp.form.toolLoadingEager': 'Declare all',
+  'mcp.form.toolLoadingLazy': 'On demand',
+  'mcp.form.toolLoadingLazyHint': 'On-demand loading saves context when a server has many tools; the model fetches the list first.',
+  'mcp.form.rowKey': 'Name',
+  'mcp.form.rowValue': 'Value',
+  'mcp.form.rowSecret': 'Secret',
+  'mcp.form.rowRemove': 'Remove this row',
+  'mcp.form.scope': 'Save to',
+  'mcp.form.scopeGlobal': 'Global',
+  'mcp.form.scopeWorkspace': 'This workspace',
+  'mcp.form.scopeWorkspaceHint': 'Visible here only; switching workspace removes it from the list.',
+  'mcp.form.problem.name': 'The name may use letters, digits, - and _, at most 32 characters',
+  'mcp.form.problem.nameTaken': 'An MCP server with that name already exists',
+  'mcp.form.problem.command': 'A command is required',
+  'mcp.form.problem.url': 'A URL is required',
+  'mcp.form.problem.urlInvalid': 'Use an http or https address',
+  'mcp.form.problem.token': 'Token authentication needs a credential name',
+  'mcp.form.problem.rowKey': 'Every row needs a name',
+  'mcp.form.save': 'Save',
+  'mcp.form.saving': 'Saving',
+  'mcp.form.test': 'Test connection',
+  'mcp.form.testing': 'Testing',
+  'mcp.form.testOk': 'Connected',
+  'mcp.form.testTools': 'Connected, {count} tools',
+  'mcp.form.testTruncated': 'The tool list was truncated',
+  'mcp.form.testFailed': 'Test failed: {message}',
+  'mcp.form.riskTitle': 'Run a local command',
+  'mcp.form.riskBody': 'A local command runs with your user permissions. Only add servers you trust.',
+  'mcp.form.riskAck': 'I understand this command runs with my permissions',
+  'mcp.form.riskConfirm': 'Save and run',
+  'mcp.delete.title': 'Delete MCP server',
+  'mcp.delete.body': 'Delete "{name}"? Its workspace switch records are removed with it.',
+  'mcp.delete.keepConfig': 'Other configurations in the workspace list are unaffected.',
 }
 
 /** Values substituted into a message. */

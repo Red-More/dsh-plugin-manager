@@ -245,4 +245,45 @@ export const CSS = `
 .dsm-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
 .dsm-crumb{appearance:none;border:0;background:transparent;font:inherit;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;padding:1px 3px;border-radius:4px}
 .dsm-crumb:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+
+/* ---- MCP module ---------------------------------------------------------
+   Everything below reuses the variables defined on .dsm-view, so the two tabs
+   cannot drift apart in control height, stroke or radius. Nothing here
+   introduces a new unit or a hard-coded colour. */
+
+/* A group head that also carries one action: the collapse button keeps its own
+   full-width hit area, and the "+" sits outside it so a click on the action can
+   never be read as a click on the header. */
+.dsm-groupHeadRow{display:flex;align-items:center;gap:6px}
+.dsm-groupHeadRow .dsm-groupHead{flex:1;min-width:0}
+.dsm-groupAdd{appearance:none;flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:1px solid var(--dsm-stroke);border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;line-height:1;cursor:pointer;box-sizing:border-box}
+.dsm-groupAdd:hover{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsm-stroke-strong);color:var(--dsw-alias-label-primary)}
+
+/* The endpoint line: a command line or a URL, one line, monospaced so two
+   arguments do not read as prose. It sits between identity and description
+   because "what does this connect to" is the first question about a server. */
+.dsm-mcpEndpoint{min-width:0;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11px;line-height:15px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A paused row is still shown, but dimmed: its switches do nothing until the
+   restore question is answered, and pretending otherwise would be a lie. */
+.dsm-card[data-paused="true"]{opacity:.6}
+
+/* The argument list is one argument per line, so it is a textarea rather than a
+   row per argument: forty positional flags are a paragraph, not a form. */
+.dsm-argsArea{min-height:76px}
+
+/* Dynamic key/value rows, matching the official connectors dialog's geometry:
+   the key column is narrower than the value column, and the trailing controls
+   keep their size so the fields never jitter as rows are added. */
+.dsm-rows{display:flex;flex-direction:column;gap:6px}
+.dsm-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto auto;gap:6px;align-items:center}
+.dsm-row .dsm-input{font-size:12px;padding:5px 8px}
+.dsm-checkLabel{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;cursor:pointer}
+/* A dashed add control, so it reads as "append" rather than as a real action. */
+.dsm-dashedBtn{appearance:none;width:100%;height:28px;font:inherit;font-size:12px;border:1px dashed var(--dsm-stroke-strong);border-radius:var(--dsm-tool-radius);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;box-sizing:border-box}
+.dsm-dashedBtn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsm-dashedBtn:disabled{opacity:.5;cursor:default}
+
+/* Form problems: a list inside the error banner, which is where the official
+   connectors dialog puts them too. */
+.dsm-problemList{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px;font-size:11.5px;line-height:1.6}
 `

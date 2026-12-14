@@ -10,7 +10,7 @@
 export const API_PREFIX = '/api/dsh-plugin-manager'
 
 /** Plugin version, reported by the health route. */
-export const VERSION = '0.4.0'
+export const VERSION = '0.5.0'
 
 /**
  * Route table. The Host registers these absolute paths; the browser half calls
@@ -33,6 +33,16 @@ export const ROUTES = {
   restore: `${API_PREFIX}/restore`,
   cleanup: `${API_PREFIX}/cleanup`,
   health: `${API_PREFIX}/health`,
+
+  // The custom MCP module. It manages only servers this plugin defined itself:
+  // an official connector has no row here, so nothing under `/mcp` can reach one.
+  mcpList: `${API_PREFIX}/mcp/list`,
+  mcpSave: `${API_PREFIX}/mcp/save`,
+  mcpDelete: `${API_PREFIX}/mcp/delete`,
+  mcpSetGlobal: `${API_PREFIX}/mcp/set-global`,
+  mcpSetOverride: `${API_PREFIX}/mcp/set-override`,
+  mcpProbe: `${API_PREFIX}/mcp/probe`,
+  mcpReconnect: `${API_PREFIX}/mcp/reconnect`,
 } as const
 
 /** A kebab-case skill identity, the only form the harness accepts. */

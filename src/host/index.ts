@@ -12,14 +12,30 @@
 
 import { homedir } from 'node:os'
 import path from 'node:path'
+import {
+  MCP_FILE_NAME,
+  mcpOverrideKey,
+} from '../shared/mcp-constants.js'
 import { OVERRIDE_FILE_NAME, SETTINGS_FILE_NAME, STATE_DIR_NAME } from '../shared/constants.js'
+import type { McpServerRecord } from '../shared/mcp-types.js'
 import type { ProvidedRow } from './scan/merge.js'
 import { parseFrontmatter } from './frontmatter/index.js'
 import { createCatalog } from './catalog.js'
 import { registerOverrideProvider, type OverrideProviderHandle, type SkillBody } from './enablement/provider.js'
-import { getLoader, type HostContext } from './cordis.js'
+import {
+  getAgents,
+  getLoader,
+  getMcpClientHost,
+  getTools,
+  getWorkingDirectory,
+  type HostContext,
+} from './cordis.js'
 import { createCleanup } from './cleanup.js'
 import { createLifecycle } from './lifecycle.js'
+import { createMcpCatalog } from './mcp/catalog.js'
+import { createMcpRoutes } from './mcp/routes.js'
+import { createMcpRuntime, visibleOf } from './mcp/runtime.js'
+import { McpStore } from './mcp/store.js'
 import { createRoutes } from './routes/index.js'
 import { resolveRoots } from './scan/index.js'
 import { OverrideStore, normalizeWorkspaceRoot } from './store/override-store.js'
@@ -271,6 +287,18 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     sessionCwds,
     now: () => Date.now(),
     warn,
+    // The lifecycle purges a retired configuration by dropping its overrides. MCP
+    // definitions belong to the same configuration, so they are dropped with it:
+    // a purged workspace must not leave an orphaned server definition behind that
+    // no workspace can ever show.
+    onPurge: async (workspaceRoot: string) => {
+      try {
+        const removed = await mcpStore.deleteWorkspace(workspaceRoot)
+        if (removed > 0) await mcpRuntime.reconcile()
+      } catch (error) {
+        warn(`skill-manager: cannot drop MCP definitions of '${workspaceRoot}': ${messageOf(error)}`)
+      }
+    },
   })
 
   /**
@@ -297,6 +325,126 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     isLive,
     warn,
   })
+
+  // ------------------------------------------------------------------ MCP
+  /**
+   * Custom MCP definitions.
+   *
+   * The document lives beside the two existing ones, and the workspace layer uses
+   * the *same* override store under an `mcp:` key. That is what makes a workspace's
+   * configuration one lifecycle: the retention clock, the restore question and the
+   * purge that already exist for skills cover MCP for free, and removing a
+   * workspace retires both halves in one gesture instead of two.
+   */
+  const mcpStore = new McpStore({ filePath: path.join(dshHome, STATE_DIR_NAME, MCP_FILE_NAME) })
+  const mcpReady = mcpStore
+    .load()
+    .catch((error: unknown) => warn(`skill-manager: cannot load MCP definitions: ${messageOf(error)}`))
+
+  /** The workspace layer of one definition, read the way the catalog reads it. */
+  const mcpOverrideIn = (workspaceRoot: string, name: string): 'enabled' | 'disabled' | undefined => {
+    return store.get(workspaceRoot, mcpOverrideKey(name))
+  }
+
+  /**
+   * Whether one definition is visible in one workspace.
+   *
+   * This is the single owner of the visibility rule: the catalog, the mount set
+   * and the per-agent restriction all call it, so a row can never claim a state
+   * the runtime disagrees with. Ownership is part of the rule, which is what keeps
+   * a workspace-owned server from leaking into other workspaces.
+   */
+  const mcpVisibleIn = (record: McpServerRecord, workspaceRoot: string): boolean => {
+    const scope = normalizeWorkspaceRoot(workspaceRoot)
+    const paused = lifecycle.isPaused(scope)
+    return visibleOf(record, workspaceRoot, mcpOverrideIn(scope, record.name), paused)
+  }
+
+  /**
+   * Whether a definition must run even though its global switch is off.
+   *
+   * A workspace override can turn a globally-off server on for that workspace, and
+   * there is no per-workspace mount point, so the process still has to exist; the
+   * workspace layer is then expressed by hiding its tools everywhere else.
+   */
+  const mcpForcedAnywhere = (record: McpServerRecord): boolean => {
+    if (record.enabled) return true
+    for (const entry of mcpStore.all()) {
+      if (entry.name !== record.name) continue
+      for (const root of store.roots()) {
+        if (store.get(root.root, mcpOverrideKey(record.name)) !== 'enabled') continue
+        if (!mcpVisibleIn(record, root.root)) continue
+        return true
+      }
+    }
+    return false
+  }
+
+  const mcpRuntime = createMcpRuntime({
+    clientHost: getMcpClientHost(ctx),
+    tools: getTools(ctx),
+    agents: getAgents(ctx),
+    sessions: ctx.sessions,
+    workingDirectory: getWorkingDirectory(ctx),
+    definitions: () => mcpStore.all(),
+    visibleIn: mcpVisibleIn,
+    forcedAnywhere: mcpForcedAnywhere,
+    paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
+    warn,
+    onStateChange: () => {
+      try {
+        ctx.emit('skills/change')
+      } catch {
+        // A failed emit costs a stale cache, never the panel.
+      }
+    },
+  })
+
+  const mcpCatalog = createMcpCatalog({
+    store: mcpStore,
+    overrides: store,
+    runtime: mcpRuntime,
+    paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
+    restorable: (workspaceRoot) => lifecycle.restorable(workspaceRoot),
+    workspaces: (activeRoot) => catalog.workspaces(activeRoot),
+  })
+
+  /**
+   * Mount the definitions that are on, once the durable documents are readable.
+   *
+   * Awaiting the lifecycle pass first matters: a workspace whose configuration is
+   * paused must not have its servers mounted before the restore state is known.
+   */
+  ctx.effect(() => {
+    let alive = true
+    void Promise.all([mcpReady, lifecycleReady])
+      .then(() => {
+        if (!alive) return undefined
+        return mcpRuntime.reconcile()
+      })
+      .catch((error: unknown) => warn(`skill-manager: MCP reconcile failed: ${messageOf(error)}`))
+
+    // Agents appear and go away while the plugin is loaded, and each one carries
+    // its own tool scope; the restriction has to follow them.
+    const listeners: Array<() => void> = []
+    const subscribe = (event: string): void => {
+      try {
+        const off = ctx.on?.(event, () => mcpRuntime.refreshVisibility())
+        if (typeof off === 'function') listeners.push(off)
+      } catch {
+        // An older composition without this event simply refreshes on the next read.
+      }
+    }
+    subscribe('agent/created')
+    subscribe('agent/disposed')
+    subscribe('tools/change')
+
+    return () => {
+      alive = false
+      for (const off of listeners.splice(0)) off()
+      mcpRuntime.dispose()
+    }
+  }, 'skill-manager: MCP runtime')
 
   // -------------------------------------------------------------- provider
   let provider: OverrideProviderHandle | null = null
@@ -425,7 +573,27 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       invalidate,
       warn,
     })
-    const disposers = routes.map((route) => ctx.webServer.register(route))
+
+    // The MCP module registers its own routes under the same fence. It is wired
+    // here rather than in a second bundle because both halves share one override
+    // store and one lifecycle: a workspace's configuration is one thing to the
+    // user, so it must retire, restore and purge as one thing.
+    const mcpRoutes = createMcpRoutes({
+      store: mcpStore,
+      storeReady: mcpReady,
+      overrides: store,
+      catalog: mcpCatalog,
+      runtime: mcpRuntime,
+      lifecycle,
+      defaultWorkspace,
+      invalidate: () => {
+        invalidate()
+        mcpRuntime.refreshVisibility()
+      },
+      warn,
+    })
+
+    const disposers = [...routes, ...mcpRoutes].map((route) => ctx.webServer.register(route))
     return () => {
       for (const dispose of disposers.splice(0)) dispose()
     }

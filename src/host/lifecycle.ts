@@ -49,6 +49,15 @@ export interface LifecycleDeps {
   readonly sessionCwds: () => readonly string[]
   readonly now: () => number
   readonly warn: (message: unknown) => void
+  /**
+   * Called right before a retired configuration is dropped.
+   *
+   * The override store only knows about skill overrides; other state that belongs
+   * to the same workspace configuration — today the MCP definitions — has to be
+   * removed by whoever owns it, at the moment the configuration stops existing.
+   * An error here must not stop the purge, so it is caught by the caller.
+   */
+  readonly onPurge?: (workspaceRoot: string) => Promise<void> | void
 }
 
 /** The surface the catalog, the provider and the routes share. */
@@ -112,6 +121,22 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     return retention.enabled ? Math.max(1, retention.days) * DAY_MS : 0
   }
 
+  /** Drop one workspace's configuration, including state other owners hold. */
+  const purge = async (workspaceRoot: string): Promise<void> => {
+    // The hook runs first: another owner's state (today the MCP definitions) must
+    // go when the configuration goes, and a failure there must not keep the
+    // overrides alive. Signalling it first also means a hook that reads the
+    // override store still sees the records it is discarding.
+    if (deps.onPurge !== undefined) {
+      try {
+        await deps.onPurge(workspaceRoot)
+      } catch (error) {
+        deps.warn(`skill-manager: purge hook failed for '${workspaceRoot}': ${messageOf(error)}`)
+      }
+    }
+    await deps.store.deleteRoot(workspaceRoot)
+  }
+
   const reconcile = async (): Promise<void> => {
     const registry = await readRegistry()
     const sessions = await liveDirectories()
@@ -168,7 +193,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
 
       // Retention switched off: remove immediately, but never under a live session.
       if (retaining === 0) {
-        if (!sessions.has(key)) await deps.store.deleteRoot(record.root)
+        if (!sessions.has(key)) await purge(record.root)
         continue
       }
 
@@ -181,7 +206,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
 
       if (now - record.retiredAt < retaining) continue
       if (sessions.has(key)) continue
-      await deps.store.deleteRoot(record.root)
+      await purge(record.root)
     }
   }
 
@@ -232,7 +257,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       // the honest reading: keeping it would leave a workspace whose overrides
       // are paused (invisible) and whose writes are refused (unusable). The
       // retention clock only matters while the workspace stays unregistered.
-      await deps.store.deleteRoot(canonical)
+      await purge(canonical)
     },
   }
 }
