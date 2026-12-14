@@ -163,7 +163,7 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 75 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 74 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -197,9 +197,10 @@ Playwright 渲染该页面后截取的。
   “真正删除”之间最多差一个“下次打开”的间隔。
 - 路径按 `realpath` 归一：符号链接 / 目录联接与目标目录共享同一份配置；只有目录已不存在、
   无法解析时才回退到字面归一。
-- DSH 没有向插件暴露“工作区列表变化”的事件，因此面板在可见时每约 3 秒重读一次工作区列表
-  （以及窗口重新获得焦点时）。未被注册表记录、也没有会话在用的工作区会被直接移出选择器；
-  若它正是当前选择，面板会立刻切到一个仍然存在的工作区，不会停留在已删除的项上。
+- 右上角的选择器**只列出 GUI 工作区注册表里的项**，与会话目录无关，因此始终与左侧列表
+  一致（早期版本会把“仅被会话使用”的目录也列进去，出现左侧 2 个、选择器 3 个的情况）。
+- 面板**不做轮询**。工作区状态在每次真实读取时对齐：打开面板、切换选择器、点击刷新、
+  以及任何一次改动的回读。如果当前选中项已不存在，那次读取会直接切到一个仍然存在的工作区。
 
 ## 许可证
 

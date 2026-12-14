@@ -195,7 +195,7 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 75 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 74 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -237,11 +237,14 @@ cannot drift from what users see.
 - Paths are normalized through `realpath`: a symlink or junction shares the same
   configuration as its target; only a missing or unresolvable directory falls
   back to literal normalization.
-- DSH exposes no workspace-list change event to plugins, so the panel re-reads the
-  small workspace list about every three seconds while visible (and on window
-  focus). A workspace the registry no longer holds and no session is using leaves
-  the picker; when it was the selected one, the panel moves to a workspace that
-  still exists instead of staying on the deleted entry.
+- The header picker lists **only the GUI workspace registry**, never session
+  directories, so it always matches the list on the left (an earlier version also
+  offered session-only directories, which is how two workspaces on the left became
+  three in the picker).
+- The panel **does not poll**. Workspace state is settled on every real read:
+  opening the panel, changing the picker, pressing refresh, and any mutation's
+  read-back. If the selected workspace no longer exists, that read switches to one
+  that does.
 
 ## License
 

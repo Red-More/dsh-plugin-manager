@@ -1291,23 +1291,9 @@ test('the catalog reads overrides through a symlinked workspace', async () => {
   )
 })
 
-test('the workspace picker notices a deleted workspace', async () => {
-  const { sameWorkspaceList } = await import('../src/client/workspace-sync.js')
-  const entry = (root, registered = true) => ({ root, name: root, active: true, missing: false, registered })
-
-  assert.equal(sameWorkspaceList([entry('/a'), entry('/b')], [entry('/a'), entry('/b')]), true)
-  // A removal or a replacement forces a refetch.
-  assert.equal(sameWorkspaceList([entry('/a'), entry('/b')], [entry('/a')]), false)
-  assert.equal(sameWorkspaceList([entry('/a')], [entry('/b')]), false)
-  // A rename is not a reason to rebuild the catalog.
-  assert.equal(sameWorkspaceList([entry('/a')], [{ ...entry('/a'), name: 'renamed' }]), true)
-  // Leaving the registry is a change even while a session keeps a row for it.
-  assert.equal(sameWorkspaceList([entry('/a')], [entry('/a', false)]), false)
-})
-
 test('a deleted selection moves to a workspace that still exists', async () => {
   const { nextSelection } = await import('../src/client/workspace-sync.js')
-  const entry = (root) => ({ root, name: root, active: false, missing: false, registered: true })
+  const entry = (root) => ({ root, name: root, active: false, missing: false })
 
   // Still offered: the user's own choice is kept, even if the host resolved
   // something else for this read.
@@ -1328,7 +1314,7 @@ test('a deleted selection moves to a workspace that still exists', async () => {
   assert.equal(nextSelection('/gone', '/gone', []), '')
 })
 
-test('the picker drops a workspace the registry no longer holds', async () => {
+test('the picker lists exactly the registry workspaces, never session directories', async () => {
   const { createCatalog } = await import('../src/host/catalog.js')
   const { OverrideStore } = await import('../src/host/store/override-store.js')
   const nodePath = await import('node:path')
@@ -1336,11 +1322,13 @@ test('the picker drops a workspace the registry no longer holds', async () => {
   const store = new OverrideStore({ filePath: null })
   await store.load()
 
-  const dir = nodePath.join(process.cwd(), 'src')
-  const removed = nodePath.join(process.cwd(), 'docs')
+  const app = nodePath.join(process.cwd(), 'src')
+  const notes = nodePath.join(process.cwd(), 'docs')
+  /** A directory that only a session works in; the shell never lists it. */
+  const sessionOnly = nodePath.join(process.cwd(), 'node_modules')
 
   /** Deps with a fixed registry and live-session set. */
-  const deps = (registered, live) => ({
+  const deps = (roots, live) => ({
     dshHome: '/nonexistent-dsh-home',
     agentsHome: '/nonexistent-agents-home',
     customSkillDirs: () => [],
@@ -1348,36 +1336,41 @@ test('the picker drops a workspace the registry no longer holds', async () => {
     paused: () => false,
     restorable: () => null,
     providedRows: async () => ({ rows: [], complete: true }),
-    listWorkspaces: () => registered,
+    listWorkspaces: () => roots,
     isLive: (root) => live.includes(root),
     warn: () => {},
   })
 
-  // Both registered: the picker offers the registry rows.
-  const both = await createCatalog(
+  // The reported bug: the shell shows two workspaces, but a session living in a
+  // third directory made the picker offer three. The picker must mirror the shell.
+  const rows = await createCatalog(
     deps(
       [
-        { root: dir, name: 'src', registered: true },
-        { root: removed, name: 'docs', registered: true },
+        { root: app, name: 'app', registered: true },
+        { root: notes, name: 'Notes_App', registered: true },
+        { root: sessionOnly, name: 'node_modules', registered: false },
       ],
-      [],
+      [sessionOnly],
     ),
-  ).workspaces(removed)
-  assert.deepEqual(both.map((entry) => entry.name), ['docs', 'src'])
-  assert.equal(both[0].registered, true)
+  ).workspaces(app)
+  assert.deepEqual(
+    rows.map((entry) => entry.name),
+    ['app', 'Notes_App'],
+  )
+  assert.ok(!rows.some((entry) => entry.root === sessionOnly))
 
   // Deleted and unused: it is gone, and the root still in view does not reappear.
-  const afterDelete = await createCatalog(deps([{ root: dir, name: 'src', registered: true }], [])).workspaces(removed)
-  assert.deepEqual(afterDelete.map((entry) => entry.name), ['src'])
-  assert.ok(!afterDelete.some((entry) => entry.root === removed))
+  const afterDelete = await createCatalog(deps([{ root: notes, name: 'Notes_App', registered: true }], [])).workspaces(app)
+  assert.deepEqual(afterDelete.map((entry) => entry.name), ['Notes_App'])
+  assert.ok(!afterDelete.some((entry) => entry.root === app))
 
-  // Deleted but a live session still works there: it stays, marked unregistered,
-  // so the user can see why it is still reachable without the GUI listing it.
-  const withSession = await createCatalog(deps([{ root: dir, name: 'src', registered: true }], [removed])).workspaces(
-    removed,
-  )
-  const kept = withSession.find((entry) => entry.root === removed)
-  assert.equal(kept?.registered, false)
+  // Deleted but a live session still works there: it stays reachable so the
+  // panel does not yank the user out of a directory that is still in use.
+  const withSession = await createCatalog(
+    deps([{ root: notes, name: 'Notes_App', registered: true }], [app]),
+  ).workspaces(app)
+  const kept = withSession.find((entry) => entry.root === app)
+  assert.ok(kept !== undefined)
   assert.equal(kept?.active, true)
 })
 

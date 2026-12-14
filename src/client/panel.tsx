@@ -22,7 +22,7 @@ import { applyCommand, writesOf, type RowCommand } from './components/split-butt
 import { TabPlaceholder, TopNav } from './components/top-nav.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
 import { loadViewState, saveViewState, type ViewState } from './view-state.js'
-import { nextSelection, sameWorkspaceList } from './workspace-sync.js'
+import { nextSelection } from './workspace-sync.js'
 
 /** Which dialog is open, and for which row. */
 export type DialogState =
@@ -122,6 +122,8 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
    *
    * A different workspace is a different catalog, so the old offset would land
    * in the middle of an unrelated list; the view starts at the top again.
+   * `fill` depends on the selection, so the new workspace loads on the next
+   * render -- this is one of the read points that also settles the picker.
    */
   const selectWorkspace = useCallback((root: string): void => {
     setWorkspaceSel(root)
@@ -157,18 +159,16 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
     saveViewState({ topTab, scope, status, workspace: workspaceSel, collapsed })
   }, [topTab, scope, status, workspaceSel, collapsed])
 
-  // The panel is always scoped to exactly one workspace: the first load lets the
-  // host resolve one, then that root is adopted so the picker can never offer
-  // "all workspaces" -- a scope no override is stored against and no session
-  // reads. Only an unset selector is adopted, and only a root the payload still
-  // lists: adopting a root the user just deleted would re-select it and leave the
-  // picker showing a workspace the shell no longer has.
-  useEffect(() => {
-    if (workspaceSel !== '' || payload === undefined) return
-    const adoptable = payload.workspaces.some((entry) => entry.root === payload.workspace)
-    if (adoptable) setWorkspaceSel(payload.workspace)
-  }, [payload, workspaceSel])
-
+  /**
+   * Load the catalog for the workspace in view.
+   *
+   * Every read also settles the picker: the payload carries the workspace the
+   * host actually answered for, so a selection that no longer exists is replaced
+   * in the same pass instead of surviving as a locked row. That makes the seam
+   * between the shell and this panel get repaired wherever a read happens --
+   * opening the panel, changing the picker, pressing refresh, or a mutation
+   * reading back -- without a timer guessing when to look.
+   */
   const fill = useCallback(async (): Promise<void> => {
     generation.current += 1
     const mine = generation.current
@@ -179,6 +179,11 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
       if (mine !== generation.current) return
       setPayload(next)
       onPayload(next)
+      // The panel is always scoped to exactly one workspace: the host resolves
+      // one, and the first load adopts it so the picker can never offer "all
+      // workspaces" -- a scope no override is stored against and no session reads.
+      const settled = nextSelection(workspaceSel, next.workspace, next.workspaces)
+      if (settled !== workspaceSel && settled !== '') setWorkspaceSel(settled)
     } catch (caught) {
       if (mine !== generation.current) return
       setError(tt('list.error', { error: caught instanceof Error ? caught.message : String(caught) }))
@@ -190,57 +195,6 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   useEffect(() => {
     void fill()
   }, [fill, props.revision])
-
-  /**
-   * Keep the workspace picker in step with the shell.
-   *
-   * The shell owns the registry and gives plugins no client event for it, so the
-   * panel re-reads the small workspace list while it is visible. A workspace
-   * deleted on the left disappears from the picker and the catalog refetches; if
-   * the selection itself was deleted, the panel moves to a workspace that still
-   * exists instead of staying locked to the one that is gone.
-   */
-  useEffect(() => {
-    const POLL_MS = 3000
-    let alive = true
-    let checking = false
-
-    const check = async (): Promise<void> => {
-      if (!alive || checking) return
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
-      checking = true
-      try {
-        const answer = await api.workspaces(workspaceSel === '' ? undefined : workspaceSel)
-        if (!alive) return
-        const changed = !sameWorkspaceList(answer.workspaces, payload?.workspaces ?? [])
-        const next = nextSelection(workspaceSel, answer.workspace, answer.workspaces)
-        // A different scope is a different catalog: drop the old one first so the
-        // picker, the header counters and the rows cannot show two workspaces at
-        // once while the replacement is in flight.
-        if (next !== workspaceSel) {
-          setPayload(undefined)
-          setWorkspaceSel(next)
-          return
-        }
-        if (changed) void fill()
-      } catch {
-        // A transient read failure only delays the next tick.
-      } finally {
-        checking = false
-      }
-    }
-
-    const timer = setInterval(() => void check(), POLL_MS)
-    const onActivity = (): void => void check()
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onActivity)
-    if (typeof window !== 'undefined') window.addEventListener('focus', onActivity)
-    return () => {
-      alive = false
-      clearInterval(timer)
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onActivity)
-      if (typeof window !== 'undefined') window.removeEventListener('focus', onActivity)
-    }
-  }, [api, fill, payload?.workspaces, workspaceSel])
 
   /** Patch one row in place so a toggle does not refetch the whole catalog. */
   const patchRow = useCallback((key: string, patch: Partial<SkillRow>): void => {

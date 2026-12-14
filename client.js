@@ -2261,17 +2261,6 @@ function saveViewState(patch) {
 }
 
 // src/client/workspace-sync.ts
-function sameWorkspaceList(a, b) {
-  if (a.length !== b.length) return false;
-  for (let index = 0; index < a.length; index += 1) {
-    const left = a[index];
-    const right = b[index];
-    if (left === void 0 || right === void 0) return false;
-    if (left.root !== right.root) return false;
-    if (left.registered !== right.registered) return false;
-  }
-  return true;
-}
 function nextSelection(selection, resolved, offered) {
   const has = (root) => root !== "" && offered.some((entry) => entry.root === root);
   if (has(selection)) return selection;
@@ -2345,11 +2334,6 @@ function SkillManagerPanel(props) {
   (0, import_react10.useEffect)(() => {
     saveViewState({ topTab, scope, status, workspace: workspaceSel, collapsed });
   }, [topTab, scope, status, workspaceSel, collapsed]);
-  (0, import_react10.useEffect)(() => {
-    if (workspaceSel !== "" || payload === void 0) return;
-    const adoptable = payload.workspaces.some((entry) => entry.root === payload.workspace);
-    if (adoptable) setWorkspaceSel(payload.workspace);
-  }, [payload, workspaceSel]);
   const fill = (0, import_react10.useCallback)(async () => {
     generation.current += 1;
     const mine = generation.current;
@@ -2360,6 +2344,8 @@ function SkillManagerPanel(props) {
       if (mine !== generation.current) return;
       setPayload(next);
       onPayload(next);
+      const settled = nextSelection(workspaceSel, next.workspace, next.workspaces);
+      if (settled !== workspaceSel && settled !== "") setWorkspaceSel(settled);
     } catch (caught) {
       if (mine !== generation.current) return;
       setError(tt("list.error", { error: caught instanceof Error ? caught.message : String(caught) }));
@@ -2370,41 +2356,6 @@ function SkillManagerPanel(props) {
   (0, import_react10.useEffect)(() => {
     void fill();
   }, [fill, props.revision]);
-  (0, import_react10.useEffect)(() => {
-    const POLL_MS = 3e3;
-    let alive = true;
-    let checking = false;
-    const check = async () => {
-      if (!alive || checking) return;
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      checking = true;
-      try {
-        const answer = await api.workspaces(workspaceSel === "" ? void 0 : workspaceSel);
-        if (!alive) return;
-        const changed = !sameWorkspaceList(answer.workspaces, payload?.workspaces ?? []);
-        const next = nextSelection(workspaceSel, answer.workspace, answer.workspaces);
-        if (next !== workspaceSel) {
-          setPayload(void 0);
-          setWorkspaceSel(next);
-          return;
-        }
-        if (changed) void fill();
-      } catch {
-      } finally {
-        checking = false;
-      }
-    };
-    const timer = setInterval(() => void check(), POLL_MS);
-    const onActivity = () => void check();
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onActivity);
-    if (typeof window !== "undefined") window.addEventListener("focus", onActivity);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onActivity);
-      if (typeof window !== "undefined") window.removeEventListener("focus", onActivity);
-    };
-  }, [api, fill, payload?.workspaces, workspaceSel]);
   const patchRow = (0, import_react10.useCallback)((key, patch) => {
     setPayload((current) => {
       if (current === void 0) return current;

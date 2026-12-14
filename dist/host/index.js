@@ -1003,6 +1003,7 @@ function createCatalog(deps) {
     const seen = /* @__PURE__ */ new Set();
     const rows = [];
     for (const entry of deps.listWorkspaces()) {
+      if (!entry.registered) continue;
       const root = path5.resolve(entry.root);
       const key = root.toLowerCase();
       if (seen.has(key)) continue;
@@ -1012,8 +1013,7 @@ function createCatalog(deps) {
         root,
         name: entry.name !== "" ? entry.name : path5.basename(root) || root,
         active: key === activeRoot.toLowerCase(),
-        missing: !exists,
-        registered: entry.registered
+        missing: !exists
       });
     }
     if (!seen.has(activeRoot.toLowerCase()) && deps.isLive(activeRoot)) {
@@ -1022,8 +1022,7 @@ function createCatalog(deps) {
         root: activeRoot,
         name: path5.basename(activeRoot) || activeRoot,
         active: true,
-        missing: !exists,
-        registered: false
+        missing: !exists
       });
     }
     rows.sort((a, b) => Number(b.active) - Number(a.active));

@@ -64,9 +64,8 @@ export interface CatalogDeps {
   /**
    * Workspaces to offer in the picker, in display order.
    *
-   * `registered` distinguishes a GUI workspace from a directory that only a live
-   * session uses; the picker renders both, but only a registered one survives the
-   * user's own deletion.
+   * `registered` marks the entries the GUI registry holds; only those appear in
+   * the picker, so it always lists exactly what the shell lists on the left.
    */
   readonly listWorkspaces: () => readonly { root: string; name: string; registered: boolean }[]
   /** Whether a directory still has a live session working in it. */
@@ -94,7 +93,13 @@ export function createCatalog(deps: CatalogDeps): Catalog {
     const seen = new Set<string>()
     const rows: WorkspaceEntry[] = []
 
+    // The picker mirrors the GUI's own workspace list. Sessions are not
+    // workspaces: a session working in a directory the registry does not hold is
+    // not something the user can pick on the left, and offering it here made the
+    // drop-down disagree with the shell (two workspaces on the left, three in the
+    // picker).
     for (const entry of deps.listWorkspaces()) {
+      if (!entry.registered) continue
       const root = path.resolve(entry.root)
       const key = root.toLowerCase()
       if (seen.has(key)) continue
@@ -105,15 +110,13 @@ export function createCatalog(deps: CatalogDeps): Catalog {
         name: entry.name !== '' ? entry.name : path.basename(root) || root,
         active: key === activeRoot.toLowerCase(),
         missing: !exists,
-        registered: entry.registered,
       })
     }
 
-    // The workspace in view is offered only when something else still vouches
-    // for it: a live session working there. Re-adding it unconditionally is what
-    // kept a workspace the user had just deleted looking selected and locked --
-    // the picker could not tell "still registered" from "we are still pointed at
-    // a root that no longer exists".
+    // The workspace in view is offered only while a live session still works
+    // there. Re-adding it unconditionally is what kept a workspace the user had
+    // just deleted looking selected and locked: the picker could not tell "still
+    // registered" from "we are still pointed at a root that no longer exists".
     if (!seen.has(activeRoot.toLowerCase()) && deps.isLive(activeRoot)) {
       const exists = await stat(activeRoot).then((info) => info.isDirectory()).catch(() => false)
       rows.unshift({
@@ -121,7 +124,6 @@ export function createCatalog(deps: CatalogDeps): Catalog {
         name: path.basename(activeRoot) || activeRoot,
         active: true,
         missing: !exists,
-        registered: false,
       })
     }
 
