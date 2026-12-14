@@ -163,7 +163,7 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 71 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 75 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -197,8 +197,9 @@ Playwright 渲染该页面后截取的。
   “真正删除”之间最多差一个“下次打开”的间隔。
 - 路径按 `realpath` 归一：符号链接 / 目录联接与目标目录共享同一份配置；只有目录已不存在、
   无法解析时才回退到字面归一。
-- DSH 没有向插件暴露“工作区列表变化”的事件，因此面板在可见时每约 4 秒重读一次工作区列表
-  （以及窗口重新获得焦点时），左侧删除工作区后右上角的选择器会在数秒内跟随。
+- DSH 没有向插件暴露“工作区列表变化”的事件，因此面板在可见时每约 3 秒重读一次工作区列表
+  （以及窗口重新获得焦点时）。未被注册表记录、也没有会话在用的工作区会被直接移出选择器；
+  若它正是当前选择，面板会立刻切到一个仍然存在的工作区，不会停留在已删除的项上。
 
 ## 许可证
 

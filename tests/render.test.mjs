@@ -65,7 +65,7 @@ function payload() {
   return {
     complete: true,
     workspace: '/work/app',
-    workspaces: [{ root: '/work/app', name: 'app', active: true, missing: false }],
+    workspaces: [{ root: '/work/app', name: 'app', active: true, missing: false, registered: true }],
     stats: { total: 1, enabled: 1, disabled: 0 },
     warnings: [],
     restorable: null,

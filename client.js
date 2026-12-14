@@ -2268,8 +2268,15 @@ function sameWorkspaceList(a, b) {
     const right = b[index];
     if (left === void 0 || right === void 0) return false;
     if (left.root !== right.root) return false;
+    if (left.registered !== right.registered) return false;
   }
   return true;
+}
+function nextSelection(selection, resolved, offered) {
+  const has = (root) => root !== "" && offered.some((entry) => entry.root === root);
+  if (has(selection)) return selection;
+  if (has(resolved)) return resolved;
+  return offered[0]?.root ?? "";
 }
 
 // src/client/panel.tsx
@@ -2340,7 +2347,8 @@ function SkillManagerPanel(props) {
   }, [topTab, scope, status, workspaceSel, collapsed]);
   (0, import_react10.useEffect)(() => {
     if (workspaceSel !== "" || payload === void 0) return;
-    setWorkspaceSel(payload.workspace);
+    const adoptable = payload.workspaces.some((entry) => entry.root === payload.workspace);
+    if (adoptable) setWorkspaceSel(payload.workspace);
   }, [payload, workspaceSel]);
   const fill = (0, import_react10.useCallback)(async () => {
     generation.current += 1;
@@ -2363,7 +2371,7 @@ function SkillManagerPanel(props) {
     void fill();
   }, [fill, props.revision]);
   (0, import_react10.useEffect)(() => {
-    const POLL_MS = 4e3;
+    const POLL_MS = 3e3;
     let alive = true;
     let checking = false;
     const check = async () => {
@@ -2373,12 +2381,14 @@ function SkillManagerPanel(props) {
       try {
         const answer = await api.workspaces(workspaceSel === "" ? void 0 : workspaceSel);
         if (!alive) return;
-        if (sameWorkspaceList(answer.workspaces, payload?.workspaces ?? [])) return;
-        if (workspaceSel !== "" && !answer.workspaces.some((entry) => entry.root === workspaceSel)) {
-          setWorkspaceSel("");
+        const changed = !sameWorkspaceList(answer.workspaces, payload?.workspaces ?? []);
+        const next = nextSelection(workspaceSel, answer.workspace, answer.workspaces);
+        if (next !== workspaceSel) {
+          setPayload(void 0);
+          setWorkspaceSel(next);
           return;
         }
-        void fill();
+        if (changed) void fill();
       } catch {
       } finally {
         checking = false;

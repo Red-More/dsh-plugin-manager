@@ -926,10 +926,11 @@ function parseDocument(text) {
   const roots = [];
   for (const entry of Array.isArray(document.roots) ? document.roots : []) {
     if (typeof entry !== "object" || entry === null) continue;
-    const { root, title, registeredAt, retiredAt, promptedAt } = entry;
+    const { root, workspaceId, title, registeredAt, retiredAt, promptedAt } = entry;
     if (typeof root !== "string" || root === "") continue;
     roots.push({
       root,
+      ...typeof workspaceId === "string" && workspaceId !== "" ? { workspaceId } : {},
       ...typeof title === "string" && title !== "" ? { title } : {},
       ...isStamp(registeredAt) ? { registeredAt } : {},
       ...isStamp(retiredAt) ? { retiredAt } : {},
@@ -1011,12 +1012,19 @@ function createCatalog(deps) {
         root,
         name: entry.name !== "" ? entry.name : path5.basename(root) || root,
         active: key === activeRoot.toLowerCase(),
-        missing: !exists
+        missing: !exists,
+        registered: entry.registered
       });
     }
-    if (!seen.has(activeRoot.toLowerCase())) {
+    if (!seen.has(activeRoot.toLowerCase()) && deps.isLive(activeRoot)) {
       const exists = await stat3(activeRoot).then((info) => info.isDirectory()).catch(() => false);
-      rows.unshift({ root: activeRoot, name: path5.basename(activeRoot) || activeRoot, active: true, missing: !exists });
+      rows.unshift({
+        root: activeRoot,
+        name: path5.basename(activeRoot) || activeRoot,
+        active: true,
+        missing: !exists,
+        registered: false
+      });
     }
     rows.sort((a, b) => Number(b.active) - Number(a.active));
     return rows;
@@ -1404,6 +1412,13 @@ function createLifecycle(deps) {
         const patch = {};
         if (record.registeredAt === void 0) patch.registeredAt = now;
         if (live.title !== void 0 && live.title !== record.title) patch.title = live.title;
+        if (live.id !== void 0 && live.id !== record.workspaceId) {
+          if (record.workspaceId !== void 0) {
+            patch.retiredAt = record.retiredAt ?? now;
+            patch.promptedAt = null;
+          }
+          patch.workspaceId = live.id;
+        }
         if (Object.keys(patch).length > 0) await deps.store.updateRoot(record.root, patch);
         continue;
       }
@@ -2385,7 +2400,8 @@ function apply(ctx, config = {}) {
         if (typeof workspace.path !== "string" || workspace.path === "") continue;
         rows.push({
           root: workspace.path,
-          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path11.basename(workspace.path)
+          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path11.basename(workspace.path),
+          ...typeof workspace.id === "string" && workspace.id !== "" ? { id: workspace.id } : {}
         });
       }
     } catch (error) {
@@ -2396,19 +2412,31 @@ function apply(ctx, config = {}) {
   const listWorkspaces = () => {
     const rows = [];
     const seen = /* @__PURE__ */ new Set();
-    const push = (root, name2) => {
+    const push = (root, name2, registered) => {
       if (typeof root !== "string" || root === "") return;
       const key = root.replace(/[\\/]+$/, "").toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
-      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path11.basename(root) });
+      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path11.basename(root), registered });
     };
-    for (const entry of registryEntries()) push(entry.root, entry.name);
+    for (const entry of registryEntries()) push(entry.root, entry.name, true);
     try {
-      for (const session of ctx.sessions?.list() ?? []) push(session.header?.cwd, void 0);
+      for (const session of ctx.sessions?.list() ?? []) push(session.header?.cwd, void 0, false);
     } catch {
     }
     return rows;
+  };
+  const isLive = (workspaceRoot) => {
+    const wanted = normalizeWorkspaceRoot(workspaceRoot);
+    try {
+      for (const session of ctx.sessions?.list() ?? []) {
+        const cwd = session.header?.cwd;
+        if (typeof cwd !== "string" || cwd === "") continue;
+        if (normalizeWorkspaceRoot(cwd) === wanted) return true;
+      }
+    } catch {
+    }
+    return false;
   };
   const newestSessionCwd = () => {
     let best = null;
@@ -2476,7 +2504,11 @@ function apply(ctx, config = {}) {
   const lifecycle = createLifecycle({
     store,
     settings: settingsStore,
-    registry: () => registryEntries().map((entry) => ({ root: entry.root, title: entry.name })),
+    registry: () => registryEntries().map((entry) => ({
+      root: entry.root,
+      title: entry.name,
+      ...entry.id !== void 0 ? { id: entry.id } : {}
+    })),
     sessionCwds,
     now: () => Date.now(),
     warn
@@ -2492,6 +2524,7 @@ function apply(ctx, config = {}) {
     restorable: (workspaceRoot) => lifecycle.restorable(workspaceRoot),
     providedRows,
     listWorkspaces,
+    isLive,
     warn
   });
   let provider = null;
@@ -2548,7 +2581,9 @@ function apply(ctx, config = {}) {
   ctx.effect(() => {
     const off = ctx.on?.("domain/changed", (payload) => {
       const domain = payload?.domain;
-      if (domain === "workspace") invalidate();
+      if (domain !== "workspace") return;
+      invalidate();
+      void lifecycle.run();
     });
     return () => {
       if (typeof off === "function") off();

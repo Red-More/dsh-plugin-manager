@@ -22,7 +22,7 @@ import { createCleanup } from './cleanup.js'
 import { createLifecycle } from './lifecycle.js'
 import { createRoutes } from './routes/index.js'
 import { resolveRoots } from './scan/index.js'
-import { OverrideStore } from './store/override-store.js'
+import { OverrideStore, normalizeWorkspaceRoot } from './store/override-store.js'
 import { SettingsStore } from './store/settings-store.js'
 import { chooseDefaultWorkspace } from './workspace-choice.js'
 
@@ -107,14 +107,15 @@ export function apply(ctx: HostContext, config: Config = {}): void {
 
   // ------------------------------------------------------------- workspaces
   /** Registered workspaces, in the GUI's display order. */
-  const registryEntries = (): Array<{ root: string; name: string }> => {
-    const rows: Array<{ root: string; name: string }> = []
+  const registryEntries = (): Array<{ root: string; name: string; id?: string }> => {
+    const rows: Array<{ root: string; name: string; id?: string }> = []
     try {
       for (const workspace of ctx.workspaceRegistry?.list() ?? []) {
         if (typeof workspace.path !== 'string' || workspace.path === '') continue
         rows.push({
           root: workspace.path,
           name: typeof workspace.title === 'string' && workspace.title !== '' ? workspace.title : path.basename(workspace.path),
+          ...(typeof workspace.id === 'string' && workspace.id !== '' ? { id: workspace.id } : {}),
         })
       }
     } catch (error) {
@@ -128,25 +129,42 @@ export function apply(ctx: HostContext, config: Config = {}): void {
    * shows, so it is the correct source: a workspace exists whether or not a
    * session is currently open in it. Sessions are only a supplement.
    */
-  const listWorkspaces = (): Array<{ root: string; name: string }> => {
-    const rows: Array<{ root: string; name: string }> = []
+  const listWorkspaces = (): Array<{ root: string; name: string; registered: boolean }> => {
+    const rows: Array<{ root: string; name: string; registered: boolean }> = []
     const seen = new Set<string>()
 
-    const push = (root: unknown, name: unknown): void => {
+    const push = (root: unknown, name: unknown, registered: boolean): void => {
       if (typeof root !== 'string' || root === '') return
       const key = root.replace(/[\\/]+$/, '').toLowerCase()
       if (seen.has(key)) return
       seen.add(key)
-      rows.push({ root, name: typeof name === 'string' && name !== '' ? name : path.basename(root) })
+      rows.push({ root, name: typeof name === 'string' && name !== '' ? name : path.basename(root), registered })
     }
 
-    for (const entry of registryEntries()) push(entry.root, entry.name)
+    // Registry rows come first: the GUI project list is what the picker offers,
+    // and `registered` is what lets a deleted workspace actually disappear.
+    for (const entry of registryEntries()) push(entry.root, entry.name, true)
     try {
-      for (const session of ctx.sessions?.list() ?? []) push(session.header?.cwd, undefined)
+      for (const session of ctx.sessions?.list() ?? []) push(session.header?.cwd, undefined, false)
     } catch {
       // Session enumeration is best effort; registry rows stand on their own.
     }
     return rows
+  }
+
+  /** Whether a directory still has a live session working in it. */
+  const isLive = (workspaceRoot: string): boolean => {
+    const wanted = normalizeWorkspaceRoot(workspaceRoot)
+    try {
+      for (const session of ctx.sessions?.list() ?? []) {
+        const cwd = session.header?.cwd
+        if (typeof cwd !== 'string' || cwd === '') continue
+        if (normalizeWorkspaceRoot(cwd) === wanted) return true
+      }
+    } catch {
+      // A composition without sessions vouches for nothing.
+    }
+    return false
   }
 
   /**
@@ -244,7 +262,12 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   const lifecycle = createLifecycle({
     store,
     settings: settingsStore,
-    registry: () => registryEntries().map((entry) => ({ root: entry.root, title: entry.name })),
+    registry: () =>
+      registryEntries().map((entry) => ({
+        root: entry.root,
+        title: entry.name,
+        ...(entry.id !== undefined ? { id: entry.id } : {}),
+      })),
     sessionCwds,
     now: () => Date.now(),
     warn,
@@ -271,6 +294,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     restorable: (workspaceRoot) => lifecycle.restorable(workspaceRoot),
     providedRows,
     listWorkspaces,
+    isLive,
     warn,
   })
 
@@ -349,7 +373,14 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   ctx.effect(() => {
     const off = ctx.on?.('domain/changed', (payload: unknown) => {
       const domain = (payload as { domain?: unknown } | null)?.domain
-      if (domain === 'workspace') invalidate()
+      if (domain !== 'workspace') return
+      invalidate()
+      // Reconcile immediately rather than waiting for the next panel read. The
+      // retention clock must be stamped while the workspace is still absent: if
+      // it is deleted and re-created within one polling interval, a lazily
+      // reconciled registry never observes the gap and the restore question would
+      // never be raised.
+      void lifecycle.run()
     })
     return () => {
       if (typeof off === 'function') off()

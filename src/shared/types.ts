@@ -128,6 +128,16 @@ export interface WorkspaceEntry {
   readonly active: boolean
   /** The registered directory no longer exists on disk. */
   readonly missing: boolean
+  /**
+   * Whether the GUI workspace registry still holds this workspace.
+   *
+   * False means the row was reconstructed from a live session directory (or, as
+   * a last resort, from the workspace in view). A registry deletion is therefore
+   * visible as a transition to `false` (or to absence), which is what lets the
+   * picker drop a workspace the shell has already removed instead of keeping it
+   * selected and locked forever.
+   */
+  readonly registered: boolean
 }
 
 /** One source group in the catalog. */

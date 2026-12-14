@@ -35,6 +35,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export interface RegistryWorkspace {
   readonly root: string
   readonly title?: string
+  /** The registry's stable id, when it exposes one. */
+  readonly id?: string
 }
 
 /** What the lifecycle needs from its host. */
@@ -136,9 +138,27 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
         const patch: {
           registeredAt?: number
           title?: string
+          workspaceId?: string
+          retiredAt?: number | null
+          promptedAt?: number | null
         } = {}
         if (record.registeredAt === undefined) patch.registeredAt = now
         if (live.title !== undefined && live.title !== record.title) patch.title = live.title
+
+        // Re-registration detection. Deleting a workspace and creating one at the
+        // same path yields a new registry id; a lazily reconciled registry can
+        // easily miss the gap in between (delete and re-create within one polling
+        // interval), in which case `retiredAt` was never stamped and the restore
+        // question would never be asked. A changed id proves the round trip, so
+        // the retirement is recorded retroactively.
+        if (live.id !== undefined && live.id !== record.workspaceId) {
+          if (record.workspaceId !== undefined) {
+            patch.retiredAt = record.retiredAt ?? now
+            patch.promptedAt = null
+          }
+          patch.workspaceId = live.id
+        }
+
         if (Object.keys(patch).length > 0) await deps.store.updateRoot(record.root, patch)
         continue
       }

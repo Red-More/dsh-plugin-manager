@@ -22,7 +22,7 @@ import { applyCommand, writesOf, type RowCommand } from './components/split-butt
 import { TabPlaceholder, TopNav } from './components/top-nav.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
 import { loadViewState, saveViewState, type ViewState } from './view-state.js'
-import { sameWorkspaceList } from './workspace-sync.js'
+import { nextSelection, sameWorkspaceList } from './workspace-sync.js'
 
 /** Which dialog is open, and for which row. */
 export type DialogState =
@@ -160,11 +160,13 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   // The panel is always scoped to exactly one workspace: the first load lets the
   // host resolve one, then that root is adopted so the picker can never offer
   // "all workspaces" -- a scope no override is stored against and no session
-  // reads. Only an unset selector is adopted; a user choice is never reverted
-  // while its own payload is still in flight.
+  // reads. Only an unset selector is adopted, and only a root the payload still
+  // lists: adopting a root the user just deleted would re-select it and leave the
+  // picker showing a workspace the shell no longer has.
   useEffect(() => {
     if (workspaceSel !== '' || payload === undefined) return
-    setWorkspaceSel(payload.workspace)
+    const adoptable = payload.workspaces.some((entry) => entry.root === payload.workspace)
+    if (adoptable) setWorkspaceSel(payload.workspace)
   }, [payload, workspaceSel])
 
   const fill = useCallback(async (): Promise<void> => {
@@ -195,10 +197,11 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
    * The shell owns the registry and gives plugins no client event for it, so the
    * panel re-reads the small workspace list while it is visible. A workspace
    * deleted on the left disappears from the picker and the catalog refetches; if
-   * the selection itself was deleted, the host picks a new default.
+   * the selection itself was deleted, the panel moves to a workspace that still
+   * exists instead of staying locked to the one that is gone.
    */
   useEffect(() => {
-    const POLL_MS = 4000
+    const POLL_MS = 3000
     let alive = true
     let checking = false
 
@@ -209,13 +212,17 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
       try {
         const answer = await api.workspaces(workspaceSel === '' ? undefined : workspaceSel)
         if (!alive) return
-        if (sameWorkspaceList(answer.workspaces, payload?.workspaces ?? [])) return
-        // The selection itself is gone: clear it so the host picks a new default.
-        if (workspaceSel !== '' && !answer.workspaces.some((entry) => entry.root === workspaceSel)) {
-          setWorkspaceSel('')
+        const changed = !sameWorkspaceList(answer.workspaces, payload?.workspaces ?? [])
+        const next = nextSelection(workspaceSel, answer.workspace, answer.workspaces)
+        // A different scope is a different catalog: drop the old one first so the
+        // picker, the header counters and the rows cannot show two workspaces at
+        // once while the replacement is in flight.
+        if (next !== workspaceSel) {
+          setPayload(undefined)
+          setWorkspaceSel(next)
           return
         }
-        void fill()
+        if (changed) void fill()
       } catch {
         // A transient read failure only delays the next tick.
       } finally {

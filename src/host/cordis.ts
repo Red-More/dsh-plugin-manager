@@ -63,6 +63,15 @@ export interface WebServerService {
 export interface WorkspaceRecordLike {
   readonly path: string
   readonly title: string
+  /**
+   * The registry's stable id for this workspace.
+   *
+   * Deleting and re-creating a workspace at the same path yields a new id, which
+   * is the only reliable way to notice that a path was re-added rather than never
+   * removed: a reconciliation pass that only ever sees the final state cannot
+   * distinguish the two.
+   */
+  readonly id?: string | undefined
 }
 
 /** The workspace registry service (`ctx.workspaceRegistry`). */

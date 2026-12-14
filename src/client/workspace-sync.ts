@@ -30,6 +30,34 @@ export function sameWorkspaceList(a: readonly WorkspaceEntry[], b: readonly Work
     const right = b[index]
     if (left === undefined || right === undefined) return false
     if (left.root !== right.root) return false
+    // A workspace leaving the registry is a change worth acting on even while a
+    // live session keeps a row for it: the picker must stop offering it as a
+    // GUI workspace.
+    if (left.registered !== right.registered) return false
   }
   return true
+}
+
+/**
+ * Choose the workspace the panel should be scoped to after a refresh.
+ *
+ * Keeps the current selection when the answer still offers it; otherwise falls
+ * back to the host's resolution, and finally to the first offered row. A
+ * selection the registry dropped is never kept: that is exactly the stale,
+ * locked row this check exists to remove.
+ *
+ * @param selection - the workspace currently selected.
+ * @param resolved - the workspace the host resolved for this read.
+ * @param offered - the workspaces the host is offering.
+ * @returns the root to select, or an empty string when nothing is offered.
+ */
+export function nextSelection(
+  selection: string,
+  resolved: string,
+  offered: readonly WorkspaceEntry[],
+): string {
+  const has = (root: string): boolean => root !== '' && offered.some((entry) => entry.root === root)
+  if (has(selection)) return selection
+  if (has(resolved)) return resolved
+  return offered[0]?.root ?? ''
 }

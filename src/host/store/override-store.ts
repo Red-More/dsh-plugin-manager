@@ -30,6 +30,14 @@ const FORMAT_VERSION = 2
 export interface RootRecord {
   /** The workspace root, as it was first recorded. */
   readonly root: string
+  /**
+   * The registry id this root was last registered under.
+   *
+   * Deleting a workspace and re-creating it at the same path produces a new id.
+   * Comparing ids is therefore how re-registration is detected even when no
+   * reconciliation pass ever observed the directory as absent.
+   */
+  readonly workspaceId?: string
   /** The GUI title at the last reconciliation. */
   readonly title?: string
   /** When the root was first (or last) seen in the workspace registry. */
@@ -42,6 +50,7 @@ export interface RootRecord {
 
 /** A root patch; a null member clears the field. */
 export interface RootPatch {
+  readonly workspaceId?: string | null
   readonly title?: string | null
   readonly registeredAt?: number | null
   readonly retiredAt?: number | null
@@ -66,6 +75,7 @@ interface StoredDocument {
   }>
   roots?: Array<{
     root: string
+    workspaceId?: string
     title?: string
     registeredAt?: number
     retiredAt?: number
@@ -488,10 +498,11 @@ function parseDocument(text: string): ParsedDocument {
   const roots: RootRecord[] = []
   for (const entry of Array.isArray(document.roots) ? (document.roots as unknown[]) : []) {
     if (typeof entry !== 'object' || entry === null) continue
-    const { root, title, registeredAt, retiredAt, promptedAt } = entry as Record<string, unknown>
+    const { root, workspaceId, title, registeredAt, retiredAt, promptedAt } = entry as Record<string, unknown>
     if (typeof root !== 'string' || root === '') continue
     roots.push({
       root,
+      ...(typeof workspaceId === 'string' && workspaceId !== '' ? { workspaceId } : {}),
       ...(typeof title === 'string' && title !== '' ? { title } : {}),
       ...(isStamp(registeredAt) ? { registeredAt } : {}),
       ...(isStamp(retiredAt) ? { retiredAt } : {}),

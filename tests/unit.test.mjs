@@ -506,6 +506,7 @@ test('a rebuilt row keeps the source group it came from', async () => {
     restorable: () => null,
     providedRows: async () => ({ rows: [], complete: true }),
     listWorkspaces: () => [],
+    isLive: () => false,
     warn: () => {},
   })
 
@@ -802,6 +803,7 @@ test('a leftover record whose file is gone becomes a stale row', async () => {
     restorable: () => null,
     providedRows: async () => ({ rows: [], complete: true }),
     listWorkspaces: () => [],
+    isLive: () => false,
     warn: () => {},
   })
 
@@ -909,6 +911,63 @@ test('a retired workspace ages out, pauses on re-registration and restores', asy
   assert.equal(store.all().length, 0)
 })
 
+test('re-creating a workspace at the same path raises the restore question', async () => {
+  const { createLifecycle } = await import('../src/host/lifecycle.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const DAY = 86_400_000
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  await store.set('/work/app', 'alpha', 'disabled', { description: 'Alpha' })
+
+  const settings = new SettingsStore({ filePath: null })
+  await settings.load()
+  await settings.update({ retention: { enabled: true, days: 7 } })
+
+  const state = { roots: [{ root: '/work/app', id: 'id-1' }], now: 10 * DAY }
+  const lifecycle = createLifecycle({
+    store,
+    settings,
+    registry: () => state.roots,
+    sessionCwds: () => [],
+    now: () => state.now,
+    warn: () => {},
+  })
+
+  // First sighting: registered under id-1, nothing to restore.
+  await lifecycle.run()
+  assert.equal(lifecycle.restorable('/work/app'), null)
+  assert.equal(store.rootOf('/work/app')?.workspaceId, 'id-1')
+
+  // The critical case: deleted and re-created at the same path between two
+  // reconciliations, so no pass ever observed the directory as absent. The new
+  // registry id is the only evidence of the round trip, and it must be enough to
+  // raise the question -- otherwise a user who re-adds the same folder is never
+  // offered their old settings back.
+  state.roots = [{ root: '/work/app', id: 'id-2' }]
+  await lifecycle.run()
+
+  const pending = lifecycle.restorable('/work/app')
+  assert.ok(pending !== null, 'the restore question must be raised')
+  assert.equal(pending.prompted, false)
+  assert.equal(pending.remainingDays, 7)
+  assert.equal(lifecycle.isPaused('/work/app'), true)
+  assert.equal(store.rootOf('/work/app')?.workspaceId, 'id-2')
+
+  // Restoring keeps the overrides and stops asking.
+  await lifecycle.decide('/work/app', true)
+  assert.equal(lifecycle.restorable('/work/app'), null)
+  assert.equal(lifecycle.isPaused('/work/app'), false)
+  assert.equal(store.get('/work/app', 'alpha'), 'disabled')
+
+  // A rename does not look like a re-creation: the id is unchanged, so no
+  // question is raised a second time.
+  state.roots = [{ root: '/work/app', id: 'id-2', title: 'Renamed' }]
+  await lifecycle.run()
+  assert.equal(lifecycle.restorable('/work/app'), null)
+})
+
 test('declining a restore drops the old configuration instead of pausing forever', async () => {
   const { createLifecycle } = await import('../src/host/lifecycle.js')
   const { OverrideStore } = await import('../src/host/store/override-store.js')
@@ -1008,6 +1067,7 @@ test('the catalog pauses overrides and reports a pending restore', async () => {
     store,
     providedRows: async () => ({ rows: [], complete: true }),
     listWorkspaces: () => [],
+    isLive: () => false,
     warn: () => {},
   }
 
@@ -1219,6 +1279,7 @@ test('the catalog reads overrides through a symlinked workspace', async () => {
     restorable: () => null,
     providedRows: async () => ({ rows: [], complete: true }),
     listWorkspaces: () => [],
+    isLive: () => false,
     warn: () => {},
   })
 
@@ -1232,7 +1293,7 @@ test('the catalog reads overrides through a symlinked workspace', async () => {
 
 test('the workspace picker notices a deleted workspace', async () => {
   const { sameWorkspaceList } = await import('../src/client/workspace-sync.js')
-  const entry = (root) => ({ root, name: root, active: true, missing: false })
+  const entry = (root, registered = true) => ({ root, name: root, active: true, missing: false, registered })
 
   assert.equal(sameWorkspaceList([entry('/a'), entry('/b')], [entry('/a'), entry('/b')]), true)
   // A removal or a replacement forces a refetch.
@@ -1240,4 +1301,202 @@ test('the workspace picker notices a deleted workspace', async () => {
   assert.equal(sameWorkspaceList([entry('/a')], [entry('/b')]), false)
   // A rename is not a reason to rebuild the catalog.
   assert.equal(sameWorkspaceList([entry('/a')], [{ ...entry('/a'), name: 'renamed' }]), true)
+  // Leaving the registry is a change even while a session keeps a row for it.
+  assert.equal(sameWorkspaceList([entry('/a')], [entry('/a', false)]), false)
+})
+
+test('a deleted selection moves to a workspace that still exists', async () => {
+  const { nextSelection } = await import('../src/client/workspace-sync.js')
+  const entry = (root) => ({ root, name: root, active: false, missing: false, registered: true })
+
+  // Still offered: the user's own choice is kept, even if the host resolved
+  // something else for this read.
+  assert.equal(nextSelection('/b', '/a', [entry('/a'), entry('/b')]), '/b')
+
+  // Deleted: a selection that is no longer offered is never returned, because
+  // keeping it is exactly the stale, locked picker this guards against.
+  assert.equal(nextSelection('/gone', '/a', [entry('/a'), entry('/b')]), '/a')
+
+  // The host resolution wins over "first row" when it is still offered.
+  assert.equal(nextSelection('/gone', '/b', [entry('/a'), entry('/b')]), '/b')
+
+  // Neither the selection nor the resolution survives: fall back to what is left.
+  assert.equal(nextSelection('/gone', '/also-gone', [entry('/a')]), '/a')
+
+  // Nothing is offered at all: the panel stays unresolvable rather than pointing
+  // at a workspace that does not exist.
+  assert.equal(nextSelection('/gone', '/gone', []), '')
+})
+
+test('the picker drops a workspace the registry no longer holds', async () => {
+  const { createCatalog } = await import('../src/host/catalog.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const nodePath = await import('node:path')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+
+  const dir = nodePath.join(process.cwd(), 'src')
+  const removed = nodePath.join(process.cwd(), 'docs')
+
+  /** Deps with a fixed registry and live-session set. */
+  const deps = (registered, live) => ({
+    dshHome: '/nonexistent-dsh-home',
+    agentsHome: '/nonexistent-agents-home',
+    customSkillDirs: () => [],
+    store,
+    paused: () => false,
+    restorable: () => null,
+    providedRows: async () => ({ rows: [], complete: true }),
+    listWorkspaces: () => registered,
+    isLive: (root) => live.includes(root),
+    warn: () => {},
+  })
+
+  // Both registered: the picker offers the registry rows.
+  const both = await createCatalog(
+    deps(
+      [
+        { root: dir, name: 'src', registered: true },
+        { root: removed, name: 'docs', registered: true },
+      ],
+      [],
+    ),
+  ).workspaces(removed)
+  assert.deepEqual(both.map((entry) => entry.name), ['docs', 'src'])
+  assert.equal(both[0].registered, true)
+
+  // Deleted and unused: it is gone, and the root still in view does not reappear.
+  const afterDelete = await createCatalog(deps([{ root: dir, name: 'src', registered: true }], [])).workspaces(removed)
+  assert.deepEqual(afterDelete.map((entry) => entry.name), ['src'])
+  assert.ok(!afterDelete.some((entry) => entry.root === removed))
+
+  // Deleted but a live session still works there: it stays, marked unregistered,
+  // so the user can see why it is still reachable without the GUI listing it.
+  const withSession = await createCatalog(deps([{ root: dir, name: 'src', registered: true }], [removed])).workspaces(
+    removed,
+  )
+  const kept = withSession.find((entry) => entry.root === removed)
+  assert.equal(kept?.registered, false)
+  assert.equal(kept?.active, true)
+})
+
+test('deleting, re-selecting and re-creating a workspace through the routes', async () => {
+  const { createCatalog } = await import('../src/host/catalog.js')
+  const { createLifecycle } = await import('../src/host/lifecycle.js')
+  const { createRoutes } = await import('../src/host/routes/index.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const { ROUTES } = await import('../src/shared/constants.js')
+  const nodePath = await import('node:path')
+  const { Readable } = await import('node:stream')
+  const DAY = 86_400_000
+
+  const appRoot = nodePath.join(process.cwd(), 'src')
+  const otherRoot = nodePath.join(process.cwd(), 'docs')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  await store.set(appRoot, 'ghost-skill', 'disabled', { description: 'Ghost', source: 'global-dsh' })
+
+  const settings = new SettingsStore({ filePath: null })
+  await settings.load()
+  await settings.update({ retention: { enabled: true, days: 7 } })
+
+  // One mutable world: the registry, the live sessions, and the clock.
+  const world = {
+    roots: [
+      { root: appRoot, name: 'app', id: 'id-a' },
+      { root: otherRoot, name: 'docs', id: 'id-d' },
+    ],
+    live: [],
+    now: 10 * DAY,
+  }
+
+  const lifecycle = createLifecycle({
+    store,
+    settings,
+    registry: () => world.roots,
+    sessionCwds: () => world.live,
+    now: () => world.now,
+    warn: () => {},
+  })
+
+  const catalog = createCatalog({
+    dshHome: '/nonexistent-dsh-home',
+    agentsHome: '/nonexistent-agents-home',
+    customSkillDirs: () => [],
+    store,
+    paused: (root) => lifecycle.isPaused(root),
+    restorable: (root) => lifecycle.restorable(root),
+    providedRows: async () => ({ rows: [], complete: true }),
+    listWorkspaces: () =>
+      world.roots.map((entry) => ({ root: entry.root, name: entry.name, registered: true })),
+    isLive: (root) => world.live.includes(root),
+    warn: () => {},
+  })
+
+  const routes = createRoutes({
+    catalog,
+    store,
+    storeReady: Promise.resolve(),
+    settingsStore: settings,
+    settingsReady: Promise.resolve(),
+    lifecycle,
+    cleanup: { report: async () => ({}), remove: async () => ({ removed: 0 }) },
+    dshHome: '/nonexistent-dsh',
+    agentsHome: '/nonexistent-agents',
+    defaultWorkspace: () => world.roots[0]?.root ?? process.cwd(),
+    invalidate: () => {},
+    warn: () => {},
+  })
+
+  /** Call one route with an optional query string. */
+  const call = async (path, query = '') => {
+    const route = routes.find((entry) => entry.path === path)
+    assert.ok(route, `route ${path} is registered`)
+    const request = Object.assign(Readable.from([]), { method: 'GET', url: `${path}${query}` })
+    const response = {
+      status: 0,
+      payload: '',
+      writeHead(status) {
+        this.status = status
+      },
+      end(text) {
+        this.payload = text ?? ''
+      },
+    }
+    await route.handler(request, response)
+    return { status: response.status, body: JSON.parse(response.payload) }
+  }
+
+  const listFor = (root) => call(ROUTES.list, `?workspace=${encodeURIComponent(root)}`)
+
+  // Seen once: the app workspace is registered, so there is nothing to restore.
+  await lifecycle.run()
+  const initial = await listFor(appRoot)
+  assert.equal(initial.body.restorable, null)
+  assert.equal(initial.body.groups.flatMap((group) => group.skills)[0].name, 'ghost-skill')
+
+  // Deleted in the shell while it is the selected workspace. The picker must stop
+  // offering it, and the panel must be able to move to a workspace that remains.
+  world.roots = [{ root: otherRoot, name: 'docs', id: 'id-d' }]
+  const afterDelete = await call(ROUTES.workspaces, `?workspace=${encodeURIComponent(appRoot)}`)
+  assert.deepEqual(
+    afterDelete.body.workspaces.map((entry) => entry.root),
+    [otherRoot],
+  )
+
+  // Re-created at the same path (new registry id) before any pass observed the
+  // gap: the old configuration must still be offered back.
+  world.roots = [
+    { root: otherRoot, name: 'docs', id: 'id-d' },
+    { root: appRoot, name: 'app', id: 'id-a2' },
+  ]
+  const afterRecreate = await listFor(appRoot)
+  assert.ok(afterRecreate.body.restorable !== null, 'the restore banner must appear')
+  assert.equal(afterRecreate.body.restorable.remainingDays, 7)
+  // Paused until answered: the old override is not silently in force again.
+  assert.deepEqual(afterRecreate.body.groups, [])
+  assert.equal(afterRecreate.body.restorable.prompted, false)
 })

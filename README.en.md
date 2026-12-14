@@ -195,7 +195,7 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 71 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 75 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -238,9 +238,10 @@ cannot drift from what users see.
   configuration as its target; only a missing or unresolvable directory falls
   back to literal normalization.
 - DSH exposes no workspace-list change event to plugins, so the panel re-reads the
-  small workspace list about every four seconds while visible (and on window
-  focus); a workspace deleted on the left disappears from the header picker within
-  a few seconds.
+  small workspace list about every three seconds while visible (and on window
+  focus). A workspace the registry no longer holds and no session is using leaves
+  the picker; when it was the selected one, the panel moves to a workspace that
+  still exists instead of staying on the deleted entry.
 
 ## License
 

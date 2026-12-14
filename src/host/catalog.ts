@@ -61,7 +61,16 @@ export interface CatalogDeps {
   readonly restorable: (workspaceRoot: string) => RestorableInfo | null
   /** Provider rows for a workspace (bundled / extension skills). */
   readonly providedRows: (workspaceRoot: string) => Promise<{ rows: readonly ProvidedRow[]; complete: boolean }>
-  readonly listWorkspaces: () => readonly { root: string; name: string }[]
+  /**
+   * Workspaces to offer in the picker, in display order.
+   *
+   * `registered` distinguishes a GUI workspace from a directory that only a live
+   * session uses; the picker renders both, but only a registered one survives the
+   * user's own deletion.
+   */
+  readonly listWorkspaces: () => readonly { root: string; name: string; registered: boolean }[]
+  /** Whether a directory still has a live session working in it. */
+  readonly isLive: (workspaceRoot: string) => boolean
   readonly warn: (message: string) => void
 }
 
@@ -96,12 +105,24 @@ export function createCatalog(deps: CatalogDeps): Catalog {
         name: entry.name !== '' ? entry.name : path.basename(root) || root,
         active: key === activeRoot.toLowerCase(),
         missing: !exists,
+        registered: entry.registered,
       })
     }
 
-    if (!seen.has(activeRoot.toLowerCase())) {
+    // The workspace in view is offered only when something else still vouches
+    // for it: a live session working there. Re-adding it unconditionally is what
+    // kept a workspace the user had just deleted looking selected and locked --
+    // the picker could not tell "still registered" from "we are still pointed at
+    // a root that no longer exists".
+    if (!seen.has(activeRoot.toLowerCase()) && deps.isLive(activeRoot)) {
       const exists = await stat(activeRoot).then((info) => info.isDirectory()).catch(() => false)
-      rows.unshift({ root: activeRoot, name: path.basename(activeRoot) || activeRoot, active: true, missing: !exists })
+      rows.unshift({
+        root: activeRoot,
+        name: path.basename(activeRoot) || activeRoot,
+        active: true,
+        missing: !exists,
+        registered: false,
+      })
     }
 
     rows.sort((a, b) => Number(b.active) - Number(a.active))
