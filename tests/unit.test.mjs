@@ -1200,6 +1200,7 @@ test('load reports the duplicate entries it collapsed', async () => {
 
 test('every declared route is mounted', async () => {
   const { createRoutes } = await import('../src/host/routes/index.js')
+  const { createMcpRoutes } = await import('../src/host/mcp/routes.js')
   const { ROUTES } = await import('../src/shared/constants.js')
 
   // Handlers are closures; only the table matters here.
@@ -1218,7 +1219,29 @@ test('every declared route is mounted', async () => {
     warn: () => {},
   })
 
-  const mounted = new Set(routes.map((entry) => entry.path))
+  // The MCP module has its own table, for the same reason it has its own module:
+  // install never touches the catalog, and an MCP write never touches a skill.
+  const mcpRoutes = createMcpRoutes({
+    store: { has: () => false, get: () => undefined, all: () => [], save: async () => ({ ok: false }) },
+    storeReady: Promise.resolve(),
+    overrides: {},
+    catalog: {},
+    runtime: {
+      available: () => false,
+      info: () => ({ state: 'disabled', toolCount: 0, lastError: null, tools: [] }),
+      reconcile: async () => {},
+      restart: async () => {},
+      probe: async () => ({}),
+      refreshVisibility: () => {},
+      dispose: () => {},
+    },
+    lifecycle: { run: async () => {}, isPaused: () => false, restorable: () => null, decide: async () => {} },
+    defaultWorkspace: () => '/work/app',
+    invalidate: () => {},
+    warn: () => {},
+  })
+
+  const mounted = new Set([...routes, ...mcpRoutes].map((entry) => entry.path))
   for (const path of Object.values(ROUTES)) assert.ok(mounted.has(path), `missing route ${path}`)
 })
 

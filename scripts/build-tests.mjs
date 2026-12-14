@@ -11,7 +11,14 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-const suites = ['unit.test.mjs', 'render.test.mjs']
+const suites = [
+  'unit.test.mjs',
+  'render.test.mjs',
+  'mcp.unit.test.mjs',
+  'mcp.render.test.mjs',
+  'mcp.e2e.test.mjs',
+  'mcp.runtime.test.mjs',
+]
 
 for (const suite of suites) {
   const outfile = path.join(root, 'dist-test', suite.replace(/\.mjs$/, '.mjs'))
