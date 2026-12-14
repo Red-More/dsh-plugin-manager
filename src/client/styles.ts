@@ -192,6 +192,12 @@ export const CSS = `
 .dsm-cleanLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-cleanConfirm{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover)}
 .dsm-cleanPaths{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:2px;max-height:96px;overflow-y:auto;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
+/* Retained configurations: one row per removed workspace, path first. */
+.dsm-retiredList{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.dsm-retiredRow{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover)}
+.dsm-retiredPath{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsm-retiredMeta{font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.dsm-retiredNames{font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-input,.dsm-textarea{font:inherit;font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);outline:none;box-sizing:border-box;width:100%}
 .dsm-input:focus,.dsm-textarea:focus{border-color:var(--dsw-alias-label-secondary)}
 .dsm-days{width:64px;flex:none}

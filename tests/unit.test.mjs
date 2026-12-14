@@ -1493,3 +1493,119 @@ test('deleting, re-selecting and re-creating a workspace through the routes', as
   assert.deepEqual(afterRecreate.body.groups, [])
   assert.equal(afterRecreate.body.restorable.prompted, false)
 })
+
+test('a read route drops the cache so an outside edit becomes visible', async () => {
+  const { createCatalog } = await import('../src/host/catalog.js')
+  const { createRoutes } = await import('../src/host/routes/index.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const { ROUTES } = await import('../src/shared/constants.js')
+  const { Readable } = await import('node:stream')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  const settings = new SettingsStore({ filePath: null })
+  await settings.load()
+
+  // A catalog whose content changes without the plugin being told: exactly the
+  // case that made the refresh button look dead.
+  let skill = 'alpha'
+  let invalidations = 0
+  const catalog = createCatalog({
+    dshHome: '/nonexistent', agentsHome: '/nonexistent',
+    customSkillDirs: () => [], store,
+    paused: () => false, restorable: () => null,
+    providedRows: async () => ({
+      rows: [{ name: skill, description: 'D', whenToUse: null, path: '/s/SKILL.md', dir: '/s', source: 'builtin',
+        provider: 'p', modelInvocable: true, userInvocable: true }],
+      complete: true,
+    }),
+    listWorkspaces: () => [{ root: '/work/app', name: 'app', registered: true }],
+    isLive: () => false,
+    warn: () => {},
+  })
+
+  const routes = createRoutes({
+    catalog, store, storeReady: Promise.resolve(),
+    settingsStore: settings, settingsReady: Promise.resolve(),
+    lifecycle: { run: async () => {}, isPaused: () => false, restorable: () => null, decide: async () => {} },
+    cleanup: { report: async () => ({}), remove: async () => ({ removed: 0 }) },
+    dshHome: '/nonexistent', agentsHome: '/nonexistent',
+    defaultWorkspace: () => '/work/app',
+    invalidate: () => { invalidations += 1 },
+    warn: () => {},
+  })
+
+  const listNames = async () => {
+    const route = routes.find((entry) => entry.path === ROUTES.list)
+    const request = Object.assign(Readable.from([]), { method: 'GET', url: `${ROUTES.list}?workspace=${encodeURIComponent('/work/app')}` })
+    const response = { status: 0, payload: '', writeHead(s) { this.status = s }, end(t) { this.payload = t ?? '' } }
+    await route.handler(request, response)
+    return JSON.parse(response.payload).groups.flatMap((group) => group.skills).map((row) => row.name)
+  }
+
+  assert.deepEqual(await listNames(), ['alpha'])
+  assert.ok(invalidations >= 1, 'the read asks the host to drop its cache')
+
+  // The file changed on disk; the very next read must show it.
+  skill = 'renamed-alpha'
+  assert.deepEqual(await listNames(), ['renamed-alpha'])
+})
+
+test('an active session sees a toggle on its next read', async () => {
+  const { registerOverrideProvider } = await import('../src/host/enablement/provider.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+
+  let provider
+  registerOverrideProvider(
+    { skills: { registerProvider: (create) => { provider = create({ signal: new AbortController().signal, invalidate: () => {} }); return () => {} } } },
+    { store, readSkill: async () => null, homes: () => [], paused: () => false, ready: Promise.resolve(), warn: () => {} },
+  )
+
+  const cwd = '/work/app'
+  // A running session asks on its own boundaries; nothing is cached per session,
+  // so the answer tracks the store at the moment of each ask.
+  assert.deepEqual(await provider.list({ cwd }), [])
+
+  await store.set(cwd, 'alpha', 'disabled', { description: 'Alpha' })
+  assert.deepEqual((await provider.list({ cwd })).map((c) => c.name), ['alpha'])
+
+  await store.set(cwd, 'alpha', 'default')
+  assert.deepEqual(await provider.list({ cwd }), [])
+})
+
+test('the cleanup report lists every retained configuration with its contents', async () => {
+  const { createCleanup } = await import('../src/host/cleanup.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const nodePath = await import('node:path')
+  const DAY = 86_400_000
+  const now = 100 * DAY
+  // Roots are stored resolved, so compare against the resolved spellings.
+  const a = nodePath.resolve('/gone/a')
+  const b = nodePath.resolve('/gone/b')
+
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  await store.set(a, 'alpha', 'disabled', { description: 'A' })
+  await store.set(a, 'beta', 'enabled', { description: 'B' })
+  await store.updateRoot(a, { retiredAt: now - 2 * DAY, title: 'a' })
+  await store.set(b, 'gamma', 'disabled', { description: 'G' })
+  await store.updateRoot(b, { retiredAt: now - 6 * DAY, title: 'b' })
+
+  const settings = new SettingsStore({ filePath: null })
+  await settings.load()
+  const report = await createCleanup({ store, settings, now: () => now }).report()
+
+  // Every retained path is listed, not just counted.
+  assert.equal(report.retired.length, 2)
+  const first = report.retired.find((entry) => entry.root === a)
+  assert.equal(first.records, 2)
+  assert.deepEqual([...first.names].sort(), ['alpha', 'beta'])
+  assert.equal(first.remainingDays, 5)
+  const second = report.retired.find((entry) => entry.root === b)
+  assert.equal(second.remainingDays, 1)
+})

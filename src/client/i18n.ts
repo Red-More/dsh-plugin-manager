@@ -74,6 +74,7 @@ export type MessageKey =
   | 'settings.cleanup.staleSkills'
   | 'settings.cleanup.retired'
   | 'settings.cleanup.retiredHint'
+  | 'settings.cleanup.retiredEntry'
   | 'settings.cleanup.collapsed'
   | 'settings.cleanup.none'
   | 'settings.cleanup.run'
@@ -81,6 +82,9 @@ export type MessageKey =
   | 'settings.cleanup.confirmHint'
   | 'settings.cleanup.more'
   | 'settings.cleanup.done'
+  | 'settings.timing'
+  | 'settings.timing.live'
+  | 'settings.timing.file'
   // notices
   | 'notice.disable.title'
   | 'notice.disable.global'
@@ -253,7 +257,8 @@ export const zh: Dictionary = {
   'settings.cleanup.missingRoots': '目录已不存在：{roots} 个路径 / {records} 条配置',
   'settings.cleanup.staleSkills': '技能文件已不存在：{skills} 个技能 / {records} 条配置',
   'settings.cleanup.retired': '待回收（保留中）：{roots} 个路径',
-  'settings.cleanup.retiredHint': '到期且没有会话使用这些目录后自动删除。',
+  'settings.cleanup.retiredHint': '到期且没有会话使用这些目录后自动删除；工作区重新注册时会询问是否恢复。',
+  'settings.cleanup.retiredEntry': '剩余 {days} 天 · {records} 条配置',
   'settings.cleanup.collapsed': '加载时合并了 {count} 条重复记录。',
   'settings.cleanup.none': '没有需要清理的记录。',
   'settings.cleanup.run': '清理',
@@ -261,6 +266,9 @@ export const zh: Dictionary = {
   'settings.cleanup.confirmHint': '将删除 {count} 条记录：',
   'settings.cleanup.more': '…以及另外 {count} 条',
   'settings.cleanup.done': '已清理 {count} 条记录。',
+  'settings.timing': '配置何时生效',
+  'settings.timing.live': '在这里切换启用状态会立即写入。该目录下正在运行的会话无需重启：模型在下一轮（或长回合的下一步）重新读取技能清单时就会看到新状态。',
+  'settings.timing.file': '如果技能文件是在面板之外被修改或删除的，点刷新、切换页面或重新进入技能管理即可重新扫描；扫描结果不依赖旧缓存。',
 
   'notice.disable.title': '工作区禁用的效果',
   'notice.disable.global': '全局禁用只关闭模型调用，仍可在输入框用 /技能名 手动调用。',
@@ -271,9 +279,9 @@ export const zh: Dictionary = {
 
   'restore.title': '恢复工作区配置？',
   'restore.body': '这个工作区的旧技能配置还在保留期内，还剩 {days} 天；到期后会自动删除。',
-  'restore.hint': '恢复后旧配置立即生效；放弃则删除旧配置，工作区按当前状态继续。',
+  'restore.hint': '恢复后旧配置立即生效；放弃会永久删除这些配置（不进回收站），工作区按当前状态继续。',
   'restore.confirm': '恢复',
-  'restore.discard': '放弃',
+  'restore.discard': '放弃并删除',
   'restore.banner': '该工作区的旧配置待处理（还剩 {days} 天）：',
 
   'group.workspace-dsh': '当前工作区 .dsh/skills',
@@ -431,7 +439,8 @@ export const en: Dictionary = {
   'settings.cleanup.missingRoots': 'Directory is gone: {roots} paths / {records} records',
   'settings.cleanup.staleSkills': 'Skill file is gone: {skills} skills / {records} records',
   'settings.cleanup.retired': 'Awaiting cleanup (retained): {roots} paths',
-  'settings.cleanup.retiredHint': 'Deleted automatically once the window passes and no session uses these directories.',
+  'settings.cleanup.retiredHint': 'Deleted automatically once the window passes and no session uses these directories; re-registering the workspace asks whether to restore them.',
+  'settings.cleanup.retiredEntry': '{days} days left · {records} records',
   'settings.cleanup.collapsed': 'Collapsed {count} duplicate records while loading.',
   'settings.cleanup.none': 'Nothing to clean up.',
   'settings.cleanup.run': 'Clean up',
@@ -439,6 +448,9 @@ export const en: Dictionary = {
   'settings.cleanup.confirmHint': 'This deletes {count} records:',
   'settings.cleanup.more': '…and {count} more',
   'settings.cleanup.done': 'Removed {count} records.',
+  'settings.timing': 'When changes take effect',
+  'settings.timing.live': 'A toggle here is written immediately. A session already running in that directory needs no restart: it sees the new state the next time it reads the skill roster — the next turn, or the next step of a long turn.',
+  'settings.timing.file': 'If a skill file was changed or deleted outside this panel, press refresh, switch page, or re-enter the skill manager to rescan; the result never comes from a stale cache.',
 
   'notice.disable.title': 'What workspace disable does',
   'notice.disable.global': 'A global disable only turns off model invocation; /name still works.',
@@ -449,9 +461,9 @@ export const en: Dictionary = {
 
   'restore.title': 'Restore this workspace configuration?',
   'restore.body': 'The old skill configuration for this workspace is still inside its retention window, {days} days left before it is deleted.',
-  'restore.hint': 'Restoring re-activates the old configuration; discarding deletes it and keeps the workspace as it is now.',
+  'restore.hint': 'Restoring re-activates the old configuration; discarding deletes it permanently (no trash) and keeps the workspace as it is now.',
   'restore.confirm': 'Restore',
-  'restore.discard': 'Discard',
+  'restore.discard': 'Discard and delete',
   'restore.banner': 'This workspace has an old configuration waiting ({days} days left):',
 
   'group.workspace-dsh': 'Workspace .dsh/skills',

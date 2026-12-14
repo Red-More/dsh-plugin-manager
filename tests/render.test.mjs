@@ -275,6 +275,11 @@ test('the settings form offers the starting-workspace rule', () => {
   assert.ok(html.includes('60 天'))
   assert.ok(html.includes('type="number"'))
   assert.ok(html.includes('不提供永久保留'))
+  // The timing section states when a change reaches a running session, so the
+  // behaviour is documented in the UI instead of being folklore.
+  assert.ok(html.includes('配置何时生效'))
+  assert.ok(html.includes('下一轮'))
+  assert.ok(html.includes('重新扫描'))
 })
 
 /** A configuration waiting for a restore answer. */
@@ -313,7 +318,7 @@ test('the cleanup section reports what it would delete', () => {
   const report = {
     missingRoots: [{ root: '/gone/a', records: 2 }],
     staleSkills: [{ root: '/live/b', name: 'gamma', path: '/live/b/gamma/SKILL.md' }],
-    retired: [{ root: '/live/c', title: 'c', remainingDays: 5 }],
+    retired: [{ root: '/live/c', title: 'c', remainingDays: 5, records: 2, names: ['alpha', 'beta'] }],
     collapsed: 1,
   }
   const html = renderToStaticMarkup(
@@ -322,6 +327,10 @@ test('the cleanup section reports what it would delete', () => {
   assert.ok(html.includes('目录已不存在：1 个路径 / 2 条配置'))
   assert.ok(html.includes('技能文件已不存在：1 个技能 / 1 条配置'))
   assert.ok(html.includes('待回收（保留中）：1 个路径'))
+  // Every retained configuration is listed, not just counted: the path, the
+  // days left and what it holds.
+  assert.ok(html.includes('剩余 5 天 · 2 条配置'))
+  assert.ok(html.includes('alpha, beta'))
   assert.ok(html.includes('加载时合并了 1 条重复记录'))
   // Every non-empty category offers the action.
   assert.ok(html.includes('>清理<'))

@@ -195,7 +195,7 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 74 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 77 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -241,10 +241,19 @@ cannot drift from what users see.
   directories, so it always matches the list on the left (an earlier version also
   offered session-only directories, which is how two workspaces on the left became
   three in the picker).
-- The panel **does not poll**. Workspace state is settled on every real read:
-  opening the panel, changing the picker, pressing refresh, and any mutation's
-  read-back. If the selected workspace no longer exists, that read switches to one
-  that does.
+- The panel **does not poll**. Every "read the truth" entry point triggers a full
+  refresh: opening or re-entering the skill manager, switching pages inside the
+  panel (拓展 / MCP / 技能 / 智能体), switching the source filter (全部 / 全局 /
+  工作区 / 拓展 / 内置), changing the workspace, pressing refresh, and any
+  mutation's read-back. If the selected workspace no longer exists, that read
+  switches to one that does. The scroll offset resets only on a workspace change;
+  page switches and re-entry keep the remembered position.
+- **When a change takes effect**: a toggle in the panel is written immediately. A
+  session already running in that directory needs no restart — it sees the new
+  state when the model next reads the skill roster, i.e. the next turn or the next
+  step of a long turn. A skill file changed outside the panel is picked up by
+  pressing refresh, switching page, or re-entering the panel; a read never serves
+  a stale cache.
 
 ## License
 

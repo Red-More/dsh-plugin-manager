@@ -1336,7 +1336,14 @@ function createCleanup(deps) {
       if (root.retiredAt === void 0) continue;
       const days = retention.enabled ? Math.max(1, retention.days) : 0;
       const remainingDays = Math.max(0, Math.ceil((root.retiredAt + days * DAY_MS - now) / DAY_MS));
-      retired.push({ root: root.root, title: root.title ?? null, remainingDays });
+      const held = deps.store.recordsFor(root.root);
+      retired.push({
+        root: root.root,
+        title: root.title ?? null,
+        remainingDays,
+        records: held.length,
+        names: held.map((record) => record.name)
+      });
     }
     return { missingRoots, staleSkills, retired };
   };
@@ -1949,6 +1956,7 @@ function createRoutes(deps) {
   };
   const list = wrap(async (_request, response, url) => {
     await deps.settingsReady;
+    deps.invalidate();
     await deps.lifecycle.run();
     const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
     await deps.storeReady;
@@ -1956,6 +1964,7 @@ function createRoutes(deps) {
   });
   const workspaces = wrap(async (_request, response, url) => {
     await deps.settingsReady;
+    deps.invalidate();
     const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
     writeJson(response, 200, {
       workspace,

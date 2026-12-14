@@ -52,7 +52,14 @@ export interface RouteDeps {
   readonly agentsHome: string
   /** The workspace the panel is showing, before an explicit override. */
   readonly defaultWorkspace: () => string
-  /** Tell the registry the catalog changed. */
+  /**
+   * Drop every skill cache and tell observers the catalog changed.
+   *
+   * `/list` and `/workspaces` are the panel's "read the truth now" calls: the
+   * user pressed refresh, switched page, or came back to the panel. Serving the
+   * discovery cached at some earlier moment is what made the refresh button look
+   * dead whenever the change happened outside this plugin.
+   */
   readonly invalidate: () => void
   readonly warn: (message: unknown) => void
 }
@@ -107,6 +114,9 @@ export function createRoutes(deps: RouteDeps): Route[] {
 
   const list = wrap(async (_request, response, url) => {
     await deps.settingsReady
+    // A list call is a request for the current state, not the last one this
+    // process happened to compute: drop the discovery cache first.
+    deps.invalidate()
     // Lazy lifecycle pass: retirement, purge and restore state are current by
     // the time the payload leaves.
     await deps.lifecycle.run()
@@ -117,6 +127,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
 
   const workspaces = wrap(async (_request, response, url) => {
     await deps.settingsReady
+    deps.invalidate()
     const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, 'workspace'))
     writeJson(response, 200, {
       workspace,

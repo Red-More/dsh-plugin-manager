@@ -114,7 +114,17 @@ export function createCleanup(deps: CleanupDeps): Cleanup {
       if (root.retiredAt === undefined) continue
       const days = retention.enabled ? Math.max(1, retention.days) : 0
       const remainingDays = Math.max(0, Math.ceil((root.retiredAt + days * DAY_MS - now) / DAY_MS))
-      retired.push({ root: root.root, title: root.title ?? null, remainingDays })
+      // Name what the configuration actually holds: "2 workspaces retained" is
+      // not actionable, but "these two paths, these skills, this many days left"
+      // is what lets a user decide whether to wait for it or clean it up.
+      const held = deps.store.recordsFor(root.root)
+      retired.push({
+        root: root.root,
+        title: root.title ?? null,
+        remainingDays,
+        records: held.length,
+        names: held.map((record) => record.name),
+      })
     }
 
     return { missingRoots, staleSkills, retired }

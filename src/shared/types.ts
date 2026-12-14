@@ -202,7 +202,12 @@ export interface StaleSkill {
 export interface RetiredRoot {
   readonly root: string
   readonly title: string | null
+  /** Whole days left before it is deleted; zero on the last day. */
   readonly remainingDays: number
+  /** How many skill overrides this configuration still holds. */
+  readonly records: number
+  /** The skill names it holds, so the list is readable without opening the file. */
+  readonly names: readonly string[]
 }
 
 /** `GET /cleanup` response. */

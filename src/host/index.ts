@@ -301,6 +301,27 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   // -------------------------------------------------------------- provider
   let provider: OverrideProviderHandle | null = null
 
+  /**
+   * Drop every discovery cache so the next read re-observes the filesystem.
+   *
+   * Two caches decide what a read returns, and they need different calls:
+   *
+   * - this plugin's provider is dropped by its own `control.invalidate()`, which
+   *   is what `provider?.invalidate()` does;
+   * - the skill registry's per-workspace candidate cache is only dropped inside
+   *   its `invalidateCache()`, which bumps an internal revision; the
+   *   `skills/change` emission only *notifies* observers and does not clear it.
+   *
+   * So a read that must show the truth calls both. Skipping the provider call is
+   * exactly why a skill edited outside the panel stayed invisible and the refresh
+   * button looked dead.
+   *
+   * Effect on a live session: a change made here reaches a session working in that
+   * directory at its **next skill catalog read**, which is the next turn (or the
+   * next step of a long turn): the model receives the skill roster as part of its
+   * prompt each step instead of holding the one it started with. Overrides live in
+   * memory, so a running session needs no reload to pick them up.
+   */
   const invalidate = (): void => {
     try {
       provider?.invalidate()

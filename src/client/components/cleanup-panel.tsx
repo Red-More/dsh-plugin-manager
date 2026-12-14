@@ -140,6 +140,28 @@ export function CleanupSection({ report, busy, done, error, tt, onRun }: Cleanup
               <span className="dsm-cleanLabel">{tt('settings.cleanup.retired', { roots: retired.length })}</span>
             </div>
             <p className="dsm-hint">{tt('settings.cleanup.retiredHint')}</p>
+            {retired.length === 0 ? null : (
+              <ul className="dsm-retiredList">
+                {retired.map((entry) => (
+                  <li key={entry.root} className="dsm-retiredRow">
+                    <span className="dsm-retiredPath" title={entry.root}>
+                      {entry.title ?? entry.root}
+                    </span>
+                    <span className="dsm-retiredMeta">
+                      {tt('settings.cleanup.retiredEntry', {
+                        days: entry.remainingDays,
+                        records: entry.records,
+                      })}
+                    </span>
+                    {entry.names.length === 0 ? null : (
+                      <span className="dsm-retiredNames" title={entry.names.join(', ')}>
+                        {entry.names.join(', ')}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           {missing.length === 0 && stale.length === 0 ? (
             <p className="dsm-hint">{tt('settings.cleanup.none')}</p>

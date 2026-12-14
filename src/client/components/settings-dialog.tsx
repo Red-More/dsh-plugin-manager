@@ -220,6 +220,12 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
 
       {props.cleanup}
 
+      <section className="dsm-settingsSection">
+        <h4 className="dsm-settingsTitle">{tt('settings.timing')}</h4>
+        <p className="dsm-hint">{tt('settings.timing.live')}</p>
+        <p className="dsm-hint">{tt('settings.timing.file')}</p>
+      </section>
+
       <p className="dsm-hint">{tt('settings.storageHint')}</p>
     </>
   )

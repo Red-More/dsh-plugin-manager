@@ -81,10 +81,26 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   /** Whether the restore question is on screen, and whether an answer is in flight. */
   const [restoreOpen, setRestoreOpen] = useState(false)
   const [restoreBusy, setRestoreBusy] = useState(false)
-  /** A root whose question was already dismissed this session. */
-  const dismissedRestore = useRef<string | null>(null)
+  /**
+   * The retirement instant already answered or dismissed in this session.
+   *
+   * Keyed by `retiredAt`, not by root: every re-registration stamps a new
+   * retirement instant, so a fresh delete-and-re-create always asks again, while
+   * the same pending question is never reopened twice.
+   */
+  const handledRetirement = useRef<number | null>(null)
 
   const generation = useRef(0)
+  /**
+   * The workspace in view, readable from a stable callback.
+   *
+   * `fill` must not change identity when the selection changes: it is the single
+   * read path, and an identity change would re-run every effect that lists it
+   * (fetching twice per switch) or force those effects to omit it (fetching not
+   * at all). Reading the ref keeps one stable function that always sees the
+   * current selection.
+   */
+  const selected = useRef(initialView.workspace)
   /** The list offset to restore, then the last one seen. */
   const remembered = useRef(initialView.scrollTop)
   const listNode = useRef<HTMLDivElement | null>(null)
@@ -94,13 +110,17 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   const restorable = payload?.restorable ?? null
 
   /**
-   * Ask once per registration: the question opens automatically unless this
-   * session already dismissed it, and it stops once the user answered.
+   * Ask on every re-registration.
+   *
+   * Restoring or discarding is the user's decision, so the dialog is not
+   * suppressible by closing it: closing only postpones, and the banner keeps the
+   * choice reachable. The one thing that stops the dialog reopening is having
+   * already handled that exact retirement in this session.
    */
   useEffect(() => {
     setRestoreBusy(false)
-    if (restorable === null || restorable.prompted) return
-    if (dismissedRestore.current === restorable.root) return
+    if (restorable === null) return
+    if (handledRetirement.current === restorable.retiredAt) return
     setRestoreOpen(true)
   }, [restorable])
 
@@ -121,15 +141,23 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
    * Switch the workspace in view.
    *
    * A different workspace is a different catalog, so the old offset would land
-   * in the middle of an unrelated list; the view starts at the top again.
-   * `fill` depends on the selection, so the new workspace loads on the next
-   * render -- this is one of the read points that also settles the picker.
+   * in the middle of an unrelated list; the view starts at the top again. The
+   * read is kicked here rather than from an effect on the selection, because
+   * `fill` is deliberately stable: an effect listing it would either miss the
+   * change or fire twice.
    */
-  const selectWorkspace = useCallback((root: string): void => {
-    setWorkspaceSel(root)
-    remembered.current = 0
-    if (listNode.current !== null) listNode.current.scrollTop = 0
-  }, [])
+  const fillRef = useRef<() => Promise<void>>(async () => {})
+
+  const selectWorkspace = useCallback(
+    (root: string): void => {
+      selected.current = root
+      setWorkspaceSel(root)
+      remembered.current = 0
+      if (listNode.current !== null) listNode.current.scrollTop = 0
+      void fillRef.current()
+    },
+    [],
+  )
 
   /** Track the offset; the write is trailing so scrolling stays cheap. */
   const onListScroll = useCallback((event: UIEvent<HTMLDivElement>): void => {
@@ -172,29 +200,74 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   const fill = useCallback(async (): Promise<void> => {
     generation.current += 1
     const mine = generation.current
+    const current = selected.current
     setLoading(true)
     setError(undefined)
     try {
-      const next = await api.list(workspaceSel === '' ? undefined : workspaceSel)
+      const next = await api.list(current === '' ? undefined : current)
       if (mine !== generation.current) return
       setPayload(next)
       onPayload(next)
       // The panel is always scoped to exactly one workspace: the host resolves
       // one, and the first load adopts it so the picker can never offer "all
       // workspaces" -- a scope no override is stored against and no session reads.
-      const settled = nextSelection(workspaceSel, next.workspace, next.workspaces)
-      if (settled !== workspaceSel && settled !== '') setWorkspaceSel(settled)
+      const settled = nextSelection(current, next.workspace, next.workspaces)
+      if (settled !== current && settled !== '') {
+        selected.current = settled
+        setWorkspaceSel(settled)
+      }
     } catch (caught) {
       if (mine !== generation.current) return
       setError(tt('list.error', { error: caught instanceof Error ? caught.message : String(caught) }))
     } finally {
-      if (mine === generation.current) setLoading(false)
+      // Always clear the flag. Guarding it by generation left `loading` stuck on
+      // whenever a newer read superseded this one, which disabled the refresh
+      // button permanently -- the panel then looked unresponsive until remount.
+      setLoading(false)
     }
-  }, [api, workspaceSel, tt, onPayload])
+  }, [api, tt, onPayload])
 
+  fillRef.current = fill
+
+  /**
+   * Re-read on every in-plugin page switch.
+   *
+   * Choosing another top entry (拓展 / MCP / 智能体 / 技能) or another scope chip
+   * (全部 / 全局 / 工作区 / 拓展 / 内置) is a navigation, and a navigation must show
+   * current data rather than whatever was cached when the panel first opened.
+   * The scroll offset is deliberately untouched here: only a workspace change
+   * resets the position, because only that changes what the list contains.
+   *
+   * `fill` is NOT in this list: it changes identity whenever the workspace
+   * changes, and including it would fetch twice for one switch. The workspace
+   * change is covered because `fill` is redefined by it and the next navigation
+   * picks the new definition up -- plus `selectWorkspace` triggers a read itself.
+   */
   useEffect(() => {
     void fill()
-  }, [fill, props.revision])
+  }, [topTab, scope, status, props.revision])
+
+  /**
+   * Also refresh when the page becomes visible again.
+   *
+   * Mount is the normal path: leaving the panel unmounts it, so coming back runs
+   * the effect above with the remembered filters and offset. A shell that merely
+   * hides the panel would never remount it, so a document that returns to the
+   * foreground refreshes too. This is not polling: it fires on an actual
+   * visibility transition, never on a timer.
+   */
+  useEffect(() => {
+    const onVisible = (): void => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      void fillRef.current()
+    }
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+    if (typeof window !== 'undefined') window.addEventListener('pageshow', onVisible)
+    return () => {
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+      if (typeof window !== 'undefined') window.removeEventListener('pageshow', onVisible)
+    }
+  }, [])
 
   /** Patch one row in place so a toggle does not refetch the whole catalog. */
   const patchRow = useCallback((key: string, patch: Partial<SkillRow>): void => {
@@ -314,7 +387,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
 
   /** Answer the restore question; closing the dialog only postpones it. */
   const decideRestore = (root: string, restore: boolean): void => {
-    dismissedRestore.current = root
+    if (restorable !== null) handledRetirement.current = restorable.retiredAt
     setRestoreOpen(false)
     setRestoreBusy(true)
     props.onRestore(root, restore)
@@ -475,10 +548,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
           info={restorable}
           busy={restoreBusy}
           tt={tt}
-          onClose={() => {
-            dismissedRestore.current = restorable.root
-            setRestoreOpen(false)
-          }}
+          onClose={() => setRestoreOpen(false)}
           onDecide={(restore) => decideRestore(restorable.root, restore)}
         />
       ) : null}

@@ -163,7 +163,7 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 74 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 77 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 
@@ -199,8 +199,14 @@ Playwright 渲染该页面后截取的。
   无法解析时才回退到字面归一。
 - 右上角的选择器**只列出 GUI 工作区注册表里的项**，与会话目录无关，因此始终与左侧列表
   一致（早期版本会把“仅被会话使用”的目录也列进去，出现左侧 2 个、选择器 3 个的情况）。
-- 面板**不做轮询**。工作区状态在每次真实读取时对齐：打开面板、切换选择器、点击刷新、
-  以及任何一次改动的回读。如果当前选中项已不存在，那次读取会直接切到一个仍然存在的工作区。
+- 面板**不做轮询**。每次"读取真相"的入口都会触发一次完整刷新：打开/重新进入技能管理、
+  在面板内部切换页面（拓展 / MCP / 技能 / 智能体）、切换来源筛选（全部 / 全局 / 工作区 /
+  拓展 / 内置）、切换工作区、点击刷新按钮、以及任何一次改动后的回读。如果当前选中项已
+  不存在，那次读取会直接切到一个仍然存在的工作区。滚动位置只在切换工作区时归零，
+  页面切换与重新进入都会保留原来的位置记忆。
+- **配置何时生效**：面板里的启用/禁用切换会立即写入，该目录下正在运行的会话无需重启，
+  会在模型的**下一轮**（或长回合的下一步）重新读取技能清单时看到新状态；技能文件在面板
+  之外被改动的，点刷新/切页/重新进入即可重新扫描（读取永远不使用过期缓存）。
 
 ## 许可证
 

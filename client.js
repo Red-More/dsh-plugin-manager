@@ -350,7 +350,8 @@ var zh = {
   "settings.cleanup.missingRoots": "\u76EE\u5F55\u5DF2\u4E0D\u5B58\u5728\uFF1A{roots} \u4E2A\u8DEF\u5F84 / {records} \u6761\u914D\u7F6E",
   "settings.cleanup.staleSkills": "\u6280\u80FD\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728\uFF1A{skills} \u4E2A\u6280\u80FD / {records} \u6761\u914D\u7F6E",
   "settings.cleanup.retired": "\u5F85\u56DE\u6536\uFF08\u4FDD\u7559\u4E2D\uFF09\uFF1A{roots} \u4E2A\u8DEF\u5F84",
-  "settings.cleanup.retiredHint": "\u5230\u671F\u4E14\u6CA1\u6709\u4F1A\u8BDD\u4F7F\u7528\u8FD9\u4E9B\u76EE\u5F55\u540E\u81EA\u52A8\u5220\u9664\u3002",
+  "settings.cleanup.retiredHint": "\u5230\u671F\u4E14\u6CA1\u6709\u4F1A\u8BDD\u4F7F\u7528\u8FD9\u4E9B\u76EE\u5F55\u540E\u81EA\u52A8\u5220\u9664\uFF1B\u5DE5\u4F5C\u533A\u91CD\u65B0\u6CE8\u518C\u65F6\u4F1A\u8BE2\u95EE\u662F\u5426\u6062\u590D\u3002",
+  "settings.cleanup.retiredEntry": "\u5269\u4F59 {days} \u5929 \xB7 {records} \u6761\u914D\u7F6E",
   "settings.cleanup.collapsed": "\u52A0\u8F7D\u65F6\u5408\u5E76\u4E86 {count} \u6761\u91CD\u590D\u8BB0\u5F55\u3002",
   "settings.cleanup.none": "\u6CA1\u6709\u9700\u8981\u6E05\u7406\u7684\u8BB0\u5F55\u3002",
   "settings.cleanup.run": "\u6E05\u7406",
@@ -358,6 +359,9 @@ var zh = {
   "settings.cleanup.confirmHint": "\u5C06\u5220\u9664 {count} \u6761\u8BB0\u5F55\uFF1A",
   "settings.cleanup.more": "\u2026\u4EE5\u53CA\u53E6\u5916 {count} \u6761",
   "settings.cleanup.done": "\u5DF2\u6E05\u7406 {count} \u6761\u8BB0\u5F55\u3002",
+  "settings.timing": "\u914D\u7F6E\u4F55\u65F6\u751F\u6548",
+  "settings.timing.live": "\u5728\u8FD9\u91CC\u5207\u6362\u542F\u7528\u72B6\u6001\u4F1A\u7ACB\u5373\u5199\u5165\u3002\u8BE5\u76EE\u5F55\u4E0B\u6B63\u5728\u8FD0\u884C\u7684\u4F1A\u8BDD\u65E0\u9700\u91CD\u542F\uFF1A\u6A21\u578B\u5728\u4E0B\u4E00\u8F6E\uFF08\u6216\u957F\u56DE\u5408\u7684\u4E0B\u4E00\u6B65\uFF09\u91CD\u65B0\u8BFB\u53D6\u6280\u80FD\u6E05\u5355\u65F6\u5C31\u4F1A\u770B\u5230\u65B0\u72B6\u6001\u3002",
+  "settings.timing.file": "\u5982\u679C\u6280\u80FD\u6587\u4EF6\u662F\u5728\u9762\u677F\u4E4B\u5916\u88AB\u4FEE\u6539\u6216\u5220\u9664\u7684\uFF0C\u70B9\u5237\u65B0\u3001\u5207\u6362\u9875\u9762\u6216\u91CD\u65B0\u8FDB\u5165\u6280\u80FD\u7BA1\u7406\u5373\u53EF\u91CD\u65B0\u626B\u63CF\uFF1B\u626B\u63CF\u7ED3\u679C\u4E0D\u4F9D\u8D56\u65E7\u7F13\u5B58\u3002",
   "notice.disable.title": "\u5DE5\u4F5C\u533A\u7981\u7528\u7684\u6548\u679C",
   "notice.disable.global": "\u5168\u5C40\u7981\u7528\u53EA\u5173\u95ED\u6A21\u578B\u8C03\u7528\uFF0C\u4ECD\u53EF\u5728\u8F93\u5165\u6846\u7528 /\u6280\u80FD\u540D \u624B\u52A8\u8C03\u7528\u3002",
   "notice.disable.workspace": "\u5DE5\u4F5C\u533A\u7981\u7528\u4F1A\u540C\u65F6\u5173\u95ED\u6A21\u578B\u8C03\u7528\u548C\u624B\u52A8\u659C\u6760\u547D\u4EE4\u2014\u2014\u88AB\u7981\u7528\u7684\u6280\u80FD\u6CA1\u6709\u6B63\u6587\u53EF\u4F9B /\u6280\u80FD\u540D \u52A0\u8F7D\u3002",
@@ -366,9 +370,9 @@ var zh = {
   "notice.disable.silence": "\u4E0D\u518D\u63D0\u793A",
   "restore.title": "\u6062\u590D\u5DE5\u4F5C\u533A\u914D\u7F6E\uFF1F",
   "restore.body": "\u8FD9\u4E2A\u5DE5\u4F5C\u533A\u7684\u65E7\u6280\u80FD\u914D\u7F6E\u8FD8\u5728\u4FDD\u7559\u671F\u5185\uFF0C\u8FD8\u5269 {days} \u5929\uFF1B\u5230\u671F\u540E\u4F1A\u81EA\u52A8\u5220\u9664\u3002",
-  "restore.hint": "\u6062\u590D\u540E\u65E7\u914D\u7F6E\u7ACB\u5373\u751F\u6548\uFF1B\u653E\u5F03\u5219\u5220\u9664\u65E7\u914D\u7F6E\uFF0C\u5DE5\u4F5C\u533A\u6309\u5F53\u524D\u72B6\u6001\u7EE7\u7EED\u3002",
+  "restore.hint": "\u6062\u590D\u540E\u65E7\u914D\u7F6E\u7ACB\u5373\u751F\u6548\uFF1B\u653E\u5F03\u4F1A\u6C38\u4E45\u5220\u9664\u8FD9\u4E9B\u914D\u7F6E\uFF08\u4E0D\u8FDB\u56DE\u6536\u7AD9\uFF09\uFF0C\u5DE5\u4F5C\u533A\u6309\u5F53\u524D\u72B6\u6001\u7EE7\u7EED\u3002",
   "restore.confirm": "\u6062\u590D",
-  "restore.discard": "\u653E\u5F03",
+  "restore.discard": "\u653E\u5F03\u5E76\u5220\u9664",
   "restore.banner": "\u8BE5\u5DE5\u4F5C\u533A\u7684\u65E7\u914D\u7F6E\u5F85\u5904\u7406\uFF08\u8FD8\u5269 {days} \u5929\uFF09\uFF1A",
   "group.workspace-dsh": "\u5F53\u524D\u5DE5\u4F5C\u533A .dsh/skills",
   "group.workspace-agents": "\u5F53\u524D\u5DE5\u4F5C\u533A .agents/skills",
@@ -517,7 +521,8 @@ var en = {
   "settings.cleanup.missingRoots": "Directory is gone: {roots} paths / {records} records",
   "settings.cleanup.staleSkills": "Skill file is gone: {skills} skills / {records} records",
   "settings.cleanup.retired": "Awaiting cleanup (retained): {roots} paths",
-  "settings.cleanup.retiredHint": "Deleted automatically once the window passes and no session uses these directories.",
+  "settings.cleanup.retiredHint": "Deleted automatically once the window passes and no session uses these directories; re-registering the workspace asks whether to restore them.",
+  "settings.cleanup.retiredEntry": "{days} days left \xB7 {records} records",
   "settings.cleanup.collapsed": "Collapsed {count} duplicate records while loading.",
   "settings.cleanup.none": "Nothing to clean up.",
   "settings.cleanup.run": "Clean up",
@@ -525,6 +530,9 @@ var en = {
   "settings.cleanup.confirmHint": "This deletes {count} records:",
   "settings.cleanup.more": "\u2026and {count} more",
   "settings.cleanup.done": "Removed {count} records.",
+  "settings.timing": "When changes take effect",
+  "settings.timing.live": "A toggle here is written immediately. A session already running in that directory needs no restart: it sees the new state the next time it reads the skill roster \u2014 the next turn, or the next step of a long turn.",
+  "settings.timing.file": "If a skill file was changed or deleted outside this panel, press refresh, switch page, or re-enter the skill manager to rescan; the result never comes from a stale cache.",
   "notice.disable.title": "What workspace disable does",
   "notice.disable.global": "A global disable only turns off model invocation; /name still works.",
   "notice.disable.workspace": "A workspace disable turns off both model invocation and /name: a disabled skill has no body for /name to load.",
@@ -533,9 +541,9 @@ var en = {
   "notice.disable.silence": "Do not show again",
   "restore.title": "Restore this workspace configuration?",
   "restore.body": "The old skill configuration for this workspace is still inside its retention window, {days} days left before it is deleted.",
-  "restore.hint": "Restoring re-activates the old configuration; discarding deletes it and keeps the workspace as it is now.",
+  "restore.hint": "Restoring re-activates the old configuration; discarding deletes it permanently (no trash) and keeps the workspace as it is now.",
   "restore.confirm": "Restore",
-  "restore.discard": "Discard",
+  "restore.discard": "Discard and delete",
   "restore.banner": "This workspace has an old configuration waiting ({days} days left):",
   "group.workspace-dsh": "Workspace .dsh/skills",
   "group.workspace-agents": "Workspace .agents/skills",
@@ -1017,7 +1025,15 @@ function CleanupSection({ report, busy, done, error, tt, onRun }) {
       ),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-cleanItem", children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-cleanHead", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-cleanLabel", children: tt("settings.cleanup.retired", { roots: retired.length }) }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dsm-hint", children: tt("settings.cleanup.retiredHint") })
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dsm-hint", children: tt("settings.cleanup.retiredHint") }),
+        retired.length === 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("ul", { className: "dsm-retiredList", children: retired.map((entry) => /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("li", { className: "dsm-retiredRow", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-retiredPath", title: entry.root, children: entry.title ?? entry.root }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-retiredMeta", children: tt("settings.cleanup.retiredEntry", {
+            days: entry.remainingDays,
+            records: entry.records
+          }) }),
+          entry.names.length === 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-retiredNames", title: entry.names.join(", "), children: entry.names.join(", ") })
+        ] }, entry.root)) })
       ] }),
       missing.length === 0 && stale.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dsm-hint", children: tt("settings.cleanup.none") }) : null,
       report.collapsed > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dsm-hint", children: tt("settings.cleanup.collapsed", { count: report.collapsed }) }) : null
@@ -1208,6 +1224,11 @@ function SettingsForm(props) {
       /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dsm-hint", children: tt("settings.retention.forever") })
     ] }),
     props.cleanup,
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)("section", { className: "dsm-settingsSection", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("h4", { className: "dsm-settingsTitle", children: tt("settings.timing") }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dsm-hint", children: tt("settings.timing.live") }),
+      /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dsm-hint", children: tt("settings.timing.file") })
+    ] }),
     /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("p", { className: "dsm-hint", children: tt("settings.storageHint") })
   ] });
 }
@@ -2292,16 +2313,17 @@ function SkillManagerPanel(props) {
   const [notice, setNotice] = (0, import_react10.useState)(false);
   const [restoreOpen, setRestoreOpen] = (0, import_react10.useState)(false);
   const [restoreBusy, setRestoreBusy] = (0, import_react10.useState)(false);
-  const dismissedRestore = (0, import_react10.useRef)(null);
+  const handledRetirement = (0, import_react10.useRef)(null);
   const generation = (0, import_react10.useRef)(0);
+  const selected = (0, import_react10.useRef)(initialView.workspace);
   const remembered = (0, import_react10.useRef)(initialView.scrollTop);
   const listNode = (0, import_react10.useRef)(null);
   const scrollTimer = (0, import_react10.useRef)(null);
   const restorable = payload?.restorable ?? null;
   (0, import_react10.useEffect)(() => {
     setRestoreBusy(false);
-    if (restorable === null || restorable.prompted) return;
-    if (dismissedRestore.current === restorable.root) return;
+    if (restorable === null) return;
+    if (handledRetirement.current === restorable.retiredAt) return;
     setRestoreOpen(true);
   }, [restorable]);
   const listRef = (0, import_react10.useCallback)((node) => {
@@ -2309,11 +2331,18 @@ function SkillManagerPanel(props) {
     if (node === null) return;
     if (remembered.current > 0) node.scrollTop = remembered.current;
   }, []);
-  const selectWorkspace = (0, import_react10.useCallback)((root) => {
-    setWorkspaceSel(root);
-    remembered.current = 0;
-    if (listNode.current !== null) listNode.current.scrollTop = 0;
-  }, []);
+  const fillRef = (0, import_react10.useRef)(async () => {
+  });
+  const selectWorkspace = (0, import_react10.useCallback)(
+    (root) => {
+      selected.current = root;
+      setWorkspaceSel(root);
+      remembered.current = 0;
+      if (listNode.current !== null) listNode.current.scrollTop = 0;
+      void fillRef.current();
+    },
+    []
+  );
   const onListScroll = (0, import_react10.useCallback)((event) => {
     remembered.current = event.currentTarget.scrollTop;
     if (scrollTimer.current !== null) return;
@@ -2337,25 +2366,42 @@ function SkillManagerPanel(props) {
   const fill = (0, import_react10.useCallback)(async () => {
     generation.current += 1;
     const mine = generation.current;
+    const current = selected.current;
     setLoading(true);
     setError(void 0);
     try {
-      const next = await api.list(workspaceSel === "" ? void 0 : workspaceSel);
+      const next = await api.list(current === "" ? void 0 : current);
       if (mine !== generation.current) return;
       setPayload(next);
       onPayload(next);
-      const settled = nextSelection(workspaceSel, next.workspace, next.workspaces);
-      if (settled !== workspaceSel && settled !== "") setWorkspaceSel(settled);
+      const settled = nextSelection(current, next.workspace, next.workspaces);
+      if (settled !== current && settled !== "") {
+        selected.current = settled;
+        setWorkspaceSel(settled);
+      }
     } catch (caught) {
       if (mine !== generation.current) return;
       setError(tt("list.error", { error: caught instanceof Error ? caught.message : String(caught) }));
     } finally {
-      if (mine === generation.current) setLoading(false);
+      setLoading(false);
     }
-  }, [api, workspaceSel, tt, onPayload]);
+  }, [api, tt, onPayload]);
+  fillRef.current = fill;
   (0, import_react10.useEffect)(() => {
     void fill();
-  }, [fill, props.revision]);
+  }, [topTab, scope, status, props.revision]);
+  (0, import_react10.useEffect)(() => {
+    const onVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void fillRef.current();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
+    if (typeof window !== "undefined") window.addEventListener("pageshow", onVisible);
+    return () => {
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
+      if (typeof window !== "undefined") window.removeEventListener("pageshow", onVisible);
+    };
+  }, []);
   const patchRow = (0, import_react10.useCallback)((key, patch) => {
     setPayload((current) => {
       if (current === void 0) return current;
@@ -2441,7 +2487,7 @@ function SkillManagerPanel(props) {
     [api, mutate, payload, props.noticeEnabled, restorable]
   );
   const decideRestore = (root, restore) => {
-    dismissedRestore.current = root;
+    if (restorable !== null) handledRetirement.current = restorable.retiredAt;
     setRestoreOpen(false);
     setRestoreBusy(true);
     props.onRestore(root, restore);
@@ -2559,10 +2605,7 @@ function SkillManagerPanel(props) {
         info: restorable,
         busy: restoreBusy,
         tt,
-        onClose: () => {
-          dismissedRestore.current = restorable.root;
-          setRestoreOpen(false);
-        },
+        onClose: () => setRestoreOpen(false),
         onDecide: (restore) => decideRestore(restorable.root, restore)
       }
     ) : null
@@ -2751,6 +2794,12 @@ var CSS = `
 .dsm-cleanLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-cleanConfirm{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover)}
 .dsm-cleanPaths{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:2px;max-height:96px;overflow-y:auto;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
+/* Retained configurations: one row per removed workspace, path first. */
+.dsm-retiredList{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.dsm-retiredRow{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover)}
+.dsm-retiredPath{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsm-retiredMeta{font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.dsm-retiredNames{font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-input,.dsm-textarea{font:inherit;font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);outline:none;box-sizing:border-box;width:100%}
 .dsm-input:focus,.dsm-textarea:focus{border-color:var(--dsw-alias-label-secondary)}
 .dsm-days{width:64px;flex:none}
