@@ -163,7 +163,7 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 77 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 80 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, and server-rendered component tests
 ```
 

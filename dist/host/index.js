@@ -417,9 +417,10 @@ async function resolveProjectRoot(workspaceRoot) {
 }
 
 // src/host/scan/scan-root.ts
-import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import path2 from "node:path";
 var SKILL_FILE = "SKILL.md";
+var SCAN_CONCURRENCY = 24;
 function oneLine(value) {
   if (typeof value !== "string") return "";
   return value.replace(/\s+/g, " ").trim();
@@ -428,15 +429,7 @@ function truncate(value, limit) {
   if (value.length <= limit) return value;
   return `${value.slice(0, Math.max(0, limit - 3))}...`;
 }
-async function isSymlinked(target) {
-  try {
-    const real = await realpath(target);
-    return path2.resolve(real).toLowerCase() !== path2.resolve(target).toLowerCase();
-  } catch {
-    return false;
-  }
-}
-async function readInstruction(instructionPath, name2, dir, spec) {
+async function readInstruction(instructionPath, name2, dir, spec, linked) {
   let text;
   try {
     text = await readFile(instructionPath, "utf8");
@@ -467,7 +460,10 @@ async function readInstruction(instructionPath, name2, dir, spec) {
       rank: spec.rank,
       provider: "filesystem",
       hasFile: true,
-      linked: await isSymlinked(instructionPath),
+      // Taken from the directory entry instead of resolving the path: `readdir`
+      // already reports whether the entry is a link, so a per-file `realpath`
+      // only cost a syscall per skill to learn what was already known.
+      linked,
       modelInvocable: invocation.modelInvocable,
       userInvocable: invocation.userInvocable,
       workspaceRoot: spec.workspaceRoot,
@@ -494,6 +490,39 @@ async function isDirectory(absolute, linked) {
     return false;
   }
 }
+async function scanEntry(spec, entry) {
+  if (entry.name.startsWith(".")) return void 0;
+  const absolute = path2.join(spec.root, entry.name);
+  const link = entry.isSymbolicLink();
+  try {
+    if (entry.isDirectory() || link) {
+      if (!await isDirectory(absolute, true)) return void 0;
+      const instructionPath = path2.join(absolute, SKILL_FILE);
+      let name2 = entry.name;
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name2)) {
+        const declared = await frontmatterName(instructionPath);
+        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(declared)) {
+          return { warning: `Skipping ${instructionPath}: "${entry.name}" is not a valid kebab-case skill name` };
+        }
+        name2 = declared;
+      }
+      const info = await stat(instructionPath).catch(() => void 0);
+      if (info === void 0 || !info.isFile()) return void 0;
+      return await readInstruction(instructionPath, name2, absolute, spec, link);
+    }
+    if (entry.isFile() && /\.md$/i.test(entry.name)) {
+      const bare = entry.name.replace(/\.md$/i, "");
+      if (bare.toLowerCase() === "skill") return void 0;
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(bare)) {
+        return { warning: `Skipping ${absolute}: "${bare}" is not a valid kebab-case skill name` };
+      }
+      return await readInstruction(absolute, bare, null, spec, false);
+    }
+    return void 0;
+  } catch (error) {
+    return { warning: `Cannot scan ${absolute}: ${describeError(error)}` };
+  }
+}
 async function scanRoot(spec) {
   const rows = [];
   const warnings = [];
@@ -504,49 +533,24 @@ async function scanRoot(spec) {
     if (!isMissing(error)) warnings.push(`Cannot read skill root ${spec.root}: ${describeError(error)}`);
     return { rows, warnings };
   }
-  for (const entry of entries) {
-    if (entry.name.startsWith(".")) continue;
-    const absolute = path2.join(spec.root, entry.name);
-    const link = entry.isSymbolicLink();
-    try {
-      if (entry.isDirectory() || link) {
-        if (!await isDirectory(absolute, true)) continue;
-        const instructionPath = path2.join(absolute, SKILL_FILE);
-        let info;
-        try {
-          info = await stat(instructionPath);
-        } catch {
-          continue;
-        }
-        if (!info.isFile()) continue;
-        let name2 = entry.name;
-        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name2)) {
-          const declared = await frontmatterName(instructionPath);
-          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(declared)) {
-            warnings.push(`Skipping ${instructionPath}: "${entry.name}" is not a valid kebab-case skill name`);
-            continue;
-          }
-          name2 = declared;
-        }
-        const result = await readInstruction(instructionPath, name2, absolute, spec);
-        if ("row" in result) rows.push(result.row);
-        else warnings.push(result.warning);
-        continue;
-      }
-      if (entry.isFile() && /\.md$/i.test(entry.name)) {
-        const bare = entry.name.replace(/\.md$/i, "");
-        if (bare.toLowerCase() === "skill") continue;
-        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(bare)) {
-          warnings.push(`Skipping ${absolute}: "${bare}" is not a valid kebab-case skill name`);
-          continue;
-        }
-        const result = await readInstruction(absolute, bare, null, spec);
-        if ("row" in result) rows.push(result.row);
-        else warnings.push(result.warning);
-      }
-    } catch (error) {
-      warnings.push(`Cannot scan ${absolute}: ${describeError(error)}`);
+  const results = new Array(entries.length);
+  let cursor = 0;
+  const worker = async () => {
+    for (; ; ) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= entries.length) return;
+      const entry = entries[index];
+      if (entry === void 0) continue;
+      results[index] = await scanEntry(spec, entry);
     }
+  };
+  const workers = Math.min(SCAN_CONCURRENCY, entries.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  for (const result of results) {
+    if (result === void 0) continue;
+    if ("row" in result) rows.push(result.row);
+    else warnings.push(result.warning);
   }
   return { rows, warnings };
 }
@@ -559,7 +563,7 @@ function describeError(error) {
 }
 
 // src/host/store/override-store.ts
-import { readFile as readFile2, realpath as realpath2, stat as stat2 } from "node:fs/promises";
+import { readFile as readFile2, realpath, stat as stat2 } from "node:fs/promises";
 import path4 from "node:path";
 
 // src/host/store/atomic.ts
@@ -611,7 +615,7 @@ function normalizeWorkspaceRoot(workspaceRoot) {
 }
 async function canonicalWorkspaceRoot(workspaceRoot) {
   try {
-    return normalizeWorkspaceRoot(await realpath2(path4.resolve(workspaceRoot)));
+    return normalizeWorkspaceRoot(await realpath(path4.resolve(workspaceRoot)));
   } catch {
     return normalizeWorkspaceRoot(workspaceRoot);
   }

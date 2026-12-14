@@ -1613,3 +1613,114 @@ test('the cleanup report lists every retained configuration with its contents', 
   const second = report.retired.find((entry) => entry.root === b)
   assert.equal(second.remainingDays, 1)
 })
+
+test('a parallel scan keeps directory order and ignores non-skills', async () => {
+  const { scanRoot } = await import('../src/host/scan/scan-root.js')
+  const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-scan-order-'))
+  const root = nodePath.join(dir, 'skills')
+  await mkdir(root, { recursive: true })
+
+  /** Write one bundle with a valid SKILL.md. */
+  const bundle = async (name) => {
+    await mkdir(nodePath.join(root, name), { recursive: true })
+    await writeFile(
+      nodePath.join(root, name, 'SKILL.md'),
+      `---\nname: ${name}\ndescription: ${name} does something\n---\n\nbody\n`,
+      'utf8',
+    )
+  }
+
+  // More entries than the scan concurrency, in an order that is not alphabetical
+  // so a "sorted by completion time" bug would be visible.
+  const names = Array.from({ length: 40 }, (_, index) => `skill-${String(index).padStart(2, '0')}`)
+  for (const name of [...names].reverse()) await bundle(name)
+
+  // Things that must never become rows: a hidden dir, a broken bundle, junk names.
+  await mkdir(nodePath.join(root, '.trash'), { recursive: true })
+  await mkdir(nodePath.join(root, 'no-instruction'), { recursive: true })
+  await mkdir(nodePath.join(root, 'Not_A_Name'), { recursive: true })
+  await writeFile(nodePath.join(root, 'Not_A_Name', 'SKILL.md'), '---\ndescription: x\n---\n', 'utf8')
+  await writeFile(nodePath.join(root, 'README.md'), '# not a skill\n', 'utf8')
+
+  const result = await scanRoot({ source: 'global-dsh', category: 'global', rank: 400, root, workspaceRoot: null })
+
+  // Exactly the valid bundles, each once.
+  assert.equal(result.rows.length, names.length)
+  assert.deepEqual(
+    result.rows.map((row) => row.name).sort(),
+    [...names].sort(),
+  )
+  // Directory order is preserved even though work finished out of order.
+  const positions = result.rows.map((row) => names.indexOf(row.name))
+  assert.deepEqual(positions, [...positions].sort((x, y) => x - y))
+  // A rejected name is reported, not silently dropped.
+  assert.ok(result.warnings.some((warning) => warning.includes('Not_A_Name')))
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a parallel scan reports a broken skill instead of losing the rest', async () => {
+  const { scanRoot } = await import('../src/host/scan/scan-root.js')
+  const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-scan-broken-'))
+  const root = nodePath.join(dir, 'skills')
+  await mkdir(root, { recursive: true })
+
+  for (const name of ['alpha', 'beta']) {
+    await mkdir(nodePath.join(root, name), { recursive: true })
+    await writeFile(nodePath.join(root, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ok\n---\n`, 'utf8')
+  }
+  // A bundle whose description is missing: a warning, and its siblings survive.
+  await mkdir(nodePath.join(root, 'gamma'), { recursive: true })
+  await writeFile(nodePath.join(root, 'gamma', 'SKILL.md'), '---\nname: gamma\n---\n', 'utf8')
+
+  const result = await scanRoot({ source: 'global-dsh', category: 'global', rank: 400, root, workspaceRoot: null })
+
+  assert.deepEqual(result.rows.map((row) => row.name).sort(), ['alpha', 'beta'])
+  assert.equal(result.warnings.length, 1)
+  assert.ok(result.warnings[0].includes('gamma'))
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a symlinked skill is marked linked without resolving each file', async () => {
+  const { scanRoot } = await import('../src/host/scan/scan-root.js')
+  const { mkdir, mkdtemp, rm, symlink, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const nodePath = await import('node:path')
+
+  const dir = await mkdtemp(nodePath.join(tmpdir(), 'dsm-scan-link-'))
+  const real = nodePath.join(dir, 'real-skill')
+  await mkdir(real, { recursive: true })
+  await writeFile(nodePath.join(real, 'SKILL.md'), '---\nname: shared\ndescription: shared skill\n---\n', 'utf8')
+
+  const root = nodePath.join(dir, 'skills')
+  await mkdir(root, { recursive: true })
+  // A normal bundle beside a linked one.
+  const plain = nodePath.join(root, 'plain')
+  await mkdir(plain, { recursive: true })
+  await writeFile(nodePath.join(plain, 'SKILL.md'), '---\nname: plain\ndescription: plain skill\n---\n', 'utf8')
+  await symlink(real, nodePath.join(root, 'shared'), process.platform === 'win32' ? 'junction' : 'dir')
+
+  const result = await scanRoot({ source: 'global-dsh', category: 'global', rank: 400, root, workspaceRoot: null })
+  const byName = new Map(result.rows.map((row) => [row.name, row]))
+
+  // The linked bundle is detected from the directory entry, which is what makes
+  // deleting it unsafe; the plain one is not.
+  assert.equal(byName.get('shared')?.linked, true)
+  assert.equal(byName.get('plain')?.linked, false)
+  // Both are still readable.
+  assert.equal(result.rows.length, 2)
+
+  // Remove the link before the tree: on Windows a junction is a directory entry
+  // that a recursive remove can trip over.
+  await rm(nodePath.join(root, 'shared'), { recursive: true, force: true })
+  await rm(dir, { recursive: true, force: true })
+})

@@ -9,7 +9,7 @@
  * @module dsh-plugin-manager/host/scan/scan-root
  */
 
-import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { DESCRIPTION_MAX } from '../../shared/constants.js'
 import type { ScanRow } from '../../shared/types.js'
@@ -18,6 +18,17 @@ import type { RootSpec } from './roots.js'
 
 /** The instruction file name for a bundle directory. */
 const SKILL_FILE = 'SKILL.md'
+
+/**
+ * How many entries one scan reads at a time.
+ *
+ * Scanning is IO-bound: every skill costs a handful of awaits with almost no CPU
+ * work between them, so a serial loop spends its time waiting. A few hundred
+ * skills took nearly a second that way. This bound keeps the fan-out modest
+ * enough that a directory with thousands of entries cannot exhaust file handles,
+ * while still overlapping most of the waiting.
+ */
+const SCAN_CONCURRENCY = 24
 
 /** A scan result carries its warnings without changing the row array type. */
 export interface ScanResult {
@@ -37,22 +48,13 @@ function truncate(value: string, limit: number): string {
   return `${value.slice(0, Math.max(0, limit - 3))}...`
 }
 
-/** Whether `target` resolves through a symlink. */
-async function isSymlinked(target: string): Promise<boolean> {
-  try {
-    const real = await realpath(target)
-    return path.resolve(real).toLowerCase() !== path.resolve(target).toLowerCase()
-  } catch {
-    return false
-  }
-}
-
 /** Read and parse one instruction file into a row, or explain why not. */
 async function readInstruction(
   instructionPath: string,
   name: string,
   dir: string | null,
   spec: RootSpec,
+  linked: boolean,
 ): Promise<{ row: ScanRow } | { warning: string }> {
   let text: string
   try {
@@ -87,7 +89,10 @@ async function readInstruction(
       rank: spec.rank,
       provider: 'filesystem',
       hasFile: true,
-      linked: await isSymlinked(instructionPath),
+      // Taken from the directory entry instead of resolving the path: `readdir`
+      // already reports whether the entry is a link, so a per-file `realpath`
+      // only cost a syscall per skill to learn what was already known.
+      linked,
       modelInvocable: invocation.modelInvocable,
       userInvocable: invocation.userInvocable,
       workspaceRoot: spec.workspaceRoot,
@@ -120,7 +125,69 @@ async function isDirectory(absolute: string, linked: boolean): Promise<boolean> 
 }
 
 /**
+ * Inspect one directory entry and read the skill it holds, if any.
+ *
+ * Returns a row, a warning, or nothing (a plain directory that is not a skill).
+ * Written as a single-entry unit so the caller can run many in parallel; the
+ * ordering guarantees live in {@link scanRoot}.
+ *
+ * @param spec - the root being scanned.
+ * @param entry - one `readdir` entry of that root.
+ */
+async function scanEntry(
+  spec: RootSpec,
+  entry: { name: string; isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean },
+): Promise<{ row: ScanRow } | { warning: string } | undefined> {
+  // Hidden entries can never be a legal kebab-case name, and `.trash` holds
+  // deleted bundles we must not resurrect.
+  if (entry.name.startsWith('.')) return undefined
+  const absolute = path.join(spec.root, entry.name)
+  const link = entry.isSymbolicLink()
+
+  try {
+    if (entry.isDirectory() || link) {
+      if (!(await isDirectory(absolute, true))) return undefined
+      const instructionPath = path.join(absolute, SKILL_FILE)
+
+      // Directory name is the identity; fall back to the declared name.
+      let name = entry.name
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) {
+        const declared = await frontmatterName(instructionPath)
+        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(declared)) {
+          return { warning: `Skipping ${instructionPath}: "${entry.name}" is not a valid kebab-case skill name` }
+        }
+        name = declared
+      }
+      // A bundle without a readable instruction file is not a skill at all, and
+      // saying so would be noise on every scan; readInstruction reports the real
+      // problems once a file exists.
+      const info = await stat(instructionPath).catch(() => undefined)
+      if (info === undefined || !info.isFile()) return undefined
+      return await readInstruction(instructionPath, name, absolute, spec, link)
+    }
+
+    if (entry.isFile() && /\.md$/i.test(entry.name)) {
+      const bare = entry.name.replace(/\.md$/i, '')
+      // A flat `<root>/SKILL.md` is not itself a skill.
+      if (bare.toLowerCase() === 'skill') return undefined
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(bare)) {
+        return { warning: `Skipping ${absolute}: "${bare}" is not a valid kebab-case skill name` }
+      }
+      return await readInstruction(absolute, bare, null, spec, false)
+    }
+    return undefined
+  } catch (error) {
+    return { warning: `Cannot scan ${absolute}: ${describeError(error)}` }
+  }
+}
+
+/**
  * Scan one root, one level deep.
+ *
+ * Entries are inspected concurrently up to {@link SCAN_CONCURRENCY}, then the
+ * results are collected **in directory order** so the payload is identical to a
+ * serial scan: the caller sorts rows later, but warnings must not reorder between
+ * runs, and a stable order makes failures reproducible.
  *
  * @param spec - the root to scan.
  * @returns the discovered rows plus any warnings.
@@ -138,56 +205,29 @@ export async function scanRoot(spec: RootSpec): Promise<ScanResult> {
     return { rows, warnings }
   }
 
-  for (const entry of entries) {
-    // Hidden entries can never be a legal kebab-case name, and `.trash` holds
-    // deleted bundles we must not resurrect.
-    if (entry.name.startsWith('.')) continue
-    const absolute = path.join(spec.root, entry.name)
-    const link = entry.isSymbolicLink()
+  // One slot per entry, filled as each finishes; slots keep directory order.
+  const results: Array<{ row: ScanRow } | { warning: string } | undefined> = new Array(entries.length)
+  let cursor = 0
 
-    try {
-      if (entry.isDirectory() || link) {
-        if (!(await isDirectory(absolute, true))) continue
-        const instructionPath = path.join(absolute, SKILL_FILE)
-        let info
-        try {
-          info = await stat(instructionPath)
-        } catch {
-          continue
-        }
-        if (!info.isFile()) continue
-
-        // Directory name is the identity; fall back to the declared name.
-        let name = entry.name
-        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) {
-          const declared = await frontmatterName(instructionPath)
-          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(declared)) {
-            warnings.push(`Skipping ${instructionPath}: "${entry.name}" is not a valid kebab-case skill name`)
-            continue
-          }
-          name = declared
-        }
-        const result = await readInstruction(instructionPath, name, absolute, spec)
-        if ('row' in result) rows.push(result.row)
-        else warnings.push(result.warning)
-        continue
-      }
-
-      if (entry.isFile() && /\.md$/i.test(entry.name)) {
-        const bare = entry.name.replace(/\.md$/i, '')
-        // A flat `<root>/SKILL.md` is not itself a skill.
-        if (bare.toLowerCase() === 'skill') continue
-        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(bare)) {
-          warnings.push(`Skipping ${absolute}: "${bare}" is not a valid kebab-case skill name`)
-          continue
-        }
-        const result = await readInstruction(absolute, bare, null, spec)
-        if ('row' in result) rows.push(result.row)
-        else warnings.push(result.warning)
-      }
-    } catch (error) {
-      warnings.push(`Cannot scan ${absolute}: ${describeError(error)}`)
+  /** Worker: claim the next entry until none are left. */
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = cursor
+      cursor += 1
+      if (index >= entries.length) return
+      const entry = entries[index]
+      if (entry === undefined) continue
+      results[index] = await scanEntry(spec, entry)
     }
+  }
+
+  const workers = Math.min(SCAN_CONCURRENCY, entries.length)
+  await Promise.all(Array.from({ length: workers }, () => worker()))
+
+  for (const result of results) {
+    if (result === undefined) continue
+    if ('row' in result) rows.push(result.row)
+    else warnings.push(result.warning)
   }
 
   return { rows, warnings }
