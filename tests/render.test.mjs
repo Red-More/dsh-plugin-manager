@@ -278,7 +278,13 @@ test('the settings form offers the starting-workspace rule', () => {
   // The timing section states when a change reaches a running session, so the
   // behaviour is documented in the UI instead of being folklore.
   assert.ok(html.includes('配置何时生效'))
-  assert.ok(html.includes('下一轮'))
+  // New conversations apply it at once; an existing one waits for a turn
+  // boundary. Asserting the boundary wording keeps the copy honest -- an earlier
+  // revision promised "the next step", which the harness does not do.
+  assert.ok(html.includes('新的对话'))
+  assert.ok(html.includes('打断并重新输入'))
+  assert.ok(html.includes('DSH 重启'))
+  assert.ok(!html.includes('下一轮'))
   assert.ok(html.includes('重新扫描'))
 })
 

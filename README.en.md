@@ -248,12 +248,13 @@ cannot drift from what users see.
   mutation's read-back. If the selected workspace no longer exists, that read
   switches to one that does. The scroll offset resets only on a workspace change;
   page switches and re-entry keep the remembered position.
-- **When a change takes effect**: a toggle in the panel is written immediately. A
-  session already running in that directory needs no restart — it sees the new
-  state when the model next reads the skill roster, i.e. the next turn or the next
-  step of a long turn. A skill file changed outside the panel is picked up by
-  pressing refresh, switching page, or re-entering the panel; a read never serves
-  a stale cache.
+- **When a change takes effect**: a toggle in the panel is written immediately and
+  the panel shows it at once; **new conversations** start from it. An **existing
+  conversation does not change mid-flight**: the new configuration applies once
+  that agent finishes, or when you interrupt and send a new instruction; a harness
+  restart also applies it. A skill file changed outside the panel is picked up by
+  pressing refresh, switching page, or re-entering the panel; a read never serves a
+  stale cache.
 
 ## License
 

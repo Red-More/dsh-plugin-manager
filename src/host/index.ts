@@ -316,11 +316,13 @@ export function apply(ctx: HostContext, config: Config = {}): void {
    * exactly why a skill edited outside the panel stayed invisible and the refresh
    * button looked dead.
    *
-   * Effect on a live session: a change made here reaches a session working in that
-   * directory at its **next skill catalog read**, which is the next turn (or the
-   * next step of a long turn): the model receives the skill roster as part of its
-   * prompt each step instead of holding the one it started with. Overrides live in
-   * memory, so a running session needs no reload to pick them up.
+   * Effect on a live session: this call makes the *panel* read the current state
+   * immediately. It does not make a session that is already mid-turn pick the
+   * change up: the model-facing catalog is published by the harness under its own
+   * rules, so an existing conversation sees the new state only at a turn boundary
+   * (the agent finishes, or the user interrupts and sends a new instruction), or
+   * after a harness restart. New conversations always start from the current
+   * state. Overrides live in memory, so none of this needs a file reload.
    */
   const invalidate = (): void => {
     try {

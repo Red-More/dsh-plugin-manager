@@ -1552,7 +1552,7 @@ test('a read route drops the cache so an outside edit becomes visible', async ()
   assert.deepEqual(await listNames(), ['renamed-alpha'])
 })
 
-test('an active session sees a toggle on its next read', async () => {
+test('the provider answers from the store at the moment it is asked', async () => {
   const { registerOverrideProvider } = await import('../src/host/enablement/provider.js')
   const { OverrideStore } = await import('../src/host/store/override-store.js')
 
@@ -1566,8 +1566,12 @@ test('an active session sees a toggle on its next read', async () => {
   )
 
   const cwd = '/work/app'
-  // A running session asks on its own boundaries; nothing is cached per session,
-  // so the answer tracks the store at the moment of each ask.
+  // The provider keeps no cache of its own, so each call reflects the store as it
+  // stands right then. What this does NOT prove is *when* a running conversation
+  // asks: the harness publishes the model-facing catalog on its own schedule, so
+  // an existing conversation picks a change up only at a turn boundary. The two
+  // timing statements in the settings dialog are the contract for that, and the
+  // render test pins their wording.
   assert.deepEqual(await provider.list({ cwd }), [])
 
   await store.set(cwd, 'alpha', 'disabled', { description: 'Alpha' })

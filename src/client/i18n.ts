@@ -267,7 +267,7 @@ export const zh: Dictionary = {
   'settings.cleanup.more': '…以及另外 {count} 条',
   'settings.cleanup.done': '已清理 {count} 条记录。',
   'settings.timing': '配置何时生效',
-  'settings.timing.live': '在这里切换启用状态会立即写入。该目录下正在运行的会话无需重启：模型在下一轮（或长回合的下一步）重新读取技能清单时就会看到新状态。',
+  'settings.timing.live': '在这里切换启用状态会立即写入，面板随即读到新状态，新的对话从一开始就使用它。已经存在的对话不会中途改变：需要等该 agent 结束，或你打断并重新输入指令，才会使用新配置；DSH 重启后同样生效。',
   'settings.timing.file': '如果技能文件是在面板之外被修改或删除的，点刷新、切换页面或重新进入技能管理即可重新扫描；扫描结果不依赖旧缓存。',
 
   'notice.disable.title': '工作区禁用的效果',
@@ -449,7 +449,7 @@ export const en: Dictionary = {
   'settings.cleanup.more': '…and {count} more',
   'settings.cleanup.done': 'Removed {count} records.',
   'settings.timing': 'When changes take effect',
-  'settings.timing.live': 'A toggle here is written immediately. A session already running in that directory needs no restart: it sees the new state the next time it reads the skill roster — the next turn, or the next step of a long turn.',
+  'settings.timing.live': 'A toggle here is written immediately and the panel sees it at once; new conversations start from it. An existing conversation does not change mid-flight: the new configuration applies once that agent finishes, or when you interrupt and send a new instruction; a harness restart also applies it.',
   'settings.timing.file': 'If a skill file was changed or deleted outside this panel, press refresh, switch page, or re-enter the skill manager to rescan; the result never comes from a stale cache.',
 
   'notice.disable.title': 'What workspace disable does',
