@@ -100,6 +100,8 @@ export type MessageKey =
   | 'settings.install.linkHint'
   | 'settings.install.globalDefault'
   | 'settings.install.workspaceDefault'
+  | 'settings.preview'
+  | 'settings.previewHint'
   // notices
   | 'notice.disable.title'
   | 'notice.disable.global'
@@ -234,6 +236,63 @@ export type MessageKey =
   | 'browse.choose'
   | 'browse.empty'
   | 'browse.loading'
+  // the side-preview detail page
+  | 'detail.back'
+  | 'detail.backHint'
+  | 'detail.switchView'
+  | 'detail.switchHint'
+  | 'detail.mode.side'
+  | 'detail.mode.sideHint'
+  | 'detail.mode.modal'
+  | 'detail.mode.modalHint'
+  | 'detail.mode.full'
+  | 'detail.mode.fullHint'
+  | 'detail.layering.squeeze'
+  | 'detail.layering.squeezeHint'
+  | 'detail.layering.overlay'
+  | 'detail.layering.overlayHint'
+  | 'detail.openHint'
+  | 'detail.tabsLabel'
+  | 'detail.tab.description'
+  | 'detail.tab.model'
+  | 'detail.tab.extension'
+  | 'detail.row.description'
+  | 'detail.row.whenToUse'
+  | 'detail.row.invocation'
+  | 'detail.row.modelInvocation'
+  | 'detail.row.scope'
+  | 'detail.row.globalState'
+  | 'detail.row.workspaceOverride'
+  | 'detail.row.sourceRoot'
+  | 'detail.row.provider'
+  | 'detail.row.path'
+  | 'detail.row.model'
+  | 'detail.row.extension'
+  | 'detail.state.enabled'
+  | 'detail.state.disabled'
+  | 'detail.state.workspaceEnabled'
+  | 'detail.state.workspaceDisabled'
+  | 'detail.override.enabled'
+  | 'detail.override.disabled'
+  | 'detail.override.none'
+  | 'detail.invocation.both'
+  | 'detail.invocation.manualOnly'
+  | 'detail.invocation.none'
+  | 'detail.modelHint'
+  | 'detail.extensionHint'
+  | 'detail.body'
+  | 'detail.edit'
+  | 'detail.editHint'
+  | 'detail.save'
+  | 'detail.saving'
+  | 'detail.bodyLoading'
+  | 'detail.bodyFailed'
+  | 'detail.bodyEmpty'
+  | 'detail.saveFailed'
+  | 'detail.readOnlyOrphaned'
+  | 'detail.readOnlyProvider'
+  | 'detail.readOnlyLinked'
+  | 'detail.readOnlyNoFile'
 
 /** One dictionary: every key, no gaps. */
 export type Dictionary = { readonly [K in MessageKey]: string }
@@ -329,6 +388,9 @@ export const zh: Dictionary = {
   'settings.install.linkHint': '软链：目标目录里只放一个指向源文件夹的链接，改动源文件夹会立刻生效。压缩包和 GitHub 来源没有可保留的文件夹，会自动改为复制。',
   'settings.install.globalDefault': '全局默认 ~/.dsh/skills + 复制',
   'settings.install.workspaceDefault': '工作区默认 .agents/skills + 软链',
+
+  'settings.preview': '技能预览',
+  'settings.previewHint': '双击技能卡片打开的预览如何占用工作区：挤压时与列表并排，遮盖时浮在列表上方。两种方式都不会遮挡软件全局头部栏。',
 
   'notice.disable.title': '工作区禁用的效果',
   'notice.disable.global': '全局禁用只关闭模型调用，仍可在输入框用 /技能名 手动调用。',
@@ -463,6 +525,63 @@ export const zh: Dictionary = {
   'browse.choose': '选择此文件夹',
   'browse.empty': '此文件夹下没有子目录',
   'browse.loading': '加载中',
+
+  'detail.back': '返回',
+  'detail.backHint': '关闭预览并回到技能列表',
+  'detail.switchView': '切换视图',
+  'detail.switchHint': '选择预览的展示方式',
+  'detail.mode.side': '侧边预览',
+  'detail.mode.sideHint': '预览在列表旁打开，两种层级下都不遮挡全局头部栏',
+  'detail.mode.modal': '模态框',
+  'detail.mode.modalHint': '预览以模态框浮在工作区上方，按 Esc 或点遮罩关闭',
+  'detail.mode.full': '全屏',
+  'detail.mode.fullHint': '预览占满整个工作区，列表暂时隐藏',
+  'detail.layering.squeeze': '挤压',
+  'detail.layering.squeezeHint': '预览与列表并排，各占一部分工作区宽度',
+  'detail.layering.overlay': '遮盖',
+  'detail.layering.overlayHint': '预览浮在列表上方，列表宽度不变',
+  'detail.openHint': '双击打开预览',
+  'detail.tabsLabel': '预览分区',
+  'detail.tab.description': '描述',
+  'detail.tab.model': '所属模型',
+  'detail.tab.extension': '所属拓展包',
+  'detail.row.description': '描述',
+  'detail.row.whenToUse': '适用场景',
+  'detail.row.invocation': '斜杠命令',
+  'detail.row.modelInvocation': '调用能力',
+  'detail.row.scope': '来源范围',
+  'detail.row.globalState': '全局状态',
+  'detail.row.workspaceOverride': '工作区覆盖',
+  'detail.row.sourceRoot': '扫描根目录',
+  'detail.row.provider': '提供方',
+  'detail.row.path': '技能文件',
+  'detail.row.model': '模型',
+  'detail.row.extension': '拓展包',
+  'detail.state.enabled': '已启用',
+  'detail.state.disabled': '已禁用',
+  'detail.state.workspaceEnabled': '工作区已启用',
+  'detail.state.workspaceDisabled': '工作区已禁用',
+  'detail.override.enabled': '已启用（本工作区）',
+  'detail.override.disabled': '已禁用（本工作区）',
+  'detail.override.none': '无覆盖，跟随全局',
+  'detail.invocation.both': '模型可见，也可用 /{name} 手动调用',
+  'detail.invocation.manualOnly': '模型不可见，仍可用 /{name} 手动调用',
+  'detail.invocation.none': '模型与 /技能名 都不可用',
+  'detail.modelHint': '当前版本尚未按技能绑定模型，全部技能都由会话选择的模型调用。',
+  'detail.extensionHint': '当前版本尚未支持第三方插件包自带技能，绑定拓展包后此处会显示包名与版本。',
+  'detail.body': '正文',
+  'detail.edit': '编辑',
+  'detail.editHint': '编辑这条技能的正文并保存到 SKILL.md',
+  'detail.save': '保存',
+  'detail.saving': '保存中',
+  'detail.bodyLoading': '正在读取正文…',
+  'detail.bodyFailed': '读取正文失败：{error}',
+  'detail.bodyEmpty': '这条技能还没有正文。',
+  'detail.saveFailed': '保存失败：{error}',
+  'detail.readOnlyOrphaned': '技能文件已不存在，只剩工作区覆盖记录，没有可编辑的正文。',
+  'detail.readOnlyProvider': '技能由插件提供，正文属于该插件包，不能在这里改写。',
+  'detail.readOnlyLinked': '这条技能是软链，正文属于源文件夹，请到源目录修改。',
+  'detail.readOnlyNoFile': '这条技能没有可写的文件，无法编辑正文。',
 }
 
 /** English copy. */
@@ -556,6 +675,9 @@ export const en: Dictionary = {
   'settings.install.linkHint': 'Link: the target directory holds one link to the source folder, so edits to the source apply immediately. An archive or GitHub source has no folder to keep, so it falls back to a copy.',
   'settings.install.globalDefault': 'Global default: ~/.dsh/skills + copy',
   'settings.install.workspaceDefault': 'Workspace default: .agents/skills + link',
+
+  'settings.preview': 'Skill preview',
+  'settings.previewHint': 'How a double-clicked skill preview occupies the workspace: squeezing places it beside the list, covering floats it above. Neither ever covers the shell global header.',
 
   'notice.disable.title': 'What workspace disable does',
   'notice.disable.global': 'A global disable only turns off model invocation; /name still works.',
@@ -690,6 +812,63 @@ export const en: Dictionary = {
   'browse.choose': 'Use this folder',
   'browse.empty': 'No subfolders here',
   'browse.loading': 'Loading',
+
+  'detail.back': 'Back',
+  'detail.backHint': 'Close the preview and return to the skill list',
+  'detail.switchView': 'Switch view',
+  'detail.switchHint': 'Choose how the preview is shown',
+  'detail.mode.side': 'Side preview',
+  'detail.mode.sideHint': 'Opens beside the list; neither layering covers the global header',
+  'detail.mode.modal': 'Dialog',
+  'detail.mode.modalHint': 'Floats over the workspace; Escape or the backdrop closes it',
+  'detail.mode.full': 'Full screen',
+  'detail.mode.fullHint': 'Takes the whole workspace and hides the list',
+  'detail.layering.squeeze': 'Squeeze',
+  'detail.layering.squeezeHint': 'The preview and the list share the workspace width',
+  'detail.layering.overlay': 'Cover',
+  'detail.layering.overlayHint': 'The preview floats over the list, which keeps its width',
+  'detail.openHint': 'Double-click to preview',
+  'detail.tabsLabel': 'Preview sections',
+  'detail.tab.description': 'Description',
+  'detail.tab.model': 'Model',
+  'detail.tab.extension': 'Extension',
+  'detail.row.description': 'Description',
+  'detail.row.whenToUse': 'When to use',
+  'detail.row.invocation': 'Slash command',
+  'detail.row.modelInvocation': 'Invocation',
+  'detail.row.scope': 'Source scope',
+  'detail.row.globalState': 'Global state',
+  'detail.row.workspaceOverride': 'Workspace override',
+  'detail.row.sourceRoot': 'Scanned root',
+  'detail.row.provider': 'Provider',
+  'detail.row.path': 'Skill file',
+  'detail.row.model': 'Model',
+  'detail.row.extension': 'Extension',
+  'detail.state.enabled': 'Enabled',
+  'detail.state.disabled': 'Disabled',
+  'detail.state.workspaceEnabled': 'Enabled in workspace',
+  'detail.state.workspaceDisabled': 'Disabled in workspace',
+  'detail.override.enabled': 'Enabled (this workspace)',
+  'detail.override.disabled': 'Disabled (this workspace)',
+  'detail.override.none': 'No override; follows the global layer',
+  'detail.invocation.both': 'The model sees it and /{name} loads it',
+  'detail.invocation.manualOnly': 'The model does not see it; /{name} still loads it',
+  'detail.invocation.none': 'Neither the model nor /name can use it',
+  'detail.modelHint': 'This version does not bind a skill to a model yet: every skill is invoked by the model the session chose.',
+  'detail.extensionHint': 'Third-party plugin bundles cannot ship skills yet. Once one can, this tab names the bundle and its version.',
+  'detail.body': 'Body',
+  'detail.edit': 'Edit',
+  'detail.editHint': 'Edit this skill body and save it to SKILL.md',
+  'detail.save': 'Save',
+  'detail.saving': 'Saving',
+  'detail.bodyLoading': 'Reading the body…',
+  'detail.bodyFailed': 'Could not read the body: {error}',
+  'detail.bodyEmpty': 'This skill has no body yet.',
+  'detail.saveFailed': 'Could not save: {error}',
+  'detail.readOnlyOrphaned': 'The skill file is gone; only the workspace override remains, so there is no body to edit.',
+  'detail.readOnlyProvider': 'A plugin provides this skill and owns its body, so it cannot be rewritten here.',
+  'detail.readOnlyLinked': 'This skill is a link, so its body belongs to the source folder; edit it there.',
+  'detail.readOnlyNoFile': 'This skill has no writable file, so its body cannot be edited.',
 }
 
 /** Values substituted into a message. */

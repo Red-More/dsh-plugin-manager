@@ -1513,6 +1513,7 @@ import path9 from "node:path";
 var WORKSPACE_RULES = ["registry-first", "latest-session"];
 var INSTALL_HOMES = ["dsh", "agents"];
 var INSTALL_MODES = ["copy", "link"];
+var PREVIEW_LAYERINGS = ["squeeze", "overlay"];
 var SETTINGS_VERSION = 2;
 var RETENTION_DAYS_MIN = 1;
 var RETENTION_DAYS_MAX = 365;
@@ -1527,7 +1528,11 @@ var DEFAULT_SETTINGS = {
   install: {
     global: { home: "dsh", mode: "copy" },
     workspace: { home: "agents", mode: "link" }
-  }
+  },
+  // Squeezing is the default because it keeps the list fully usable beside the
+  // preview; an overlay is the deliberate choice for someone who wants the list
+  // untouched and reads the preview as a temporary look.
+  preview: { layering: "squeeze" }
 };
 function isWorkspaceRule(value) {
   return typeof value === "string" && WORKSPACE_RULES.includes(value);
@@ -1537,6 +1542,9 @@ function isInstallHome(value) {
 }
 function isInstallMode(value) {
   return typeof value === "string" && INSTALL_MODES.includes(value);
+}
+function isPreviewLayering(value) {
+  return typeof value === "string" && PREVIEW_LAYERINGS.includes(value);
 }
 function recordOf(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
@@ -1559,6 +1567,7 @@ function sanitizeSettings(raw) {
   const notices = recordOf(source["notices"]);
   const retention = recordOf(source["retention"]);
   const install = recordOf(source["install"]);
+  const preview = recordOf(source["preview"]);
   const days = daysOf(retention["days"]);
   return {
     workspaceRule: isWorkspaceRule(source["workspaceRule"]) ? source["workspaceRule"] : DEFAULT_SETTINGS.workspaceRule,
@@ -1572,6 +1581,9 @@ function sanitizeSettings(raw) {
     install: {
       global: installDefaultOf(install["global"], DEFAULT_SETTINGS.install.global),
       workspace: installDefaultOf(install["workspace"], DEFAULT_SETTINGS.install.workspace)
+    },
+    preview: {
+      layering: isPreviewLayering(preview["layering"]) ? preview["layering"] : DEFAULT_SETTINGS.preview.layering
     }
   };
 }
@@ -1583,7 +1595,8 @@ function mergeSettings(base, patch) {
     install: {
       global: { ...base.install.global, ...patch.install?.global },
       workspace: { ...base.install.workspace, ...patch.install?.workspace }
-    }
+    },
+    preview: { ...base.preview, ...patch.preview }
   };
 }
 function installDefaultFor(settings, target) {
@@ -1654,6 +1667,15 @@ function parseSettingsPatch(raw) {
       if (next.home !== void 0 || next.mode !== void 0) parsed[target] = next;
     }
     if (parsed.global !== void 0 || parsed.workspace !== void 0) patch.install = parsed;
+  }
+  if (source["preview"] !== void 0) {
+    const preview = recordOf(source["preview"]);
+    if (preview["layering"] !== void 0) {
+      if (!isPreviewLayering(preview["layering"])) {
+        return { ok: false, error: `preview.layering must be one of ${PREVIEW_LAYERINGS.join(", ")}` };
+      }
+      patch.preview = { layering: preview["layering"] };
+    }
   }
   return { ok: true, patch };
 }

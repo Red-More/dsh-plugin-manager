@@ -83,12 +83,30 @@ export interface RetentionSettings {
   readonly days: number
 }
 
+/**
+ * How the skill preview occupies the workspace.
+ *
+ * The preview never covers the shell's global header, so this only decides what
+ * it does to the page it opens onto: `squeeze` shares the workspace with the
+ * list, `overlay` floats above it and leaves the list at full width behind.
+ */
+export type PreviewLayering = 'squeeze' | 'overlay'
+
+/** Every preview layering, in display order. */
+export const PREVIEW_LAYERINGS: readonly PreviewLayering[] = ['squeeze', 'overlay']
+
+/** The preview preferences. */
+export interface PreviewSettings {
+  readonly layering: PreviewLayering
+}
+
 /** The stored preferences. */
 export interface Settings {
   readonly workspaceRule: WorkspaceRule
   readonly notices: NoticeSettings
   readonly retention: RetentionSettings
   readonly install: InstallSettings
+  readonly preview: PreviewSettings
 }
 
 /** A partial update; omitted sections and fields keep their current value. */
@@ -100,6 +118,7 @@ export interface SettingsPatch {
     readonly global?: InstallDefaultPatch
     readonly workspace?: InstallDefaultPatch
   }
+  readonly preview?: Partial<PreviewSettings>
 }
 
 /** Version of the durable `settings.json` document. */
@@ -131,6 +150,10 @@ export const DEFAULT_SETTINGS: Settings = {
     global: { home: 'dsh', mode: 'copy' },
     workspace: { home: 'agents', mode: 'link' },
   },
+  // Squeezing is the default because it keeps the list fully usable beside the
+  // preview; an overlay is the deliberate choice for someone who wants the list
+  // untouched and reads the preview as a temporary look.
+  preview: { layering: 'squeeze' },
 }
 
 /** True when a value names a known workspace rule. */
@@ -146,6 +169,11 @@ export function isInstallHome(value: unknown): value is InstallHome {
 /** True when a value names a known install mode. */
 export function isInstallMode(value: unknown): value is InstallMode {
   return typeof value === 'string' && (INSTALL_MODES as readonly string[]).includes(value)
+}
+
+/** True when a value names a known preview layering. */
+export function isPreviewLayering(value: unknown): value is PreviewLayering {
+  return typeof value === 'string' && (PREVIEW_LAYERINGS as readonly string[]).includes(value)
 }
 
 /** Read an object-shaped value, or an empty record. */
@@ -176,6 +204,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   const notices = recordOf(source['notices'])
   const retention = recordOf(source['retention'])
   const install = recordOf(source['install'])
+  const preview = recordOf(source['preview'])
   const days = daysOf(retention['days'])
 
   return {
@@ -199,6 +228,11 @@ export function sanitizeSettings(raw: unknown): Settings {
       global: installDefaultOf(install['global'], DEFAULT_SETTINGS.install.global),
       workspace: installDefaultOf(install['workspace'], DEFAULT_SETTINGS.install.workspace),
     },
+    preview: {
+      layering: isPreviewLayering(preview['layering'])
+        ? preview['layering']
+        : DEFAULT_SETTINGS.preview.layering,
+    },
   }
 }
 
@@ -212,6 +246,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch): Settings {
       global: { ...base.install.global, ...patch.install?.global },
       workspace: { ...base.install.workspace, ...patch.install?.workspace },
     },
+    preview: { ...base.preview, ...patch.preview },
   }
 }
 
@@ -247,6 +282,7 @@ export function parseSettingsPatch(raw: unknown): SettingsPatchResult {
       global?: InstallDefaultPatch
       workspace?: InstallDefaultPatch
     }
+    preview?: { layering?: PreviewLayering }
   } = {}
 
   if (source['workspaceRule'] !== undefined) {
@@ -311,6 +347,16 @@ export function parseSettingsPatch(raw: unknown): SettingsPatchResult {
       if (next.home !== undefined || next.mode !== undefined) parsed[target] = next
     }
     if (parsed.global !== undefined || parsed.workspace !== undefined) patch.install = parsed
+  }
+
+  if (source['preview'] !== undefined) {
+    const preview = recordOf(source['preview'])
+    if (preview['layering'] !== undefined) {
+      if (!isPreviewLayering(preview['layering'])) {
+        return { ok: false, error: `preview.layering must be one of ${PREVIEW_LAYERINGS.join(', ')}` }
+      }
+      patch.preview = { layering: preview['layering'] }
+    }
   }
 
   return { ok: true, patch }

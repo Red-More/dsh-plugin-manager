@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react'
 import type { ListPayload, ScopeFilter, SkillRow, StatusFilter, TopTab } from '../shared/types.js'
+import type { PreviewLayering } from '../shared/settings.js'
 import type { Api } from './api.js'
 import { countRows, filterGroups } from './catalog-view.js'
 import { FilterRow, SearchBox } from './components/filters.js'
@@ -17,6 +18,7 @@ import { PanelHeader } from './components/header.js'
 import { WorkspaceDisableNotice } from './components/notice-dialog.js'
 import { RestoreDialog } from './components/restore-dialog.js'
 import { RestoreBanner } from './components/restore-banner.js'
+import { SkillDetailPanel, type DetailMode } from './components/skill-detail.js'
 import { SkillGroupSection, rowKey } from './components/skill-group.js'
 import { applyCommand, writesOf, type RowCommand } from './components/split-button.js'
 import { TabPlaceholder, TopNav } from './components/top-nav.js'
@@ -45,6 +47,15 @@ export interface SkillManagerPanelProps {
   readonly onSilenceNotice: () => void
   /** Answer the restore question for the workspace's retired configuration. */
   readonly onRestore: (root: string, restore: boolean) => void
+  /**
+   * How the preview occupies the workspace.
+   *
+   * Owned by the page, not fetched here: the settings dialog reports its saves
+   * back to the page, so a layering changed there reaches an open preview in the
+   * same commit. Reading it in this component would need its own request and
+   * would go stale the moment the dialog wrote the file.
+   */
+  readonly previewLayering: PreviewLayering
 }
 
 /** Counters shown before the first load. */
@@ -76,6 +87,23 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(initialView.collapsed)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
+  /**
+   * The row the side preview shows, as a key rather than a copy.
+   *
+   * Holding the key means the preview re-reads the row the list currently has,
+   * so a toggle made while it is open -- from the card behind it or from the
+   * preview's own actions -- is reflected instead of freezing a stale copy.
+   */
+  const [previewKey, setPreviewKey] = useState<string | null>(null)
+  /**
+   * How the preview is shown.
+   *
+   * Deliberately per-open rather than remembered: it starts as the plain side
+   * preview every time, so a full-screen view left behind by a previous skill
+   * cannot hide the list the user just came from. The persistent preference is
+   * the layering below, which genuinely is about the user rather than the visit.
+   */
+  const [previewMode, setPreviewMode] = useState<DetailMode>('side')
   /** The workspace-disable notice for the current occurrence. */
   const [notice, setNotice] = useState(false)
   /** Whether the restore question is on screen, and whether an answer is in flight. */
@@ -154,6 +182,10 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
       setWorkspaceSel(root)
       remembered.current = 0
       if (listNode.current !== null) listNode.current.scrollTop = 0
+      // A preview belongs to one observation of one workspace: the same name in
+      // another workspace is a different row with a different override, so the
+      // key it was opened under no longer identifies anything to show.
+      setPreviewKey(null)
       void fillRef.current()
     },
     [],
@@ -402,6 +434,54 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   const workspaces = payload?.workspaces ?? []
   const warnings = payload?.warnings ?? []
 
+  /**
+   * The row the preview shows, resolved by key on every render.
+   *
+   * Storing the row itself would freeze whatever the card looked like when it
+   * was double-clicked, so the preview would keep claiming "enabled" after a
+   * toggle. Resolving the key against the groups instead means the preview and
+   * the card behind it are always the same observation.
+   */
+  const previewSkill = useMemo(() => {
+    if (previewKey === null) return undefined
+    for (const group of payload?.groups ?? []) {
+      for (const skill of group.skills) {
+        if (rowKey(skill) === previewKey) return skill
+      }
+    }
+    return undefined
+  }, [payload, previewKey])
+
+  /**
+   * Drop the preview when its row is no longer in the catalog.
+   *
+   * A refetch can retire a row -- deleting it, clearing its record, or renaming
+   * it outside the panel -- and a preview of a row that no longer exists has
+   * nothing left to read. Only an answered payload closes it: an unanswered
+   * read must not blink the preview away while a refresh is in flight.
+   */
+  useEffect(() => {
+    if (previewKey === null || payload === undefined || previewSkill !== undefined) return
+    setPreviewKey(null)
+  }, [payload, previewKey, previewSkill])
+
+  /**
+   * Close a floating preview on Escape.
+   *
+   * Only the modal and full modes behave like a layer that can be dismissed:
+   * the side preview leaves the list visible, so Escape is not the only way out
+   * of it and stealing the key would surprise a reader who is merely looking.
+   */
+  useEffect(() => {
+    if (previewKey === null || previewMode === 'side') return undefined
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      setPreviewKey(null)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [previewKey, previewMode])
+
   const toggleGroup = useCallback((source: string): void => {
     setCollapsed((current) => ({ ...current, [source]: current[source] !== true }))
   }, [])
@@ -457,6 +537,15 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
             onEdit={(skill) => props.onOpenDialog({ kind: 'edit', row: skill })}
             onDuplicate={(skill) => props.onOpenDialog({ kind: 'duplicate', row: skill })}
             onDelete={(skill) => props.onOpenDialog({ kind: 'delete', row: skill })}
+            openKey={previewKey}
+            onPreview={(skill) => {
+              setPreviewKey(rowKey(skill))
+              // Opening the preview is a deliberate request to read it, so it
+              // always starts as the side preview: inheriting a modal or a
+              // full-screen view left behind by a previous row would put an
+              // extra dismissal between the user and the list they came from.
+              setPreviewMode('side')
+            }}
           />
         ))}
       </div>
@@ -484,7 +573,15 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
         </select>
       </div>
 
-      <div className="dsm-body">
+      {/* The preview lives inside the workspace body in every mode, which is what
+          keeps the shell's global header uncovered no matter how the user asked
+          the preview to sit. The body is the positioning context; the CSS decides
+          whether the preview squeezes the list, floats over it, or replaces it. */}
+      <div
+        className="dsm-body"
+        data-detail-mode={previewSkill === undefined ? undefined : previewMode}
+        data-detail-layering={previewSkill === undefined ? undefined : props.previewLayering}
+      >
         <div className="dsm-main">
           <PanelHeader
             stats={stats}
@@ -530,6 +627,31 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
             </>
           )}
         </div>
+
+        {previewSkill === undefined ? null : (
+          <>
+            {/* A modal floats, so it needs something behind it to say so: the
+                backdrop only covers the workspace, never the shell's header. */}
+            {previewMode === 'modal' ? (
+              <div
+                className="dsm-detailScrim"
+                role="presentation"
+                onClick={() => setPreviewKey(null)}
+              />
+            ) : null}
+            <SkillDetailPanel
+              api={api}
+              skill={previewSkill}
+              workspace={payload?.workspace === '' ? undefined : payload?.workspace}
+              locale={locale}
+              tt={tt}
+              mode={previewMode}
+              layering={props.previewLayering}
+              onBack={() => setPreviewKey(null)}
+              onMode={setPreviewMode}
+            />
+          </>
+        )}
       </div>
 
       {notice ? (
