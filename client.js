@@ -749,6 +749,8 @@ var zh = {
   "agents.groupWorkspace": "\u5DE5\u4F5C\u533A",
   "agents.groupGlobal": "\u5168\u5C40",
   "agents.shadowedTag": "\u88AB\u8986\u76D6",
+  "agents.shadowedCount": "\u53E6\u6709 {count} \u5F20\u540C\u540D\u5361\u7247\u88AB\u8986\u76D6",
+  "agents.warningsTitle": "\u8BFB\u53D6\u63D0\u793A",
   "agents.shadowedHint": "\u540C\u540D\u5361\u7247\u5DF2\u7531 {source} \u63D0\u4F9B\uFF0C\u8FD9\u5F20\u4E0D\u751F\u6548",
   "agents.teamTag": "\u56E2\u961F",
   "agents.disabledTag": "\u5DF2\u505C\u7528",
@@ -760,6 +762,8 @@ var zh = {
   "agents.edit": "\u7F16\u8F91",
   "agents.copy": "\u590D\u5236\u5230\u6211\u7684\u76EE\u5F55",
   "agents.delete": "\u5220\u9664",
+  "agents.delete.title": "\u5220\u9664\u5B50\u667A\u80FD\u4F53",
+  "agents.delete.confirm": "\u786E\u5B9A\u5220\u9664\u300C{name}\u300D\uFF1F\u6587\u4EF6\u4F1A\u79FB\u5165 .trash\uFF0C\u53EF\u4EE5\u6062\u590D\u3002",
   "agents.copied": "\u5DF2\u590D\u5236\u5230\u6211\u7684\u76EE\u5F55",
   "agents.deleted": "\u5DF2\u79FB\u5165 .trash",
   "agents.saved": "\u5DF2\u4FDD\u5B58",
@@ -1180,6 +1184,8 @@ var en = {
   "agents.groupWorkspace": "Workspace",
   "agents.groupGlobal": "Global",
   "agents.shadowedTag": "shadowed",
+  "agents.shadowedCount": "{count} more card(s) are shadowed by a same-named card",
+  "agents.warningsTitle": "Read notices",
   "agents.shadowedHint": "A card with this name comes from {source}, so this one is not in effect",
   "agents.teamTag": "team",
   "agents.disabledTag": "disabled",
@@ -1191,6 +1197,8 @@ var en = {
   "agents.edit": "Edit",
   "agents.copy": "Copy to my directory",
   "agents.delete": "Delete",
+  "agents.delete.title": "Delete subagent",
+  "agents.delete.confirm": 'Delete "{name}"? The file moves to .trash and can be restored.',
   "agents.copied": "Copied into your directory",
   "agents.deleted": "Moved to .trash",
   "agents.saved": "Saved",
@@ -1312,15 +1320,15 @@ function AgentRow(props) {
       /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dsm-statusPill", "data-on": !shadowed && !card.disabled ? "true" : void 0, children: tt("agents.bodySize", { size: sizeLabel(card.bodyBytes) }) }),
       /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dsm-spacer" }),
       /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dsm-toolBtn", disabled: busy, onClick: () => props.onPreview(card), children: tt("agents.preview") }),
-      card.bodyWritable ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dsm-toolBtn", disabled: busy, onClick: () => props.onEdit(card), children: tt("agents.edit") }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dsm-toolBtn", disabled: busy, onClick: () => props.onCopy(card), children: tt("agents.copy") }),
+      shadowed ? null : card.bodyWritable ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dsm-toolBtn", disabled: busy, onClick: () => props.onEdit(card), children: tt("agents.edit") }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dsm-toolBtn", disabled: busy, onClick: () => props.onCopy(card), children: tt("agents.copy") }),
       /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
         "button",
         {
           type: "button",
           className: "dsm-toolBtn",
           "data-danger": "true",
-          disabled: busy || !card.bodyWritable,
-          title: card.bodyWritable ? void 0 : tt("agents.readonlyHint"),
+          disabled: busy || !card.bodyWritable || shadowed,
+          title: card.bodyWritable ? shadowed ? tt("agents.shadowedHint", { source: card.shadowedBy ?? "" }) : void 0 : tt("agents.readonlyHint"),
           onClick: () => props.onDelete(card),
           children: tt("agents.delete")
         }
@@ -1399,6 +1407,7 @@ function AgentsPane(props) {
   (0, import_react3.useEffect)(() => {
     let alive = true;
     setError(void 0);
+    setPayload(void 0);
     api.agents(workspace).then((next) => {
       if (alive) setPayload(next);
     }).catch((caught) => {
@@ -1415,8 +1424,11 @@ function AgentsPane(props) {
   const openPreview = (0, import_react3.useCallback)(
     (card) => {
       setDetail(void 0);
+      setError(void 0);
       setDialog({ kind: "preview", card });
-      api.agentRead(card.name, workspace).then(setDetail).catch(() => void 0);
+      api.agentRead(card.name, workspace).then(setDetail).catch((caught) => {
+        setError(caught instanceof Error ? caught.message : String(caught));
+      });
     },
     [api, workspace]
   );
@@ -1451,6 +1463,8 @@ function AgentsPane(props) {
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "info", children: tt("agents.intro") }),
     payload !== void 0 && !payload.delegationReady ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "warn", children: tt("agents.noDelegation") }) : null,
     error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }),
+    payload !== void 0 && payload.warnings.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "warn", title: payload.warnings.join("\n"), children: `${tt("agents.warningsTitle")} \xB7 ${payload.warnings[0] ?? ""}` }) : null,
+    payload !== void 0 && payload.shadowedCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "info", children: tt("agents.shadowedCount", { count: payload.shadowedCount }) }) : null,
     /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-agentToolbar", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-spacer" }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-primary", disabled: busy, onClick: () => setDialog({ kind: "edit", card: void 0 }), children: tt("agents.new") })
@@ -1474,7 +1488,7 @@ function AgentsPane(props) {
           onPreview: openPreview,
           onEdit: (target) => setDialog({ kind: "edit", card: target }),
           onCopy: copy,
-          onDelete: remove
+          onDelete: (target) => setDialog({ kind: "delete", card: target })
         },
         `${card.source}:${card.path}`
       )) })
@@ -1493,7 +1507,7 @@ function AgentsPane(props) {
         footer: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-toolBtn", onClick: () => setDialog({ kind: "none" }), children: tt("common.close") }),
         children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-field", children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-label", children: tt("agents.bodyPreviewTitle") }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("pre", { className: "dsm-pre", children: detail === void 0 ? tt("browse.loading") : detail.body })
+          detail === void 0 && error !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: tt("agents.loadFailed", { error }) }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("pre", { className: "dsm-pre", children: detail === void 0 ? tt("browse.loading") : detail.body })
         ] })
       }
     ) : null,
@@ -1511,8 +1525,36 @@ function AgentsPane(props) {
           refresh();
         }
       }
+    ) : null,
+    dialog.kind === "delete" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      AgentDeleteDialog,
+      {
+        tt,
+        card: dialog.card,
+        busy,
+        onClose: () => setDialog({ kind: "none" }),
+        onConfirm: () => {
+          const target = dialog.card;
+          setDialog({ kind: "none" });
+          remove(target);
+        }
+      }
     ) : null
   ] });
+}
+function AgentDeleteDialog({ tt, card, busy, onClose, onConfirm }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+    Dialog,
+    {
+      title: tt("agents.delete.title"),
+      onClose,
+      footer: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-btn", onClick: onClose, children: tt("common.cancel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-btn dsm-btnDanger", disabled: busy, onClick: onConfirm, children: tt("common.confirm") })
+      ] }),
+      children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dsm-hint", children: tt("agents.delete.confirm", { name: card.name }) })
+    }
+  );
 }
 function AgentEditor(props) {
   const { api, tt, workspace, card } = props;
@@ -1527,12 +1569,15 @@ function AgentEditor(props) {
   const [error, setError] = (0, import_react3.useState)(void 0);
   const [saving, setSaving] = (0, import_react3.useState)(false);
   const [loadingBody, setLoadingBody] = (0, import_react3.useState)(card !== void 0);
+  const [bodyError, setBodyError] = (0, import_react3.useState)(void 0);
   (0, import_react3.useEffect)(() => {
     if (card === void 0) return void 0;
     let alive = true;
     api.agentRead(card.name, workspace).then((detail) => {
       if (alive) setBody(detail.body);
-    }).catch(() => void 0).finally(() => {
+    }).catch((caught) => {
+      if (alive) setBodyError(caught instanceof Error ? caught.message : String(caught));
+    }).finally(() => {
       if (alive) setLoadingBody(false);
     });
     return () => {
@@ -1565,7 +1610,7 @@ function AgentEditor(props) {
       onClose: props.onClose,
       footer: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-dialogFoot", children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-toolBtn", disabled: saving, onClick: props.onClose, children: tt("common.cancel") }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-primary", disabled: saving || loadingBody, onClick: submit, children: tt("edit.submit") })
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-primary", disabled: saving || loadingBody || bodyError !== void 0, onClick: submit, children: tt("edit.submit") })
       ] }),
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-field", children: [
@@ -1641,7 +1686,8 @@ function AgentEditor(props) {
             }
           )
         ] }),
-        error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error })
+        error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }),
+        bodyError === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: tt("agents.loadFailed", { error: bodyError }) })
       ]
     }
   );

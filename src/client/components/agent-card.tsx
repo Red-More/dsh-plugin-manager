@@ -98,7 +98,7 @@ export function AgentRow(props: AgentRowProps): ReactNode {
           <button type="button" className="dsm-toolBtn" disabled={busy} onClick={() => props.onPreview(card)}>
             {tt('agents.preview')}
           </button>
-          {card.bodyWritable ? (
+          {shadowed ? null : card.bodyWritable ? (
             <button type="button" className="dsm-toolBtn" disabled={busy} onClick={() => props.onEdit(card)}>
               {tt('agents.edit')}
             </button>
@@ -111,8 +111,8 @@ export function AgentRow(props: AgentRowProps): ReactNode {
             type="button"
             className="dsm-toolBtn"
             data-danger="true"
-            disabled={busy || !card.bodyWritable}
-            title={card.bodyWritable ? undefined : tt('agents.readonlyHint')}
+            disabled={busy || !card.bodyWritable || shadowed}
+            title={card.bodyWritable ? (shadowed ? tt('agents.shadowedHint', { source: card.shadowedBy ?? '' }) : undefined) : tt('agents.readonlyHint')}
             onClick={() => props.onDelete(card)}
           >
             {tt('agents.delete')}

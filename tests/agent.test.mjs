@@ -224,6 +224,20 @@ test('the catalog respects its character ceiling and says what it dropped', () =
   assert.match(text, /另有 \d+ 个未列出/)
 })
 
+test('the full description is kept on the card; only the catalog truncates it', () => {
+  const long = 'x'.repeat(400)
+  const text = ['---', 'name: verbose', 'description: ' + long, '---', '', 'body'].join('\n')
+  const parsed = parseAgentDocument('/a/verbose.md', text, ORIGIN)
+  assert.ok('card' in parsed)
+  // The card is what the panel edits, so it must carry the text verbatim.
+  assert.equal(parsed.card.description, long)
+
+  // The model-facing line is bounded: the routing prefix is clipped.
+  const rendered = renderCatalog([parsed.card])
+  assert.ok(rendered.length < long.length + 60, `catalog bounded: ${rendered.length}`)
+  assert.match(rendered, /\.\.\./)
+})
+
 test('the role guidance carries the body and states the shared tool surface', () => {
   const text = renderRoleGuidance(card({ description: 'desc' }), 'ROLE BODY', false)
   assert.match(text, /ROLE BODY/)

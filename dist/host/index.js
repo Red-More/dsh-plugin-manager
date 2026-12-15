@@ -2868,10 +2868,6 @@ function oneLine3(value) {
   if (typeof value !== "string") return "";
   return value.replace(/\s+/g, " ").trim();
 }
-function truncate2(value, limit) {
-  if (value.length <= limit) return value;
-  return `${value.slice(0, Math.max(0, limit - 3))}...`;
-}
 function stringList(value) {
   if (typeof value === "string") {
     return value.split(",").map((item) => item.trim()).filter((item) => item !== "");
@@ -2962,10 +2958,11 @@ function parseAgentDocument(absolutePath, text2, origin) {
   };
   const card = {
     name: name2,
-    // Only the routing prefix reaches the model; the panel shows the full text
-    // from the document itself.
-    description: truncate2(description, AGENT_ROUTING_DESCRIPTION_MAX),
-    whenToUse: whenToUse === "" ? null : truncate2(whenToUse, AGENT_ROUTING_DESCRIPTION_MAX),
+    // The card carries the full text: the panel shows it and edits it, so a
+    // truncated copy here would be written back on save. Only the model-facing
+    // catalog truncates (`renderCatalog`), which is where the ceiling belongs.
+    description,
+    whenToUse: whenToUse === "" ? null : whenToUse,
     model: model.route,
     tools: listOf("tools"),
     disallowedTools: listOf("disallowedTools"),
@@ -3170,9 +3167,14 @@ function routeLabel(route) {
 function trimStop(value) {
   return value.replace(/[。．.]+$/u, "").trim();
 }
+function routingText(value) {
+  const trimmed = trimStop(value);
+  if (trimmed.length <= AGENT_ROUTING_DESCRIPTION_MAX) return trimmed;
+  return `${trimmed.slice(0, Math.max(0, AGENT_ROUTING_DESCRIPTION_MAX - 3))}...`;
+}
 function renderLine(card, options) {
-  const parts = [trimStop(card.description)];
-  const whenToUse = card.whenToUse === null ? "" : trimStop(card.whenToUse);
+  const parts = [routingText(card.description)];
+  const whenToUse = card.whenToUse === null ? "" : routingText(card.whenToUse);
   if (whenToUse !== "") parts.push(whenToUse);
   if (card.team) {
     const members = card.members.length === 0 ? "\uFF08\u672A\u58F0\u660E\u6210\u5458\uFF09" : `\u6210\u5458\uFF1A${card.members.join("\u3001")}`;

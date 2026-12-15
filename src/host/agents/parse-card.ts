@@ -18,7 +18,7 @@
  */
 
 import path from 'node:path'
-import { AGENT_FILE, AGENT_ROUTING_DESCRIPTION_MAX, isAgentName } from '../../shared/agent-constants.js'
+import { AGENT_FILE, isAgentName } from '../../shared/agent-constants.js'
 import type { AgentCard, AgentModelRoute, AgentSource } from '../../shared/agent-types.js'
 import { isNestedBlock, parseFrontmatter } from '../frontmatter/index.js'
 import { parseBoolean } from '../frontmatter/serialize.js'
@@ -42,12 +42,6 @@ export type ParsedDocument =
 function oneLine(value: unknown): string {
   if (typeof value !== 'string') return ''
   return value.replace(/\s+/g, ' ').trim()
-}
-
-/** Truncate with an ellipsis when over the limit. */
-function truncate(value: string, limit: number): string {
-  if (value.length <= limit) return value
-  return `${value.slice(0, Math.max(0, limit - 3))}...`
 }
 
 /**
@@ -211,10 +205,11 @@ export function parseAgentDocument(absolutePath: string, text: string, origin: C
 
   const card: AgentCard = {
     name,
-    // Only the routing prefix reaches the model; the panel shows the full text
-    // from the document itself.
-    description: truncate(description, AGENT_ROUTING_DESCRIPTION_MAX),
-    whenToUse: whenToUse === '' ? null : truncate(whenToUse, AGENT_ROUTING_DESCRIPTION_MAX),
+    // The card carries the full text: the panel shows it and edits it, so a
+    // truncated copy here would be written back on save. Only the model-facing
+    // catalog truncates (`renderCatalog`), which is where the ceiling belongs.
+    description,
+    whenToUse: whenToUse === '' ? null : whenToUse,
     model: model.route,
     tools: listOf('tools'),
     disallowedTools: listOf('disallowedTools'),

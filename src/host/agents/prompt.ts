@@ -52,6 +52,18 @@ function trimStop(value: string): string {
 }
 
 /**
+ * Shorten a routing text for the model-facing catalog.
+ *
+ * The card keeps the full text so the panel edits it faithfully; the ceiling
+ * belongs here, where a long description would cost every request tokens.
+ */
+function routingText(value: string): string {
+  const trimmed = trimStop(value)
+  if (trimmed.length <= AGENT_ROUTING_DESCRIPTION_MAX) return trimmed
+  return `${trimmed.slice(0, Math.max(0, AGENT_ROUTING_DESCRIPTION_MAX - 3))}...`
+}
+
+/**
  * Render one card as a catalog line.
  *
  * Each part is stripped of its own trailing full stop before the parts are
@@ -63,9 +75,9 @@ function trimStop(value: string): string {
  * @returns one markdown list item, without a trailing newline.
  */
 function renderLine(card: AgentCard, options: CatalogRenderOptions): string {
-  const parts: string[] = [trimStop(card.description)]
+  const parts: string[] = [routingText(card.description)]
 
-  const whenToUse = card.whenToUse === null ? '' : trimStop(card.whenToUse)
+  const whenToUse = card.whenToUse === null ? '' : routingText(card.whenToUse)
   if (whenToUse !== '') parts.push(whenToUse)
 
   if (card.team) {

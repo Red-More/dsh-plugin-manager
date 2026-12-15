@@ -244,6 +244,8 @@ export type MessageKey =
   | 'agents.groupWorkspace'
   | 'agents.groupGlobal'
   | 'agents.shadowedTag'
+  | 'agents.shadowedCount'
+  | 'agents.warningsTitle'
   | 'agents.shadowedHint'
   | 'agents.teamTag'
   | 'agents.disabledTag'
@@ -255,6 +257,8 @@ export type MessageKey =
   | 'agents.edit'
   | 'agents.copy'
   | 'agents.delete'
+  | 'agents.delete.title'
+  | 'agents.delete.confirm'
   | 'agents.copied'
   | 'agents.deleted'
   | 'agents.saved'
@@ -861,6 +865,8 @@ export const zh: Dictionary = {
   'agents.groupWorkspace': "工作区",
   'agents.groupGlobal': "全局",
   'agents.shadowedTag': "被覆盖",
+  'agents.shadowedCount': "另有 {count} 张同名卡片被覆盖",
+  'agents.warningsTitle': "读取提示",
   'agents.shadowedHint': "同名卡片已由 {source} 提供，这张不生效",
   'agents.teamTag': "团队",
   'agents.disabledTag': "已停用",
@@ -872,6 +878,8 @@ export const zh: Dictionary = {
   'agents.edit': "编辑",
   'agents.copy': "复制到我的目录",
   'agents.delete': "删除",
+  'agents.delete.title': "删除子智能体",
+  'agents.delete.confirm': "确定删除「{name}」？文件会移入 .trash，可以恢复。",
   'agents.copied': "已复制到我的目录",
   'agents.deleted': "已移入 .trash",
   'agents.saved': "已保存",
@@ -1306,6 +1314,8 @@ export const en: Dictionary = {
   'agents.groupWorkspace': "Workspace",
   'agents.groupGlobal': "Global",
   'agents.shadowedTag': "shadowed",
+  'agents.shadowedCount': "{count} more card(s) are shadowed by a same-named card",
+  'agents.warningsTitle': "Read notices",
   'agents.shadowedHint': "A card with this name comes from {source}, so this one is not in effect",
   'agents.teamTag': "team",
   'agents.disabledTag': "disabled",
@@ -1317,6 +1327,8 @@ export const en: Dictionary = {
   'agents.edit': "Edit",
   'agents.copy': "Copy to my directory",
   'agents.delete': "Delete",
+  'agents.delete.title': "Delete subagent",
+  'agents.delete.confirm': 'Delete "{name}"? The file moves to .trash and can be restored.',
   'agents.copied': "Copied into your directory",
   'agents.deleted': "Moved to .trash",
   'agents.saved': "Saved",

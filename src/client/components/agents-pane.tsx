@@ -33,6 +33,7 @@ type PaneDialog =
   | { readonly kind: 'none' }
   | { readonly kind: 'preview'; readonly card: AgentCard }
   | { readonly kind: 'edit'; readonly card: AgentCard | undefined }
+  | { readonly kind: 'delete'; readonly card: AgentCard }
 
 /** Group cards by category, keeping source order inside each group. */
 function groupCards(cards: readonly AgentCard[], tt: Translate): Array<{ title: string; cards: AgentCard[] }> {
@@ -60,6 +61,9 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
   useEffect(() => {
     let alive = true
     setError(undefined)
+    // Switching workspace must not leave the previous workspace's cards on
+    // screen while the new list is loading.
+    setPayload(undefined)
     api
       .agents(workspace)
       .then((next) => {
@@ -87,11 +91,16 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
   const openPreview = useCallback(
     (card: AgentCard): void => {
       setDetail(undefined)
+      setError(undefined)
       setDialog({ kind: 'preview', card })
       api
         .agentRead(card.name, workspace)
         .then(setDetail)
-        .catch(() => undefined)
+        .catch((caught: unknown) => {
+          // Without this the dialog would sit on "loading" forever: the body
+          // read failing is exactly what the user needs to be told.
+          setError(caught instanceof Error ? caught.message : String(caught))
+        })
     },
     [api, workspace],
   )
@@ -150,6 +159,16 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
           {error}
         </div>
       )}
+      {payload !== undefined && payload.warnings.length > 0 ? (
+        <div className="dsm-banner" data-tone="warn" title={payload.warnings.join('\n')}>
+          {`${tt('agents.warningsTitle')} · ${payload.warnings[0] ?? ''}`}
+        </div>
+      ) : null}
+      {payload !== undefined && payload.shadowedCount > 0 ? (
+        <div className="dsm-banner" data-tone="info">
+          {tt('agents.shadowedCount', { count: payload.shadowedCount })}
+        </div>
+      ) : null}
 
       <div className="dsm-agentToolbar">
         <span className="dsm-spacer" />
@@ -186,7 +205,7 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
                   onPreview={openPreview}
                   onEdit={(target) => setDialog({ kind: 'edit', card: target })}
                   onCopy={copy}
-                  onDelete={remove}
+                  onDelete={(target) => setDialog({ kind: 'delete', card: target })}
                 />
               ))}
             </div>
@@ -213,7 +232,13 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
         >
           <div className="dsm-field">
             <span className="dsm-label">{tt('agents.bodyPreviewTitle')}</span>
-            <pre className="dsm-pre">{detail === undefined ? tt('browse.loading') : detail.body}</pre>
+            {detail === undefined && error !== undefined ? (
+              <div className="dsm-banner" data-tone="error">
+                {tt('agents.loadFailed', { error })}
+              </div>
+            ) : (
+              <pre className="dsm-pre">{detail === undefined ? tt('browse.loading') : detail.body}</pre>
+            )}
           </div>
         </Dialog>
       ) : null}
@@ -232,7 +257,58 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
           }}
         />
       ) : null}
+
+      {dialog.kind === 'delete' ? (
+        <AgentDeleteDialog
+          tt={tt}
+          card={dialog.card}
+          busy={busy}
+          onClose={() => setDialog({ kind: 'none' })}
+          onConfirm={() => {
+            const target = dialog.card
+            setDialog({ kind: 'none' })
+            remove(target)
+          }}
+        />
+      ) : null}
     </div>
+  )
+}
+
+/** Props for the delete confirmation dialog. */
+interface AgentDeleteDialogProps {
+  readonly tt: Translate
+  readonly card: AgentCard
+  readonly busy: boolean
+  readonly onClose: () => void
+  readonly onConfirm: () => void
+}
+
+/**
+ * The delete confirmation.
+ *
+ * Skills and MCP both confirm before removing a record; an agent card is no
+ * different — it is a file the user wrote, and one misplaced click should not
+ * move it to `.trash` without a word.
+ */
+function AgentDeleteDialog({ tt, card, busy, onClose, onConfirm }: AgentDeleteDialogProps): ReactNode {
+  return (
+    <Dialog
+      title={tt('agents.delete.title')}
+      onClose={onClose}
+      footer={(
+        <>
+          <button type="button" className="dsm-btn" onClick={onClose}>
+            {tt('common.cancel')}
+          </button>
+          <button type="button" className="dsm-btn dsm-btnDanger" disabled={busy} onClick={onConfirm}>
+            {tt('common.confirm')}
+          </button>
+        </>
+      )}
+    >
+      <p className="dsm-hint">{tt('agents.delete.confirm', { name: card.name })}</p>
+    </Dialog>
   )
 }
 
@@ -267,6 +343,8 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
   const [error, setError] = useState<string | undefined>(undefined)
   const [saving, setSaving] = useState(false)
   const [loadingBody, setLoadingBody] = useState(card !== undefined)
+  /** The body read failed, so the editor must not be saved with an empty body. */
+  const [bodyError, setBodyError] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     if (card === undefined) return undefined
@@ -276,7 +354,11 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
       .then((detail) => {
         if (alive) setBody(detail.body)
       })
-      .catch(() => undefined)
+      .catch((caught: unknown) => {
+        // A failed read must not look like an empty body: saving would then
+        // erase the card's real prompt. Surface it and keep Save disabled.
+        if (alive) setBodyError(caught instanceof Error ? caught.message : String(caught))
+      })
       .finally(() => {
         if (alive) setLoadingBody(false)
       })
@@ -318,7 +400,7 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
           <button type="button" className="dsm-toolBtn" disabled={saving} onClick={props.onClose}>
             {tt('common.cancel')}
           </button>
-          <button type="button" className="dsm-primary" disabled={saving || loadingBody} onClick={submit}>
+          <button type="button" className="dsm-primary" disabled={saving || loadingBody || bodyError !== undefined} onClick={submit}>
             {tt('edit.submit')}
           </button>
         </div>
@@ -397,6 +479,11 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
       {error === undefined ? null : (
         <div className="dsm-banner" data-tone="error">
           {error}
+        </div>
+      )}
+      {bodyError === undefined ? null : (
+        <div className="dsm-banner" data-tone="error">
+          {tt('agents.loadFailed', { error: bodyError })}
         </div>
       )}
     </Dialog>
