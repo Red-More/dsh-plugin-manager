@@ -32,6 +32,12 @@ export interface MergedAgents {
 export function mergeAgentCards(rows: readonly AgentCard[]): MergedAgents {
   const ordered = [...rows].sort((a, b) => {
     if (a.rank !== b.rank) return a.rank - b.rank
+    // Two legal spellings can define one name in the same source: a flat
+    // `<name>.md` and a bundle `<name>/AGENT.md`. The flat file wins, always
+    // (a rule a user can predict), and the duplicate is reported below.
+    const aBundle = a.dir === null ? 0 : 1
+    const bBundle = b.dir === null ? 0 : 1
+    if (aBundle !== bBundle) return aBundle - bBundle
     const byPath = a.path.localeCompare(b.path)
     return byPath === 0 ? a.name.localeCompare(b.name) : byPath
   })
@@ -39,6 +45,7 @@ export function mergeAgentCards(rows: readonly AgentCard[]): MergedAgents {
   const winner = new Map<string, AgentCard>()
   const cards: AgentCard[] = []
   let shadowedCount = 0
+  const duplicateWarnings: string[] = []
 
   for (const row of ordered) {
     const held = winner.get(row.name)
@@ -59,6 +66,13 @@ export function mergeAgentCards(rows: readonly AgentCard[]): MergedAgents {
       cards.push(row)
       continue
     }
+    // Same source with the same rank means one source defines the name twice;
+    // that is a configuration mistake the user should hear about, not silent.
+    if (held.rank === row.rank) {
+      duplicateWarnings.push(
+        `Agent "${row.name}" is defined more than once in ${row.source}: ${held.path} wins over ${row.path}`,
+      )
+    }
     cards.push({ ...row, shadowedBy: held.source })
     shadowedCount += 1
   }
@@ -67,7 +81,7 @@ export function mergeAgentCards(rows: readonly AgentCard[]): MergedAgents {
   const live = cards.filter((card) => card.shadowedBy === null)
   const liveNames = new Set(live.map((card) => card.name))
 
-  const warnings: string[] = []
+  const warnings: string[] = [...new Set(duplicateWarnings)]
   for (const card of live) {
     if (!card.team) continue
     for (const member of card.members) {

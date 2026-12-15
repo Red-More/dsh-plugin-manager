@@ -1419,8 +1419,11 @@ function AgentsPane(props) {
   }, [api, workspace, revision, tt]);
   const refresh = (0, import_react3.useCallback)(() => {
     setBusy(true);
-    api.agents(workspace).then(setPayload).catch(() => void 0).finally(() => setBusy(false));
-  }, [api, workspace]);
+    setError(void 0);
+    api.agents(workspace).then(setPayload).catch((caught) => {
+      setError(tt("agents.loadFailed", { error: caught instanceof Error ? caught.message : String(caught) }));
+    }).finally(() => setBusy(false));
+  }, [api, workspace, tt]);
   const openPreview = (0, import_react3.useCallback)(
     (card) => {
       setDetail(void 0);
@@ -1463,7 +1466,7 @@ function AgentsPane(props) {
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "info", children: tt("agents.intro") }),
     payload !== void 0 && !payload.delegationReady ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "warn", children: tt("agents.noDelegation") }) : null,
     error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }),
-    payload !== void 0 && payload.warnings.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "warn", title: payload.warnings.join("\n"), children: `${tt("agents.warningsTitle")} \xB7 ${payload.warnings[0] ?? ""}` }) : null,
+    payload !== void 0 && payload.warnings.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AgentWarningsBanner, { warnings: payload.warnings, tt }) : null,
     payload !== void 0 && payload.shadowedCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "info", children: tt("agents.shadowedCount", { count: payload.shadowedCount }) }) : null,
     /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-agentToolbar", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-spacer" }),
@@ -1542,6 +1545,12 @@ function AgentsPane(props) {
     ) : null
   ] });
 }
+function AgentWarningsBanner({ warnings, tt }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "warn", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-agentWarnings", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-agentWarningsTitle", children: tt("agents.warningsTitle") }),
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("ul", { className: "dsm-agentWarningsList", children: warnings.map((warning, index) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("li", { children: warning }, `${index}:${warning}`)) })
+  ] }) });
+}
 function AgentDeleteDialog({ tt, card, busy, onClose, onConfirm }) {
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
     Dialog,
@@ -1619,6 +1628,7 @@ function AgentEditor(props) {
             "input",
             {
               className: "dsm-input",
+              "aria-label": tt("agents.fieldName"),
               value: name,
               disabled: card !== void 0,
               onChange: (event) => setName(event.target.value)
@@ -1632,6 +1642,7 @@ function AgentEditor(props) {
             "input",
             {
               className: "dsm-input",
+              "aria-label": tt("agents.fieldDescription"),
               value: description,
               onChange: (event) => setDescription(event.target.value)
             }
@@ -1640,20 +1651,52 @@ function AgentEditor(props) {
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-field", children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-label", children: tt("agents.fieldWhenToUse") }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { className: "dsm-input", value: whenToUse, onChange: (event) => setWhenToUse(event.target.value) })
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            "input",
+            {
+              className: "dsm-input",
+              "aria-label": tt("agents.fieldWhenToUse"),
+              value: whenToUse,
+              onChange: (event) => setWhenToUse(event.target.value)
+            }
+          )
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-field", children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-label", children: tt("agents.fieldModel") }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { className: "dsm-input", value: model, onChange: (event) => setModel(event.target.value) }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            "input",
+            {
+              className: "dsm-input",
+              "aria-label": tt("agents.fieldModel"),
+              value: model,
+              onChange: (event) => setModel(event.target.value)
+            }
+          ),
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-hint", children: tt("agents.fieldModelHint") })
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("label", { className: "dsm-check", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { type: "checkbox", checked: team, onChange: (event) => setTeam(event.target.checked) }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            "input",
+            {
+              type: "checkbox",
+              "aria-label": tt("agents.fieldTeam"),
+              checked: team,
+              onChange: (event) => setTeam(event.target.checked)
+            }
+          ),
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: tt("agents.fieldTeam") })
         ] }),
         team ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-field", children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-label", children: tt("agents.fieldMembers") }),
-          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("input", { className: "dsm-input", value: members, onChange: (event) => setMembers(event.target.value) }),
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+            "input",
+            {
+              className: "dsm-input",
+              "aria-label": tt("agents.fieldMembers"),
+              value: members,
+              onChange: (event) => setMembers(event.target.value)
+            }
+          ),
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-hint", children: tt("agents.fieldMembersHint") })
         ] }) : null,
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-field", children: [
@@ -1662,6 +1705,7 @@ function AgentEditor(props) {
             "textarea",
             {
               className: "dsm-textarea",
+              "aria-label": tt("agents.fieldBody"),
               rows: 10,
               value: loadingBody ? tt("browse.loading") : body,
               disabled: loadingBody,
@@ -1676,6 +1720,7 @@ function AgentEditor(props) {
             "select",
             {
               className: "dsm-input",
+              "aria-label": tt("agents.fieldScope"),
               value: scope,
               disabled: card !== void 0,
               onChange: (event) => setScope(event.target.value === "global" ? "global" : "workspace"),
@@ -6897,6 +6942,9 @@ var CSS = `
 .dsm-agentNotes{flex:none;display:flex;flex-direction:column;gap:3px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.6}
 .dsm-agentNotes p{margin:0}
 .dsm-pre{max-height:46vh;overflow:auto;margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.dsm-agentWarnings{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dsm-agentWarningsTitle{font-weight:600}
+.dsm-agentWarningsList{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
 `;
 
 // src/client/page.tsx

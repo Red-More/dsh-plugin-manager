@@ -2805,12 +2805,16 @@ import path10 from "node:path";
 function mergeAgentCards(rows) {
   const ordered = [...rows].sort((a, b) => {
     if (a.rank !== b.rank) return a.rank - b.rank;
+    const aBundle = a.dir === null ? 0 : 1;
+    const bBundle = b.dir === null ? 0 : 1;
+    if (aBundle !== bBundle) return aBundle - bBundle;
     const byPath = a.path.localeCompare(b.path);
     return byPath === 0 ? a.name.localeCompare(b.name) : byPath;
   });
   const winner = /* @__PURE__ */ new Map();
   const cards = [];
   let shadowedCount = 0;
+  const duplicateWarnings = [];
   for (const row of ordered) {
     const held = winner.get(row.name);
     if (held === void 0) {
@@ -2828,12 +2832,17 @@ function mergeAgentCards(rows) {
       cards.push(row);
       continue;
     }
+    if (held.rank === row.rank) {
+      duplicateWarnings.push(
+        `Agent "${row.name}" is defined more than once in ${row.source}: ${held.path} wins over ${row.path}`
+      );
+    }
     cards.push({ ...row, shadowedBy: held.source });
     shadowedCount += 1;
   }
   const live = cards.filter((card) => card.shadowedBy === null);
   const liveNames = new Set(live.map((card) => card.name));
-  const warnings = [];
+  const warnings = [...new Set(duplicateWarnings)];
   for (const card of live) {
     if (!card.team) continue;
     for (const member of card.members) {

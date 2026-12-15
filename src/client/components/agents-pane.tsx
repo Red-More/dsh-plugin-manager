@@ -80,12 +80,15 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
   /** Reload the pane from disk. */
   const refresh = useCallback((): void => {
     setBusy(true)
+    setError(undefined)
     api
       .agents(workspace)
       .then(setPayload)
-      .catch(() => undefined)
+      .catch((caught: unknown) => {
+        setError(tt('agents.loadFailed', { error: caught instanceof Error ? caught.message : String(caught) }))
+      })
       .finally(() => setBusy(false))
-  }, [api, workspace])
+  }, [api, workspace, tt])
 
   /** Open the preview dialog and load the card's body. */
   const openPreview = useCallback(
@@ -160,9 +163,7 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
         </div>
       )}
       {payload !== undefined && payload.warnings.length > 0 ? (
-        <div className="dsm-banner" data-tone="warn" title={payload.warnings.join('\n')}>
-          {`${tt('agents.warningsTitle')} · ${payload.warnings[0] ?? ''}`}
-        </div>
+        <AgentWarningsBanner warnings={payload.warnings} tt={tt} />
       ) : null}
       {payload !== undefined && payload.shadowedCount > 0 ? (
         <div className="dsm-banner" data-tone="info">
@@ -271,6 +272,34 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
           }}
         />
       ) : null}
+    </div>
+  )
+}
+
+/** Props for the reading-notices banner. */
+export interface AgentWarningsBannerProps {
+  readonly warnings: readonly string[]
+  readonly tt: Translate
+}
+
+/**
+ * Every reading notice, one line each.
+ *
+ * The list is rendered in full rather than showing only the first with a
+ * tooltip: a tooltip is not readable in every shell, and one missing member
+ * must not hide another.
+ */
+export function AgentWarningsBanner({ warnings, tt }: AgentWarningsBannerProps): ReactNode {
+  return (
+    <div className="dsm-banner" data-tone="warn">
+      <div className="dsm-agentWarnings">
+        <span className="dsm-agentWarningsTitle">{tt('agents.warningsTitle')}</span>
+        <ul className="dsm-agentWarningsList">
+          {warnings.map((warning, index) => (
+            <li key={`${index}:${warning}`}>{warning}</li>
+          ))}
+        </ul>
+      </div>
     </div>
   )
 }
@@ -410,6 +439,7 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
         <span className="dsm-label">{tt('agents.fieldName')}</span>
         <input
           className="dsm-input"
+          aria-label={tt('agents.fieldName')}
           value={name}
           disabled={card !== undefined}
           onChange={(event) => setName(event.target.value)}
@@ -421,6 +451,7 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
         <span className="dsm-label">{tt('agents.fieldDescription')}</span>
         <input
           className="dsm-input"
+          aria-label={tt('agents.fieldDescription')}
           value={description}
           onChange={(event) => setDescription(event.target.value)}
         />
@@ -429,24 +460,44 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
 
       <div className="dsm-field">
         <span className="dsm-label">{tt('agents.fieldWhenToUse')}</span>
-        <input className="dsm-input" value={whenToUse} onChange={(event) => setWhenToUse(event.target.value)} />
+        <input
+          className="dsm-input"
+          aria-label={tt('agents.fieldWhenToUse')}
+          value={whenToUse}
+          onChange={(event) => setWhenToUse(event.target.value)}
+        />
       </div>
 
       <div className="dsm-field">
         <span className="dsm-label">{tt('agents.fieldModel')}</span>
-        <input className="dsm-input" value={model} onChange={(event) => setModel(event.target.value)} />
+        <input
+          className="dsm-input"
+          aria-label={tt('agents.fieldModel')}
+          value={model}
+          onChange={(event) => setModel(event.target.value)}
+        />
         <span className="dsm-hint">{tt('agents.fieldModelHint')}</span>
       </div>
 
       <label className="dsm-check">
-        <input type="checkbox" checked={team} onChange={(event) => setTeam(event.target.checked)} />
+        <input
+          type="checkbox"
+          aria-label={tt('agents.fieldTeam')}
+          checked={team}
+          onChange={(event) => setTeam(event.target.checked)}
+        />
         <span>{tt('agents.fieldTeam')}</span>
       </label>
 
       {team ? (
         <div className="dsm-field">
           <span className="dsm-label">{tt('agents.fieldMembers')}</span>
-          <input className="dsm-input" value={members} onChange={(event) => setMembers(event.target.value)} />
+          <input
+            className="dsm-input"
+            aria-label={tt('agents.fieldMembers')}
+            value={members}
+            onChange={(event) => setMembers(event.target.value)}
+          />
           <span className="dsm-hint">{tt('agents.fieldMembersHint')}</span>
         </div>
       ) : null}
@@ -455,6 +506,7 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
         <span className="dsm-label">{tt('agents.fieldBody')}</span>
         <textarea
           className="dsm-textarea"
+          aria-label={tt('agents.fieldBody')}
           rows={10}
           value={loadingBody ? tt('browse.loading') : body}
           disabled={loadingBody}
@@ -467,6 +519,7 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
         <span className="dsm-label">{tt('agents.fieldScope')}</span>
         <select
           className="dsm-input"
+          aria-label={tt('agents.fieldScope')}
           value={scope}
           disabled={card !== undefined}
           onChange={(event) => setScope(event.target.value === 'global' ? 'global' : 'workspace')}

@@ -16,7 +16,7 @@ import { SkillManagerPage } from '../src/client/page.js'
 import { EnablementSplit, applyCommand, rowActions, writesOf } from '../src/client/components/split-button.js'
 import { SkillCard } from '../src/client/components/skill-card.js'
 import { AgentRow } from '../src/client/components/agent-card.js'
-import { AgentsPane } from '../src/client/components/agents-pane.js'
+import { AgentWarningsBanner, AgentsPane } from '../src/client/components/agents-pane.js'
 import { Dialog } from '../src/client/components/dialog.js'
 import { PanelHeader } from '../src/client/components/header.js'
 import { SettingsForm } from '../src/client/components/settings-dialog.js'
@@ -995,4 +995,14 @@ test('the agent pane states the three limits up front', () => {
 test('the agent stylesheet is carried in the panel CSS', () => {
   assert.match(CSS, /\.dsm-agentPane\{/)
   assert.match(CSS, /\.dsm-agentNotes\{/)
+})
+
+test('every agent reading warning is visible in the pane', () => {
+  const tt2 = (key, values) => format(key, values, zh)
+  const html = renderToStaticMarkup(
+    createElement(AgentWarningsBanner, { warnings: ['first warning', 'second warning'], tt: tt2 }),
+  )
+  // Both appear as list items, not just the first with the rest in a tooltip.
+  assert.match(html, /first warning/)
+  assert.match(html, /second warning/)
 })

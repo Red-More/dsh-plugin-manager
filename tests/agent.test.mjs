@@ -173,6 +173,22 @@ test('a disabled card does not shadow a usable one', () => {
   assert.equal(merged.cards.find((entry) => entry.path === '/w/r.md').shadowedBy, 'global-dsh')
 })
 
+test('a flat card beats a bundle of the same name in one source, and the duplicate is reported', () => {
+  const flat = card({ name: 'reviewer', source: 'workspace-dsh', rank: 100, path: '/w/reviewer.md', dir: null })
+  const bundle = card(
+    { name: 'reviewer', source: 'workspace-dsh', rank: 100, path: '/w/reviewer/AGENT.md', dir: '/w/reviewer' },
+  )
+  const merged = mergeAgentCards([bundle, flat])
+
+  assert.equal(merged.cards.find((entry) => entry.path === '/w/reviewer.md').shadowedBy, null)
+  assert.equal(merged.cards.find((entry) => entry.path === '/w/reviewer/AGENT.md').shadowedBy, 'workspace-dsh')
+  assert.equal(merged.shadowedCount, 1)
+  assert.ok(
+    merged.warnings.some((warning) => warning.includes('defined more than once') && warning.includes('/w/reviewer.md')),
+    'the duplicate spelling in one source is named in the warnings',
+  )
+})
+
 test('an unresolved team member is a warning, not a failure', () => {
   const team = card({ name: 'squad', team: true, members: ['ghost'], rank: 100, source: 'workspace-dsh' })
   const merged = mergeAgentCards([team])
