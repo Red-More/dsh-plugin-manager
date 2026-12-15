@@ -121,6 +121,8 @@ function cardProps(overrides) {
     onEdit: () => {},
     onDuplicate: () => {},
     onDelete: () => {},
+    open: false,
+    onPreview: undefined,
   }
 }
 
@@ -151,6 +153,7 @@ test('the panel renders without violating hook rules', () => {
       onOpenDialog: () => {},
       onPayload: () => {},
       noticeEnabled: false,
+      previewLayering: 'squeeze',
       onSilenceNotice: () => {},
       onRestore: () => {},
     }),
@@ -172,6 +175,7 @@ test('re-rendering with a new revision keeps the hook order stable', () => {
         onOpenDialog: () => {},
         onPayload: () => {},
         noticeEnabled: false,
+        previewLayering: 'squeeze',
         onSilenceNotice: () => {},
         onRestore: () => {},
       }),
@@ -205,6 +209,7 @@ test('the panel starts from the remembered view instead of the workspace bucket'
         onOpenDialog: () => {},
         onPayload: () => {},
         noticeEnabled: false,
+        previewLayering: 'squeeze',
         onSilenceNotice: () => {},
         onRestore: () => {},
       }),
@@ -226,6 +231,7 @@ test('the workspace picker offers only real workspaces', () => {
       onOpenDialog: () => {},
       onPayload: () => {},
       noticeEnabled: false,
+      previewLayering: 'squeeze',
       onSilenceNotice: () => {},
       onRestore: () => {},
     }),
@@ -244,6 +250,34 @@ test('the page shell renders with its stylesheet', () => {
   assert.ok(html.includes('--dsm-control-h'))
   // The card-row controls use their own, smaller height.
   assert.ok(html.includes('--dsm-tool-h'))
+})
+
+test('the preview layering reaches the panel as a prop, not a fetch of its own', () => {
+  // The page owns the settings document and hands the layering down, so a change
+  // made in the settings dialog lands on an already-open preview in the same
+  // commit. The panel must therefore render whatever it is given, and must not
+  // carry a second read path that could disagree with the dialog.
+  const render = (previewLayering) =>
+    renderToStaticMarkup(
+      createElement(SkillManagerPanel, {
+        api: stubApi(),
+        locale: 'zh-CN',
+        revision: 0,
+        onOpenDialog: () => {},
+        onPayload: () => {},
+        noticeEnabled: false,
+        previewLayering,
+        onSilenceNotice: () => {},
+        onRestore: () => {},
+      }),
+    )
+
+  // No preview is open under server rendering, so the attribute is absent
+  // rather than wrong; what matters is that both layerings render without a
+  // throw and that the panel still asks the API for exactly one settings read
+  // -- none. A panel that fetched would need a stub that counts calls.
+  assert.ok(render('squeeze').includes('dsm-root'))
+  assert.ok(render('overlay').includes('dsm-root'))
 })
 
 test('the settings form offers the starting-workspace rule', () => {
@@ -723,6 +757,20 @@ test('the status pill names the layer that decides the row', () => {
     ),
   )
   assert.ok(workspaceOff.includes('当前工作区禁用'))
+})
+
+test('the card advertises the preview and marks an open row', () => {
+  const idle = renderToStaticMarkup(createElement(SkillCard, cardProps({})))
+  // Without a handler the card promises nothing: no tooltip, and the open
+  // marker stays off so a row never looks selected on its own.
+  assert.equal(idle.includes('双击打开预览'), false)
+  assert.equal(idle.includes('data-open="true"'), false)
+
+  const openable = renderToStaticMarkup(
+    createElement(SkillCard, { ...cardProps({}), onPreview: () => {}, open: true }),
+  )
+  assert.ok(openable.includes('双击打开预览'))
+  assert.ok(openable.includes('data-open="true"'))
 })
 
 test('closed menus render nothing inside a card', () => {

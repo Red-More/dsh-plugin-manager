@@ -13,6 +13,13 @@ harness 自身，以及任何自带技能的插件。本插件把这一切汇总
 
 > 一个技能管理面板：按来源汇总所有技能、从 GitHub／本地文件夹／ZIP 安装新技能，并支持按工作区独立覆盖启用状态。
 
+**双击任意技能卡片**会打开侧边预览：同一块工作区里，右侧出现这条技能的详情 ——
+来源与启用状态双标签、描述/所属模型/所属拓展包三个分区、以及渲染后的正文。
+
+![The skill preview](docs/skill-preview.png)
+
+![The view-mode popover](docs/skill-preview-menu.png)
+
 ## 安装
 
 本插件是一个 DSH bundle，因此会安装进你的 profile，而不是手工复制。把插件管理器
@@ -45,6 +52,48 @@ plugin_manager install_bundle <path-to-this-repo>
 折叠的分组、打开的标签页以及列表偏移量 —— 因此再次打开它，或从其他页面返回时，
 会恢复到原处，而不是跳回“工作区”。搜索文本不会被记住：它是一次临时查询，恢复它会在
 没有可见原因的情况下隐藏行。
+
+## 技能预览
+
+**双击技能卡片**（卡片本身的空白处、名称或描述；卡片上的按钮不算）会在同一块工作区里
+打开侧边预览。它只占用工作区，不遮挡软件全局头部栏，因此导航始终可见、可点。
+
+预览顶部左侧有两个控件：**返回**（关闭预览回到列表）与**切换视图**。切换视图会在按钮
+下方弹出气泡菜单，三项互斥、当前项带勾选：
+
+| 模式 | 效果 |
+| --- | --- |
+| **侧边预览** | 预览在列表旁打开（按设置里的层级，见下） |
+| **模态框** | 预览浮在工作区上方，背景变暗；按 Esc 或点遮罩关闭 |
+| **全屏** | 预览占满整个工作区，列表暂时隐藏 |
+
+**层级由设置决定**，不在面板里临时改：设置 →「技能预览」提供两项 ——
+**挤压**（默认，预览与列表并排，列表让出一部分宽度，仍然可用）与**遮盖**（预览浮在
+列表上方，列表保持满宽）。这项偏好保存在 `settings.json`，重载插件后依然有效。
+
+预览始终位于工作区内部，四种组合（侧边/模态/全屏/遮盖）都不会遮挡软件全局头部栏 ——
+它没有能力定位到页面本身，只能占用工作区。
+
+标题右侧是两个标签：来源类别（全局 / 工作区 / 内置 / 拓展）与启用状态。状态标签沿用
+两层的优先级 —— 有工作区覆盖时显示 `工作区已启用` / `工作区已禁用`，否则由技能自身的
+`disable-model-invocation` 决定 `已启用` / `已禁用` —— 因此它和卡片上的状态胶囊永远一致。
+
+三个分区：
+
+- **描述** —— 描述、适用场景、`/技能名`、调用能力（模型是否可见、`/技能名` 是否可用）、
+  来源范围、全局状态、工作区覆盖、扫描根目录、提供方、技能文件。
+- **所属模型** —— 当前版本还没有"技能绑定模型"的概念，统一显示 `—` 占位，并用一行说明
+  解释原因；调用能力行仍然照常列出。
+- **所属拓展包** —— 同样以 `—` 占位，直到第三方插件包能够自带技能；提供方行照常显示。
+
+属性区下方是**正文**：技能文件的 Markdown 会被渲染出来（标题、列表、任务清单、表格、
+引用、围栏代码、行内代码、链接）。渲染只用宿主主题 token，浅色与深色都直接适用。
+「编辑」按正文自身的可写性开放：由 provider 提供的技能、软链、以及文件已不存在的残留
+记录会显示对应的只读原因，而不是给出一个点了会报错的按钮。保存写回 `SKILL.md` 的正文，
+描述与适用场景保持文件里已有的值；保存成功后预览直接显示新正文，不需要再读一次。
+
+Markdown 正文里的原始 HTML 永远以文本出现（不会被解析成元素），链接只放行
+`http:` / `https:` / `mailto:` 与页内 `#锚点`，其余目标渲染为不可点的文字。
 
 ## 两层启用状态
 
@@ -165,7 +214,7 @@ src/shared/     types and constants shared by both halves
 src/host/       scan → merge → enablement → catalog → lifecycle/cleanup → routes,
                 plus the shadow provider
 src/client/     the panel: data flow, filters, cards, dialogs (settings, restore,
-                notice), styles
+                notice), the side preview, the Markdown reader, styles
 tests/          unit tests for the pure logic, render tests for the components
 scripts/        esbuild pipelines (host ESM, client CJS envelope, test bundles)
 docs/           field reference and the lifecycle/design plan
@@ -187,8 +236,9 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 80 assertions: parsing, merging, enablement, provider contract,
-                   # remembered view state, and server-rendered component tests
+npm run test       # 129 assertions: parsing, merging, enablement, provider contract,
+                   # remembered view state, the Markdown reader, the preview and its
+                   # view modes, and server-rendered component tests
 ```
 
 有两个构建期保证值得了解：
@@ -202,6 +252,11 @@ npm run test       # 80 assertions: parsing, merging, enablement, provider contr
 实际发布的组件生成，因此不会与用户看到的内容产生偏差。`docs/screenshot.png` 就是用
 Playwright 渲染该页面后截取的。
 
+`scripts/preview/build-harness.mjs` 对交互那一半做同样的事：把真实页面连同打桩的
+`fetch` 打成 `.preview/harness.html`，浏览器可以据此走完整条真实路径（加载、双击卡片、
+读正文、切分区、编辑并保存）。服务端渲染只能证明结构、不能证明副作用，交互因此在这里
+验证。
+
 ## 设计文档
 
 - [docs/skill-fields.md](docs/skill-fields.md) —— 技能行的每个字段、四种 scope × state
@@ -213,6 +268,13 @@ Playwright 渲染该页面后截取的。
 ## 限制
 
 - 只有“技能”标签页可用。拓展、MCP 与智能体是可见的入口占位，尚无行为。
+- 预览的**所属模型**与**所属拓展包**分区显示 `—` 占位：技能目前不绑定模型，第三方
+  插件包也还不能自带技能。分区保留最终结构，将来接入时只是数据变化。
+- 预览的正文编辑器只负责正文：保存时会带上文件里已有的描述与适用场景，改这两个字段
+  仍在编辑对话框里完成，一个字段只有一个入口。
+- Markdown 正文由内置读取器渲染，不是完整的 CommonMark 实现：缩进代码块按段落处理、
+  段落下的 `---` 视为分隔线而非 setext 标题、硬换行折叠为空格。三者都极少出现在
+  `SKILL.md` 中，省掉它们也就省掉了读取器会让人意外的地方。
 - 由 provider 提供的技能无法从面板删除或编辑；其文件属于某个包。
 - 符号链接的技能可以切换启用状态，但不能就地删除或编辑。
 - 删除会把技能包移动到它旁边的 `.trash` 目录；不会真正销毁任何内容。

@@ -593,6 +593,8 @@ test('settings patches are validated strictly', async () => {
     { retention: { days: '30' } },
     { retention: { enabled: 'yes' } },
     { notices: { workspaceDisable: 1 } },
+    { preview: { layering: 'floating' } },
+    { preview: { layering: 1 } },
   ]) {
     const result = parseSettingsPatch(body)
     assert.equal(result.ok, false, JSON.stringify(body))
@@ -600,6 +602,27 @@ test('settings patches are validated strictly', async () => {
   }
   assert.equal(parseSettingsPatch(null).ok, false)
   assert.equal(parseSettingsPatch([]).ok, false)
+})
+
+test('the preview layering round-trips and repairs itself', async () => {
+  const { DEFAULT_SETTINGS, mergeSettings, sanitizeSettings } = await import('../src/shared/settings.js')
+  const { parseSettingsPatch } = await import('../src/shared/settings.js')
+
+  // A fresh profile squeezes: the list stays fully usable beside the preview.
+  assert.equal(DEFAULT_SETTINGS.preview.layering, 'squeeze')
+
+  const accepted = parseSettingsPatch({ preview: { layering: 'overlay' } })
+  assert.equal(accepted.ok, true)
+  const merged = mergeSettings(DEFAULT_SETTINGS, accepted.patch)
+  assert.equal(merged.preview.layering, 'overlay')
+  // Merging one field keeps the section and every other section intact.
+  assert.deepEqual(Object.keys(merged).sort(), Object.keys(DEFAULT_SETTINGS).sort())
+
+  // A document written by an older version has no `preview` at all, and one
+  // written by a buggy client may hold nonsense: both load as the default.
+  assert.equal(sanitizeSettings({}).preview.layering, 'squeeze')
+  assert.equal(sanitizeSettings({ preview: { layering: 'floating' } }).preview.layering, 'squeeze')
+  assert.equal(sanitizeSettings({ preview: { layering: 'overlay' } }).preview.layering, 'overlay')
 })
 
 test('the starting workspace follows the configured rule', async () => {

@@ -28,7 +28,7 @@
  * @module dsh-plugin-manager/client/components/skill-card
  */
 
-import { useRef, type ReactNode } from 'react'
+import { useRef, type MouseEvent, type ReactNode } from 'react'
 import type { SkillRow } from '../../shared/types.js'
 import { usePopover, type Translate } from '../hooks.js'
 import { AnchoredMenu } from './anchored-menu.js'
@@ -46,6 +46,10 @@ export interface SkillCardProps {
   readonly onEdit: (skill: SkillRow) => void
   readonly onDuplicate: (skill: SkillRow) => void
   readonly onDelete: (skill: SkillRow) => void
+  /** Open the side preview for this row; absent when nothing can show it. */
+  readonly onPreview: ((skill: SkillRow) => void) | undefined
+  /** Whether this row is the one the preview shows. */
+  readonly open: boolean
 }
 
 /**
@@ -54,12 +58,29 @@ export interface SkillCardProps {
  * @param props - the row and its handlers.
  */
 export function SkillCard(props: SkillCardProps): ReactNode {
-  const { skill, busy, tt, error } = props
+  const { skill, busy, tt, error, open } = props
   const shadowed = skill.shadowedBy !== null
   const providerBacked = !skill.hasFile
   const workspaceScoped = skill.category === 'workspace'
   const overrideScoped = skill.override !== 'default'
   const reason = disabledReason(skill, tt)
+
+  const onPreview = props.onPreview
+  /**
+   * Open the preview on a double click, but only from the card's own surface.
+   *
+   * A double click on a control is two clicks on that control, not a request to
+   * preview: letting it bubble would open the preview and also run the button
+   * twice, which for the split control means toggling and untoggling the row.
+   * The card root is a passive surface, so there is no keyboard equivalent to
+   * suppress -- a card is not a button and does not claim to be one.
+   */
+  const onDoubleClick = (event: MouseEvent<HTMLDivElement>): void => {
+    if (onPreview === undefined) return
+    const target = event.target
+    if (target instanceof Element && target.closest('button, a, input, select, textarea') !== null) return
+    onPreview(skill)
+  }
 
   const overrideMenu = usePopover()
   const moreMenu = usePopover()
@@ -117,6 +138,9 @@ export function SkillCard(props: SkillCardProps): ReactNode {
         className="dsm-card"
         data-shadowed={shadowed ? 'true' : undefined}
         data-enabled={skill.effectiveEnabled ? 'true' : undefined}
+        data-open={open ? 'true' : undefined}
+        title={onPreview === undefined ? undefined : tt('detail.openHint')}
+        onDoubleClick={onDoubleClick}
       >
         <div className="dsm-cardHead">
           <span className="dsm-tile" aria-hidden="true">

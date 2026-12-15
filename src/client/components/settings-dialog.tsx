@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   INSTALL_HOMES,
   INSTALL_MODES,
+  PREVIEW_LAYERINGS,
   RETENTION_DAYS_MAX,
   RETENTION_DAYS_MIN,
   RETENTION_PRESETS,
@@ -26,6 +27,7 @@ import {
   type InstallDefaultPatch,
   type InstallHome,
   type InstallMode,
+  type PreviewLayering,
   type Settings,
   type SettingsPatch,
   type WorkspaceRule,
@@ -69,6 +71,17 @@ const INSTALL_HOME_COPY: Readonly<Record<InstallHome, MessageKey>> = {
 const INSTALL_MODE_COPY: Readonly<Record<InstallMode, { readonly label: MessageKey; readonly hint: MessageKey }>> = {
   copy: { label: 'settings.install.copy', hint: 'settings.install.copyHint' },
   link: { label: 'settings.install.link', hint: 'settings.install.linkHint' },
+}
+
+/**
+ * The button copy and the explainer for one preview layering.
+ *
+ * Paired for the same reason as the install modes: a layering cannot be added
+ * without the sentence that says what it does to the list behind it.
+ */
+const PREVIEW_LAYERING_COPY: Readonly<Record<PreviewLayering, { readonly label: MessageKey; readonly hint: MessageKey }>> = {
+  squeeze: { label: 'detail.layering.squeeze', hint: 'detail.layering.squeezeHint' },
+  overlay: { label: 'detail.layering.overlay', hint: 'detail.layering.overlayHint' },
 }
 
 /**
@@ -345,6 +358,27 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
             onChange={props.onChange}
           />
         ))}
+      </section>
+
+      <section className="dsm-settingsSection">
+        <h4 className="dsm-settingsTitle">{tt('settings.preview')}</h4>
+        <p className="dsm-hint">{tt('settings.previewHint')}</p>
+        <div className="dsm-tabs" role="group" aria-label={tt('settings.preview')}>
+          {PREVIEW_LAYERINGS.map((layering) => (
+            <button
+              key={layering}
+              type="button"
+              className="dsm-tabBtn"
+              data-active={settings.preview.layering === layering ? 'true' : undefined}
+              aria-pressed={settings.preview.layering === layering}
+              disabled={busy}
+              onClick={() => props.onChange({ preview: { layering } })}
+            >
+              {tt(PREVIEW_LAYERING_COPY[layering].label)}
+            </button>
+          ))}
+        </div>
+        <p className="dsm-hint">{tt(PREVIEW_LAYERING_COPY[settings.preview.layering].hint)}</p>
       </section>
 
       <section className="dsm-settingsSection">

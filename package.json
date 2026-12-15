@@ -71,7 +71,7 @@
     "typecheck": "tsc --noEmit",
     "build": "node scripts/build.mjs",
     "build:test": "node scripts/build-tests.mjs",
-    "test": "node scripts/build-tests.mjs && node --test dist-test/unit.test.mjs dist-test/render.test.mjs",
+    "test": "node scripts/build-tests.mjs && node --test dist-test/unit.test.mjs dist-test/render.test.mjs dist-test/markdown.test.mjs dist-test/detail.test.mjs",
     "verify": "npm run typecheck && npm run build && npm run test"
   }
 }
