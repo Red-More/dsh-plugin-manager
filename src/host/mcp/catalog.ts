@@ -1,0 +1,157 @@
+/**
+ * Assembling the MCP catalog payload the browser renders.
+ *
+ * Everything the MCP tab needs for one workspace is built here in one pass: the
+ * definitions that apply, both enablement layers resolved, the runtime state of
+ * each and the counters. Keeping it in one module is what stops the header
+ * statistics from disagreeing with the rows beneath them.
+ *
+ * @module dsh-plugin-manager/host/mcp/catalog
+ */
+
+import { mcpOverrideKey } from '../../shared/mcp-constants.js'
+import type { McpGroup, McpListPayload, McpRow, McpScope, McpServerRecord, McpStats } from '../../shared/mcp-types.js'
+import type { RestorableInfo, WorkspaceEntry } from '../../shared/types.js'
+import { canonicalWorkspaceRoot, type OverrideStore } from '../store/override-store.js'
+import type { McpRuntime } from './runtime.js'
+import { MCP_SCOPE_LABELS, decorateMcpRow, definitionsFor, resolveMcpEnablement } from './resolve.js'
+import type { McpStore } from './store.js'
+
+/** Everything the catalog needs from its host. */
+export interface McpCatalogDeps {
+  readonly store: McpStore
+  /** The shared override store, read for the workspace layer. */
+  readonly overrides: OverrideStore
+  readonly runtime: McpRuntime
+  /** Whether this workspace's configuration is paused pending a restore answer. */
+  readonly paused: (workspaceRoot: string) => boolean
+  /** The restore question for a workspace, when one is pending. */
+  readonly restorable: (workspaceRoot: string) => RestorableInfo | null
+  /** The workspace rows for the picker, mirroring the skills tab. */
+  readonly workspaces: (activeRoot: string) => Promise<WorkspaceEntry[]>
+}
+
+/** The catalog builder bound to one host context. */
+export interface McpCatalog {
+  build(workspaceRoot: string): Promise<McpListPayload>
+  /** Resolve one row by name against the workspace in view. */
+  find(workspaceRoot: string, name: string): Promise<McpRow | undefined>
+}
+
+/**
+ * Whether a definition may appear at all in one workspace.
+ *
+ * A workspace definition belongs to exactly one workspace, so another workspace
+ * must not list it: advertising a server that can never be visible there would
+ * make the split button promise a switch that does nothing.
+ *
+ * @param record - the definition.
+ * @param scope - the canonical workspace in view.
+ * @returns whether the row belongs in this workspace's list.
+ */
+export function belongsTo(record: McpServerRecord, scope: string): boolean {
+  if (record.scope !== 'workspace') return true
+  return record.workspaceRoot === scope
+}
+
+/**
+ * Count the rows that are actually usable.
+ *
+ * "Enabled" counts the effective layer, not the stored switch: a server this
+ * workspace turned off is off here whatever its global flag says.
+ *
+ * @param groups - the assembled groups.
+ * @returns the counters.
+ */
+export function statsOf(groups: readonly McpGroup[]): McpStats {
+  let total = 0
+  let enabled = 0
+  for (const group of groups) {
+    for (const row of group.servers) {
+      total += 1
+      if (row.effectiveEnabled) enabled += 1
+    }
+  }
+  return { total, enabled, disabled: total - enabled }
+}
+
+/**
+ * Group rows by the layer they belong to, preserving the display order.
+ *
+ * @param rows - the assembled rows.
+ * @returns the two buckets.
+ */
+export function rowsByScope(rows: readonly McpRow[]): Record<McpScope, McpRow[]> {
+  const global: McpRow[] = []
+  const workspace: McpRow[] = []
+  for (const row of rows) {
+    if (row.scope === 'workspace') workspace.push(row)
+    else global.push(row)
+  }
+  return { global, workspace }
+}
+
+/**
+ * Create the catalog builder.
+ *
+ * @param deps - the definition store, the override store and the runtime.
+ * @returns the builder the routes call.
+ */
+export function createMcpCatalog(deps: McpCatalogDeps): McpCatalog {
+  const build = async (workspaceRoot: string): Promise<McpListPayload> => {
+    const warnings: string[] = []
+    // Override keys are canonical, so a workspace reached through a symlink reads
+    // and writes the same records as its target.
+    const scope = await canonicalWorkspaceRoot(workspaceRoot)
+    const paused = deps.paused(scope)
+
+    const records = definitionsFor(deps.store.globals(), deps.store.forWorkspace(scope))
+    const available = deps.runtime.available()
+
+    const rows: McpRow[] = []
+    for (const record of records) {
+      if (!belongsTo(record, scope)) continue
+      const override = paused ? undefined : deps.overrides.get(scope, mcpOverrideKey(record.name))
+      const resolved = resolveMcpEnablement({ record, override, paused })
+      rows.push(decorateMcpRow(record, resolved, deps.runtime.info(record.name), available))
+    }
+
+    if (!available) {
+      warnings.push('this composition cannot mount MCP servers, so nothing here can run')
+    }
+    const failed = rows.filter((row) => row.reason === 'failed')
+    if (failed.length > 0) {
+      warnings.push(`${failed.length} server(s) failed to start; open the row for the reason`)
+    }
+
+    const buckets = rowsByScope(rows)
+    const groups: McpGroup[] = []
+    for (const bucket of ['global', 'workspace'] as const) {
+      const servers = buckets[bucket]
+      if (servers.length === 0) continue
+      groups.push({ scope: bucket, label: MCP_SCOPE_LABELS[bucket], servers })
+    }
+
+    return {
+      available,
+      workspace: workspaceRoot,
+      workspaces: await deps.workspaces(workspaceRoot),
+      stats: statsOf(groups),
+      groups,
+      warnings,
+      restorable: deps.restorable(scope),
+    }
+  }
+
+  const find = async (workspaceRoot: string, name: string): Promise<McpRow | undefined> => {
+    const payload = await build(workspaceRoot)
+    for (const group of payload.groups) {
+      for (const row of group.servers) {
+        if (row.name === name) return row
+      }
+    }
+    return undefined
+  }
+
+  return { build, find }
+}

@@ -2,8 +2,8 @@
 
 # Skill manager for DeepSeek Harness
 
-One place to see every skill the harness can load, install new ones, and decide
-which workspace gets which skill.
+One place to see every skill the harness can load, install new ones, add custom
+MCP servers, and decide which workspace gets which skill or server.
 
 DeepSeek Harness discovers skills from several places at once — the project you
 are in, your home directory, the harness itself, and any plugin that ships its
@@ -12,7 +12,11 @@ disagree with the global configuration without touching anyone else's.
 
 ![The skills panel](docs/screenshot.png)
 
-> 一个技能管理面板：按来源汇总所有技能、从 GitHub／本地文件夹／ZIP 安装新技能，并支持按工作区独立覆盖启用状态。
+> The skills tab: every skill by source, installs from GitHub / a local folder / a ZIP archive, and per-workspace enablement overrides.
+
+![The MCP panel](docs/screenshot-mcp.png)
+
+> The MCP tab: custom MCP servers with their connection state and tool count, and per-workspace visibility overrides.
 
 **Double-click any skill card** to open the side preview: the same workspace
 keeps the list on the left and shows that skill's detail on the right — two tags
@@ -43,7 +47,7 @@ The **Skill manager** row sits in the sidebar. Selecting it opens a page in the
 center column:
 
 - **Tabs across the top** separate 拓展 (extensions), MCP, 技能 (skills) and
-  智能体 (agents). Only 技能 is implemented today; the others are placeholders
+  智能体 (agents). 技能 and MCP are implemented; 拓展 and 智能体 are placeholders
   that say so instead of doing nothing.
 - **A workspace picker** on the right scopes the page to exactly one workspace.
   There is no "all workspaces" entry: an override belongs to one workspace, and
@@ -328,8 +332,8 @@ effects, so this is what checks the interaction.
 
 ## Limitations
 
-- Only the 技能 tab is functional. 拓展, MCP and 智能体 are visible entry slots
-  with no behavior yet.
+- Only the 技能 and MCP tabs are functional. 拓展 and 智能体 are visible entry
+  slots with no behavior yet.
 - The preview's **Model** and **Extension** sections show an em dash placeholder:
   a skill is not bound to a model and no third-party bundle can ship skills yet.
   The sections keep their final shape so binding one later is a data change.

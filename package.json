@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-manager",
-  "version": "0.4.0",
-  "description": "Skill manager for DeepSeek Harness: browse every skill by source, install from GitHub, a local folder, or a ZIP archive, and override enablement per workspace.",
+  "version": "0.5.0",
+  "description": "Skill and MCP manager for DeepSeek Harness: browse every skill by source, install from GitHub, a local folder, or a ZIP archive, add custom MCP servers, and override enablement per workspace.",
   "type": "module",
   "license": "MIT",
   "author": "RedMore",
@@ -19,6 +19,8 @@
     "dsh-plugin",
     "skills",
     "skill-manager",
+    "mcp",
+    "mcp-server",
     "cordis"
   ],
   "engines": {
@@ -71,7 +73,7 @@
     "typecheck": "tsc --noEmit",
     "build": "node scripts/build.mjs",
     "build:test": "node scripts/build-tests.mjs",
-    "test": "node scripts/build-tests.mjs && node --test dist-test/unit.test.mjs dist-test/render.test.mjs dist-test/markdown.test.mjs dist-test/detail.test.mjs",
+    "test": "node scripts/build-tests.mjs && node --test dist-test/unit.test.mjs dist-test/render.test.mjs dist-test/markdown.test.mjs dist-test/detail.test.mjs dist-test/mcp.unit.test.mjs dist-test/mcp.render.test.mjs dist-test/mcp.e2e.test.mjs dist-test/mcp.runtime.test.mjs",
     "verify": "npm run typecheck && npm run build && npm run test"
   }
 }

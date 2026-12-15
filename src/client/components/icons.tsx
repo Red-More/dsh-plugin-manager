@@ -159,3 +159,33 @@ export function SidebarIcon({ size = 16 }: GlyphProps): ReactElement {
 export function CaretDownGlyph(): ReactElement {
   return <span className="dsm-caretGlyph" aria-hidden="true" />
 }
+
+/**
+ * A plug, for MCP server rows.
+ *
+ * The tile is a label rather than a picture, so the glyph stays small and carries
+ * no colour of its own: it inherits the row's state colour the same way the skill
+ * tile does.
+ *
+ * @param props - the shell's square edge.
+ */
+export function McpGlyph({ size = 9 }: GlyphProps): ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 2.4v3" />
+      <path d="M10 2.4v3" />
+      <path d="M4.4 5.4h7.2v3.1a3.6 3.6 0 0 1-7.2 0z" />
+      <path d="M8 12.1v1.5" />
+    </svg>
+  )
+}

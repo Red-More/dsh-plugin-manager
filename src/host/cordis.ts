@@ -106,6 +106,69 @@ export interface LoaderService {
   entries(): readonly LoaderEntryLike[]
 }
 
+/** One mounted MCP server instance, as the client host hands it back. */
+export interface McpServerInstanceLike {
+  readonly ready: Promise<unknown>
+  dispose(): Promise<unknown>
+}
+
+/**
+ * The MCP client host (`ctx.mcpClientHost`).
+ *
+ * It is a process-wide singleton owned by the official MCP row, so this plugin
+ * reuses it rather than creating one: a second host would collide on the
+ * `serverName` namespace, which is global. `validate` refuses a config an instance
+ * would refuse at startup, which is what makes a bad definition a reported row
+ * error instead of a thrown mount.
+ */
+export interface McpClientHostService {
+  validate(input: unknown, path: readonly string[]): unknown
+  mount(config: unknown): McpServerInstanceLike
+  probe(config: unknown, options?: Record<string, unknown>): Promise<unknown>
+}
+
+/** One tool the registry can list. */
+export interface ToolEntryLike {
+  readonly name: string
+}
+
+/**
+ * The tool registry (`ctx.tools`).
+ *
+ * `getAll` without a scope lists the global layer, which is where a mounted MCP
+ * server registers. `restrict` is only legal on a scoped context (an agent), and
+ * is what makes the workspace layer a real visibility boundary rather than a call
+ * -time refusal.
+ */
+export interface ToolsService {
+  getAll(scope?: object): readonly ToolEntryLike[]
+  restrict?(filter: { readonly allow?: readonly string[]; readonly deny?: readonly string[] }): () => void
+  guard?(
+    guard: (exec: {
+      readonly name: string
+      readonly agent?: { readonly id: unknown } | undefined
+    }) => string | undefined,
+  ): () => void
+}
+
+/** One live agent, narrowed to what the MCP runtime reads. */
+export interface AgentLike {
+  readonly id: unknown
+  readonly session?: { readonly header?: { readonly cwd?: string } | undefined } | undefined
+  readonly ctx?: { readonly tools?: ToolsService | undefined } | undefined
+}
+
+/** The agent service (`ctx.agents`). */
+export interface AgentsService {
+  list(): readonly AgentLike[]
+  get(id: unknown): AgentLike | undefined
+}
+
+/** The working-directory service (`ctx.workingDirectory`). */
+export interface WorkingDirectoryService {
+  get(session: unknown): string
+}
+
 /** The subset of the Cordis context this plugin consumes. */
 export interface HostContext {
   readonly skills: SkillsService
@@ -136,4 +199,44 @@ export function getLoader(context: HostContext): LoaderService | undefined {
     // A composition without the loader simply has no extra rows to read.
   }
   return undefined
+}
+
+/** Look one optional service up, tolerating a composition that lacks it. */
+function optionalService<T>(context: HostContext, name: string, probe: (value: object) => boolean): T | undefined {
+  try {
+    const service = context.get(name, false)
+    if (typeof service === 'object' && service !== null && probe(service)) return service as T
+  } catch {
+    // An absent service is a composition choice, not an error.
+  }
+  return undefined
+}
+
+/** Read the MCP client host when it is mounted. */
+export function getMcpClientHost(context: HostContext): McpClientHostService | undefined {
+  return optionalService<McpClientHostService>(context, 'mcpClientHost', (service) => {
+    const face = service as Partial<McpClientHostService>
+    return typeof face.mount === 'function' && typeof face.validate === 'function'
+  })
+}
+
+/** Read the tool registry when it is mounted. */
+export function getTools(context: HostContext): ToolsService | undefined {
+  return optionalService<ToolsService>(context, 'tools', (service) => {
+    return typeof (service as Partial<ToolsService>).getAll === 'function'
+  })
+}
+
+/** Read the agent service when it is mounted. */
+export function getAgents(context: HostContext): AgentsService | undefined {
+  return optionalService<AgentsService>(context, 'agents', (service) => {
+    return typeof (service as Partial<AgentsService>).list === 'function'
+  })
+}
+
+/** Read the working-directory service when it is mounted. */
+export function getWorkingDirectory(context: HostContext): WorkingDirectoryService | undefined {
+  return optionalService<WorkingDirectoryService>(context, 'workingDirectory', (service) => {
+    return typeof (service as Partial<WorkingDirectoryService>).get === 'function'
+  })
 }

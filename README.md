@@ -2,8 +2,8 @@
 
 # DeepSeek Harness 技能管理器
 
-一个集中的地方，查看 harness 能加载的所有技能、安装新技能，并决定哪个工作区
-使用哪个技能。
+一个集中的地方，查看 harness 能加载的所有技能、安装新技能、添加自定义 MCP 服务器，
+并决定哪个工作区使用哪个技能或服务器。
 
 DeepSeek Harness 会同时从多个位置发现技能 —— 当前所在的项目、你的主目录、
 harness 自身，以及任何自带技能的插件。本插件把这一切汇总到一个面板中，并允许
@@ -11,7 +11,11 @@ harness 自身，以及任何自带技能的插件。本插件把这一切汇总
 
 ![The skills panel](docs/screenshot.png)
 
-> 一个技能管理面板：按来源汇总所有技能、从 GitHub／本地文件夹／ZIP 安装新技能，并支持按工作区独立覆盖启用状态。
+> 技能标签页：按来源汇总所有技能、从 GitHub／本地文件夹／ZIP 安装新技能，并支持按工作区独立覆盖启用状态。
+
+![The MCP panel](docs/screenshot-mcp.png)
+
+> MCP 标签页：管理自定义 MCP 服务器，显示连接状态与工具数，并支持按工作区独立覆盖可见性。
 
 **双击任意技能卡片**会打开侧边预览：同一块工作区里，右侧出现这条技能的详情 ——
 来源与启用状态双标签、描述/所属模型/所属拓展包三个分区、以及渲染后的正文。
@@ -36,8 +40,9 @@ plugin_manager install_bundle <path-to-this-repo>
 
 **技能管理**行位于侧边栏。选中它会在中栏打开一个页面：
 
-- **顶部的标签页**区分拓展、MCP、技能与智能体。目前只实现了技能；其余是占位页，
-  会明确说明尚未实现，而不是毫无反应。
+- **顶部的标签页**区分拓展、MCP、技能与智能体。技能与 MCP 已实现；拓展与智能体是
+  占位页，会明确说明尚未实现，而不是毫无反应。两个标签页共用同一条顶栏，因此切换
+  标签页不会改变当前工作区。
 - **工作区选择器** 位于右侧，把页面限定为恰好一个工作区。没有“全部工作区”这一项：
   覆盖项只属于单个工作区，而一个没有任何存储内容的范围会悄悄显示另一个工作区的
   状态。
@@ -191,6 +196,51 @@ GitHub 也走同一套识别：粘贴链接后 host 会抓取 `SKILL.md`，按�
 重名时优先级数字较小者胜出。面板会把被遮蔽的行置灰，并标注胜出的来源，因此项目内
 副本覆盖全局技能这件事是可见的，而不是个谜。
 
+## MCP 服务器
+
+**MCP** 标签页管理**自定义** MCP 服务器 —— 你在面板里自己添加的那些。官方连接器
+（飞书、企微、钉钉、腾讯会议、Notion、腾讯文档、Linear）不在这个列表里：它们由各自的
+Host 行注册，本模块既不读取也不修改它们。
+
+两种连接方式：
+
+| 连接方式 | 需要 | 可选 |
+| --- | --- | --- |
+| 本地命令（`stdio`） | 启动命令 | 参数、环境变量、工作目录 |
+| URL（`streamable-http`） | URL | 请求头、认证（无 / Bearer 令牌 / OAuth） |
+
+每台服务器还选择**工具加载**方式：`全部下发`，或 `按需加载`（工具多时更省上下文，
+模型需要时先取清单）。表单里的**测试连接**会在保存前真的连一次并报告拿到了几个工具，
+因此一条错误的命令在存储之前就会暴露，而不是变成列表里一张红卡片。本地命令会以你的
+用户权限运行，所以第一次保存前会要求明确勾选确认。
+
+名称是工具的命名空间：`mcp__<名称>__<工具>`。合法字符是字母、数字、`-` 与 `_`，最多
+32 个字符；名称在所有工作区之间唯一 —— 两台服务器抢同一个命名空间正是 harness 会拒绝
+的情况。
+
+### 两层启用状态
+
+与技能一样，每台服务器有一个**全局**开关和一个可选的**工作区覆盖**，四种组合的行为
+完全一致：
+
+| 全局 | 工作区覆盖 | 本工作区的模型看到 |
+| --- | --- | --- |
+| 启用 | — | 可见 |
+| 启用 | 禁用 | 不可见 |
+| 禁用 | — | 不可见 |
+| 禁用 | 启用 | 可见 |
+
+控件也与技能卡片完全一致：主按钮始终是当前状态的反向动作，下拉箭头恰好给出该状态下的
+两个方向，每次渲染都从行状态重建。
+
+**但「工作区」这一层在 MCP 里的含义是可见性，不是连接。** 只为某个工作区启用的服务器
+仍然会被启动，只是它的工具只在那一个工作区声明给模型；其他工作区的模型看不到这些工具，
+强行调用也会以 `UNKNOWN_TOOL` 失败。这是 DSH 的结构决定的 —— 它只有一个全局的工具层，
+没有按作用域挂载 MCP 服务器的地方 —— 面板里如实写明，而不是承诺「只有那个工作区才连接」。
+
+工作区被移除、恢复与清理的规则与技能配置**完全相同**，而且它们是同一份配置：移除一个
+工作区时，它的技能覆盖与 MCP 定义一起退休、一起恢复、一起清理。
+
 ## 配置
 
 bundle 行接受常规的可选配置：
@@ -212,12 +262,18 @@ bundle 行接受常规的可选配置：
 ```
 src/shared/     types and constants shared by both halves
 src/host/       scan → merge → enablement → catalog → lifecycle/cleanup → routes,
-                plus the shadow provider
+                plus the shadow provider; mcp/ holds the definition store, the
+                enablement resolver, the runtime (mount + per-agent visibility)
+                and the /mcp routes
 src/client/     the panel: data flow, filters, cards, dialogs (settings, restore,
-                notice), the side preview, the Markdown reader, styles
-tests/          unit tests for the pure logic, render tests for the components
+                notice), styles; mcp-panel/mcp-view/mcp-card/mcp-form-dialog and
+                mcp-group are the MCP tab, built from the same components; the
+                side preview and the Markdown reader
+tests/          unit tests for the pure logic, render tests for the components,
+                an end-to-end suite that drives the real MCP routes, and the
+                Markdown reader and preview suites
 scripts/        esbuild pipelines (host ESM, client CJS envelope, test bundles)
-docs/           field reference and the lifecycle/design plan
+docs/           field reference and the design plans
 ```
 
 Host 侧与浏览器侧从不互相导入对方的内部实现；它们只在 `src/shared` 处相遇。每个模块
@@ -236,9 +292,10 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 129 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 223 assertions: parsing, merging, enablement, provider contract,
                    # remembered view state, the Markdown reader, the preview and its
-                   # view modes, and server-rendered component tests
+                   # view modes, the MCP store/visibility/runtime rules, the MCP
+                   # lifecycle, and server-rendered component tests for both modules
 ```
 
 有两个构建期保证值得了解：
@@ -250,7 +307,8 @@ npm run test       # 129 assertions: parsing, merging, enablement, provider cont
 
 `scripts/preview/build-preview.mjs` 会把真实组件渲染成静态页面以便目视检查 —— 预览由
 实际发布的组件生成，因此不会与用户看到的内容产生偏差。`docs/screenshot.png` 就是用
-Playwright 渲染该页面后截取的。
+Playwright 渲染该页面后截取的。`scripts/preview/build-mcp-preview.mjs` 以同样的方式
+渲染 MCP 标签页；两个预览共用同一份样式表，因此两边视觉出现偏差会立刻可见。
 
 `scripts/preview/build-harness.mjs` 对交互那一半做同样的事：把真实页面连同打桩的
 `fetch` 打成 `.preview/harness.html`，浏览器可以据此走完整条真实路径（加载、双击卡片、
@@ -263,11 +321,13 @@ Playwright 渲染该页面后截取的。
   组合，以及其中哪些会让 `/name` 保持可用。
 - [docs/plan-workspace-config-lifecycle.md](docs/plan-workspace-config-lifecycle.md)
   —— 设置界面、工作区配置生命周期（保留、恢复提示、显式清理）的设计与实现记录（中文）。
+- [docs/plan-mcp-module.md](docs/plan-mcp-module.md) —— MCP 模块的范围边界、工作区级
+  生效的技术路径、数据模型与验收标准（中文）。
 - [CHANGELOG.md](CHANGELOG.md) —— 版本变更记录。
 
 ## 限制
 
-- 只有“技能”标签页可用。拓展、MCP 与智能体是可见的入口占位，尚无行为。
+- “技能”与“MCP”标签页可用；拓展与智能体是可见的入口占位，尚无行为。
 - 预览的**所属模型**与**所属拓展包**分区显示 `—` 占位：技能目前不绑定模型，第三方
   插件包也还不能自带技能。分区保留最终结构，将来接入时只是数据变化。
 - 预览的正文编辑器只负责正文：保存时会带上文件里已有的描述与适用场景，改这两个字段
@@ -276,6 +336,13 @@ Playwright 渲染该页面后截取的。
   段落下的 `---` 视为分隔线而非 setext 标题、硬换行折叠为空格。三者都极少出现在
   `SKILL.md` 中，省掉它们也就省掉了读取器会让人意外的地方。
 - 由 provider 提供的技能无法从面板删除或编辑；其文件属于某个包。
+- **MCP 的“工作区”这一层决定的是可见性，不是连接**：只为某个工作区启用的服务器仍然会
+  被启动，但它的工具只在那一个工作区声明给模型。这是 DSH 本身的结构决定的 —— 它只有
+  一个全局的工具层，没有按作用域挂载 MCP 服务器的地方。面板里如实写明这一点，而不是
+  承诺“只有那个工作区才连接”。
+- **MCP 模块只管自定义服务器**。官方连接器（飞书 / 企微 / 钉钉 / 腾讯会议 / Notion /
+  腾讯文档 / Linear）由各自的 Host 行注册，不经过本模块，也不会出现在这个列表里；
+  反过来，本模块不读写 profile 补丁，因此不会与官方连接器页争同一个写入面。
 - 符号链接的技能可以切换启用状态，但不能就地删除或编辑。
 - 删除会把技能包移动到它旁边的 `.trash` 目录；不会真正销毁任何内容。
 - 所有路由仅限 loopback。远程或经代理的浏览器会话会被拒绝。

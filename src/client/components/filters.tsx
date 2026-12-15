@@ -81,14 +81,24 @@ export interface FilterRowProps {
   readonly tt: Translate
   readonly onScope: (value: ScopeFilter) => void
   readonly onStatus: (value: StatusFilter) => void
+  /**
+   * The scope chips to offer.
+   *
+   * The skills tab offers five buckets and the MCP tab offers two, because a
+   * custom MCP server is either global or owned by one workspace. Passing the list
+   * in keeps one filter row for both, so the two tabs cannot drift apart in
+   * spacing or behaviour while still showing only controls that mean something.
+   */
+  readonly scopeFilters?: ReadonlyArray<{ readonly id: ScopeFilter; readonly labelKey: MessageKey }>
 }
 
 /** Render the scope chips, the visible count and the status select. */
-export function FilterRow({ scope, status, shown, tt, onScope, onStatus }: FilterRowProps): ReactNode {
+export function FilterRow({ scope, status, shown, tt, onScope, onStatus, scopeFilters }: FilterRowProps): ReactNode {
+  const chips = scopeFilters ?? SCOPE_FILTERS
   return (
     <div className="dsm-filterRow">
       <div className="dsm-chipGroup" role="group" aria-label={tt('filter.scope')}>
-        {SCOPE_FILTERS.map((entry) => (
+        {chips.map((entry) => (
           <button
             key={entry.id}
             type="button"

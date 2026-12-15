@@ -48,6 +48,18 @@ export interface SkillManagerPanelProps {
   /** Answer the restore question for the workspace's retired configuration. */
   readonly onRestore: (root: string, restore: boolean) => void
   /**
+   * The MCP tab body.
+   *
+   * It is rendered by the page and passed in rather than imported here, because
+   * the two tabs share one top bar: the segmented control and the workspace
+   * picker live in this component, so switching tabs must never remount them or
+   * the selection would flicker and the two tabs could disagree about which
+   * workspace is in view. The render prop receives the workspace the picker is on.
+   */
+  readonly mcpContent?: (workspace: string) => ReactNode
+  /** Reports the open top entry, so the page knows which tab's dialogs are valid. */
+  readonly onTabChange?: (tab: TopTab) => void
+  /**
    * How the preview occupies the workspace.
    *
    * Owned by the page, not fetched here: the settings dialog reports its saves
@@ -217,6 +229,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   // restored query would silently hide rows on the next visit.
   useEffect(() => {
     saveViewState({ topTab, scope, status, workspace: workspaceSel, collapsed })
+    props.onTabChange?.(topTab)
   }, [topTab, scope, status, workspaceSel, collapsed])
 
   /**
@@ -583,28 +596,40 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
         data-detail-layering={previewSkill === undefined ? undefined : props.previewLayering}
       >
         <div className="dsm-main">
-          <PanelHeader
-            stats={stats}
-            loading={loading}
-            tt={tt}
-            onRefresh={() => void fill()}
-            onOpenSettings={() => props.onOpenDialog({ kind: 'settings' })}
-            onUpload={() => props.onOpenDialog({ kind: 'upload' })}
-          />
-
-          {restorable === null ? null : (
-            <RestoreBanner
-              info={restorable}
-              busy={restoreBusy}
-              tt={tt}
-              onDecide={(restore) => decideRestore(restorable.root, restore)}
-            />
-          )}
-
-          {topTab !== 'skills' ? (
-            <TabPlaceholder tab={topTab} tt={tt} />
+          {topTab === 'mcp' && props.mcpContent !== undefined ? (
+            props.mcpContent(workspaceSel)
+          ) : topTab !== 'skills' ? (
+            <>
+              <PanelHeader
+                stats={stats}
+                loading={loading}
+                tt={tt}
+                onRefresh={() => void fill()}
+                onOpenSettings={() => props.onOpenDialog({ kind: 'settings' })}
+                onUpload={() => props.onOpenDialog({ kind: 'upload' })}
+              />
+              <TabPlaceholder tab={topTab} tt={tt} />
+            </>
           ) : (
             <>
+              <PanelHeader
+                stats={stats}
+                loading={loading}
+                tt={tt}
+                onRefresh={() => void fill()}
+                onOpenSettings={() => props.onOpenDialog({ kind: 'settings' })}
+                onUpload={() => props.onOpenDialog({ kind: 'upload' })}
+              />
+
+              {restorable === null ? null : (
+                <RestoreBanner
+                  info={restorable}
+                  busy={restoreBusy}
+                  tt={tt}
+                  onDecide={(restore) => decideRestore(restorable.root, restore)}
+                />
+              )}
+
               {payload !== undefined && !payload.complete ? (
                 <div className="dsm-banner" data-tone="warn">
                   {tt('list.incomplete')}
