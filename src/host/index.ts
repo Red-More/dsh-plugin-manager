@@ -603,10 +603,8 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   const agentCatalog = createAgentCatalog({ roots: agentRoots, warn })
 
   const agentStore = createAgentStore({
-    dshHome,
     catalog: agentCatalog,
     rootFor: (scope, workspaceRoot) => writableRootFor(scope, { dshHome, workspaceRoot }),
-    warn,
   })
 
   /** Flipped once the delegation tool is registered, so the panel can say so. */
@@ -751,7 +749,6 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       delegationReady: () => delegationReady,
       delegationNotes: () => delegationNotes,
       defaultWorkspace,
-      invalidate: () => agentCatalog.invalidate(),
       warn,
     })
 

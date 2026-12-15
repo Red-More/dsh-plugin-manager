@@ -128,6 +128,8 @@ export interface AgentSaveRequest {
   team?: boolean
   members?: string
   body: string
+  /** The card file being edited, so a bundle card writes back in place. */
+  existingPath?: string
 }
 
 /** The client surface the components use. */

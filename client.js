@@ -1319,14 +1319,13 @@ function AgentRow(props) {
     /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dsm-cardFoot", children: [
       /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dsm-statusPill", "data-on": !shadowed && !card.disabled ? "true" : void 0, children: tt("agents.bodySize", { size: sizeLabel(card.bodyBytes) }) }),
       /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dsm-spacer" }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dsm-toolBtn", disabled: busy, onClick: () => props.onPreview(card), children: tt("agents.preview") }),
-      shadowed ? null : card.bodyWritable ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dsm-toolBtn", disabled: busy, onClick: () => props.onEdit(card), children: tt("agents.edit") }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dsm-toolBtn", disabled: busy, onClick: () => props.onCopy(card), children: tt("agents.copy") }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dsm-btn dsm-btnSm", disabled: busy, onClick: () => props.onPreview(card), children: tt("agents.preview") }),
+      shadowed ? null : card.bodyWritable ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dsm-btn dsm-btnSm", disabled: busy, onClick: () => props.onEdit(card), children: tt("agents.edit") }) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { type: "button", className: "dsm-btn dsm-btnSm", disabled: busy, onClick: () => props.onCopy(card), children: tt("agents.copy") }),
       /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
         "button",
         {
           type: "button",
-          className: "dsm-toolBtn",
-          "data-danger": "true",
+          className: "dsm-btn dsm-btnSm dsm-btnDanger",
           disabled: busy || !card.bodyWritable || shadowed,
           title: card.bodyWritable ? shadowed ? tt("agents.shadowedHint", { source: card.shadowedBy ?? "" }) : void 0 : tt("agents.readonlyHint"),
           onClick: () => props.onDelete(card),
@@ -1401,6 +1400,7 @@ function AgentsPane(props) {
   const { api, tt, workspace, revision } = props;
   const [payload, setPayload] = (0, import_react3.useState)(void 0);
   const [error, setError] = (0, import_react3.useState)(void 0);
+  const [notice, setNotice] = (0, import_react3.useState)(void 0);
   const [busy, setBusy] = (0, import_react3.useState)(false);
   const [dialog, setDialog] = (0, import_react3.useState)({ kind: "none" });
   const [detail, setDetail] = (0, import_react3.useState)(void 0);
@@ -1408,6 +1408,7 @@ function AgentsPane(props) {
     let alive = true;
     setError(void 0);
     setPayload(void 0);
+    setNotice(void 0);
     api.agents(workspace).then((next) => {
       if (alive) setPayload(next);
     }).catch((caught) => {
@@ -1424,6 +1425,10 @@ function AgentsPane(props) {
       setError(tt("agents.loadFailed", { error: caught instanceof Error ? caught.message : String(caught) }));
     }).finally(() => setBusy(false));
   }, [api, workspace, tt]);
+  const announce = (0, import_react3.useCallback)((message) => {
+    setNotice(message);
+    setError(void 0);
+  }, []);
   const openPreview = (0, import_react3.useCallback)(
     (card) => {
       setDetail(void 0);
@@ -1435,42 +1440,56 @@ function AgentsPane(props) {
     },
     [api, workspace]
   );
-  const notify = props.onNotice ?? (() => void 0);
   const copy = (0, import_react3.useCallback)(
     (card) => {
       const scope = "workspace";
       setBusy(true);
+      setNotice(void 0);
       api.agentCopy(card.name, scope, workspace).then(() => {
-        notify(tt("agents.copied"));
+        announce(tt("agents.copied"));
         refresh();
       }).catch((caught) => {
         setError(caught instanceof Error ? caught.message : String(caught));
       }).finally(() => setBusy(false));
     },
-    [api, notify, refresh, tt, workspace]
+    [announce, api, refresh, workspace]
   );
   const remove = (0, import_react3.useCallback)(
     (card) => {
       setBusy(true);
+      setNotice(void 0);
       api.agentDelete(card.name, workspace).then(() => {
-        notify(tt("agents.deleted"));
+        announce(tt("agents.deleted"));
         refresh();
       }).catch((caught) => {
         setError(caught instanceof Error ? caught.message : String(caught));
       }).finally(() => setBusy(false));
     },
-    [api, notify, refresh, tt, workspace]
+    [announce, api, refresh, workspace]
   );
   const groups = (0, import_react3.useMemo)(() => groupCards(payload?.cards ?? [], tt), [payload, tt]);
   return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-agentPane", children: [
     /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "info", children: tt("agents.intro") }),
     payload !== void 0 && !payload.delegationReady ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "warn", children: tt("agents.noDelegation") }) : null,
     error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }),
+    notice === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "ok", role: "status", children: notice }),
     payload !== void 0 && payload.warnings.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(AgentWarningsBanner, { warnings: payload.warnings, tt }) : null,
     payload !== void 0 && payload.shadowedCount > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "info", children: tt("agents.shadowedCount", { count: payload.shadowedCount }) }) : null,
     /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-agentToolbar", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-spacer" }),
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-primary", disabled: busy, onClick: () => setDialog({ kind: "edit", card: void 0 }), children: tt("agents.new") })
+      /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dsm-btn dsm-btnPrimary",
+          disabled: busy,
+          onClick: () => {
+            setNotice(void 0);
+            setDialog({ kind: "edit", card: void 0 });
+          },
+          children: tt("agents.new")
+        }
+      )
     ] }),
     payload === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-empty", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-emptyHint", children: tt("browse.loading") }) }) : payload.cards.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-empty dsm-emptyPanel", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-emptyTitle", children: tt("agents.empty") }),
@@ -1487,7 +1506,6 @@ function AgentsPane(props) {
           card,
           busy,
           tt,
-          delegationReady: payload.delegationReady,
           onPreview: openPreview,
           onEdit: (target) => setDialog({ kind: "edit", card: target }),
           onCopy: copy,
@@ -1507,7 +1525,7 @@ function AgentsPane(props) {
         title: dialog.card.name,
         wide: true,
         onClose: () => setDialog({ kind: "none" }),
-        footer: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-toolBtn", onClick: () => setDialog({ kind: "none" }), children: tt("common.close") }),
+        footer: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-btn", onClick: () => setDialog({ kind: "none" }), children: tt("common.close") }),
         children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-field", children: [
           /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dsm-label", children: tt("agents.bodyPreviewTitle") }),
           detail === void 0 && error !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: tt("agents.loadFailed", { error }) }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("pre", { className: "dsm-pre", children: detail === void 0 ? tt("browse.loading") : detail.body })
@@ -1524,7 +1542,7 @@ function AgentsPane(props) {
         onClose: () => setDialog({ kind: "none" }),
         onSaved: () => {
           setDialog({ kind: "none" });
-          notify(tt("agents.saved"));
+          announce(tt("agents.saved"));
           refresh();
         }
       }
@@ -1603,7 +1621,10 @@ function AgentEditor(props) {
       ...model.trim() === "" ? {} : { model: model.trim() },
       team,
       ...team && members.trim() !== "" ? { members: members.trim() } : {},
-      body
+      body,
+      // Editing must write back to the file the user is looking at; without
+      // this a bundle card would be duplicated as a flat file and shadowed.
+      ...card === void 0 ? {} : { existingPath: card.path }
     };
     setSaving(true);
     setError(void 0);
@@ -1618,8 +1639,8 @@ function AgentEditor(props) {
       wide: true,
       onClose: props.onClose,
       footer: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-dialogFoot", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-toolBtn", disabled: saving, onClick: props.onClose, children: tt("common.cancel") }),
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-primary", disabled: saving || loadingBody || bodyError !== void 0, onClick: submit, children: tt("edit.submit") })
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-btn", disabled: saving, onClick: props.onClose, children: tt("common.cancel") }),
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dsm-btn dsm-btnPrimary", disabled: saving || loadingBody || bodyError !== void 0, onClick: submit, children: tt("edit.submit") })
       ] }),
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dsm-field", children: [
@@ -6936,9 +6957,6 @@ var CSS = `
 /* agent pane */
 .dsm-agentPane{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding-right:2px}
 .dsm-agentToolbar{flex:none;display:flex;align-items:center;gap:8px}
-.dsm-primary{appearance:none;flex:none;font:inherit;font-size:12.5px;padding:6px 14px;border-radius:8px;border:1px solid var(--dsm-stroke-strong);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);cursor:pointer}
-.dsm-primary:hover:not(:disabled){border-color:var(--dsw-alias-label-secondary)}
-.dsm-primary:disabled{opacity:.5;cursor:default}
 .dsm-agentNotes{flex:none;display:flex;flex-direction:column;gap:3px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.6}
 .dsm-agentNotes p{margin:0}
 .dsm-pre{max-height:46vh;overflow:auto;margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word}

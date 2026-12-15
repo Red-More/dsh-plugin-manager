@@ -18,7 +18,9 @@
  */
 
 import path from 'node:path'
+import { readFile } from 'node:fs/promises'
 import type { AgentCard } from '../../shared/agent-types.js'
+import { parseFrontmatter } from '../frontmatter/index.js'
 import { mergeAgentCards, type MergedAgents } from './merge.js'
 import { scanAgentRoot } from './scan.js'
 import type { AgentRootSpec } from './roots.js'
@@ -56,8 +58,15 @@ export interface AgentCatalog {
   inspectFor(workspaceRoot: string | null): Promise<MergedAgents>
   /** Read one workspace's prompt body for a named card. */
   bodyOf(workspaceRoot: string | null, name: string): Promise<string | undefined>
-  /** Drop every cached scan; the next read starts over. */
-  invalidate(): void
+  /**
+   * Drop cached scans.
+   *
+   * With a workspace, only that view is dropped — a panel refresh in one
+   * workspace must not force every other workspace's view to rescan. With no
+   * argument (or null), every view is dropped, which is what a global card
+   * change needs.
+   */
+  invalidate(workspaceRoot?: string | null): void
 }
 
 /** Key a workspace by its canonical absolute path. */
@@ -79,13 +88,11 @@ export function createAgentCatalog(deps: AgentCatalogDeps): AgentCatalog {
   /** Scan one workspace from scratch and store the result. */
   const scan = async (workspaceRoot: string | null): Promise<MergedAgents> => {
     const specs = deps.roots(workspaceRoot)
-    const cards: AgentCard[] = []
-    const warnings: string[] = []
-    for (const spec of specs) {
-      const result = await scanAgentRoot(spec)
-      cards.push(...result.cards)
-      warnings.push(...result.warnings)
-    }
+    // Roots are independent, so scan them concurrently. `Promise.all` keeps the
+    // order of `specs`, so warnings stay reproducible.
+    const results = await Promise.all(specs.map((spec) => scanAgentRoot(spec)))
+    const cards: AgentCard[] = results.flatMap((result) => result.cards)
+    const warnings: string[] = results.flatMap((result) => result.warnings)
     const merged = mergeAgentCards(cards)
     entries.set(cacheKey(workspaceRoot), {
       cards: merged.cards,
@@ -146,8 +153,6 @@ export function createAgentCatalog(deps: AgentCatalogDeps): AgentCatalog {
       const cards = await cardsFor(workspaceRoot)
       const card = cards.find((candidate) => candidate.name === name && candidate.shadowedBy === null)
       if (card === undefined) return undefined
-      const { readFile } = await import('node:fs/promises')
-      const { parseFrontmatter } = await import('../frontmatter/index.js')
       try {
         return parseFrontmatter(await readFile(card.path, 'utf8')).body
       } catch (error) {
@@ -158,8 +163,12 @@ export function createAgentCatalog(deps: AgentCatalogDeps): AgentCatalog {
       }
     },
 
-    invalidate() {
-      entries.clear()
+    invalidate(workspaceRoot) {
+      if (workspaceRoot === undefined || workspaceRoot === null) {
+        entries.clear()
+        return
+      }
+      entries.delete(cacheKey(workspaceRoot))
     },
   }
 }

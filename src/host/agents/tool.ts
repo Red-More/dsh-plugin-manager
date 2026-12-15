@@ -40,7 +40,6 @@ export interface SubagentsFace {
     readonly agentOptions?: { readonly provider?: string; readonly model?: string }
     readonly maxDepth?: number
   }): Promise<{ readonly childId: string; readonly name: string }>
-  resolveMaxDepth?(configured?: number | 'provider-managed'): number | undefined
 }
 
 /** The minimal agent face this tool needs. */
@@ -147,12 +146,6 @@ interface DelegateArgs {
 export interface DelegateValue {
   readonly kind: 'activation'
   readonly name: string
-}
-
-/** What building the tool needs; `define` is an escape hatch for tests. */
-export interface BuildDelegateOptions {
-  /** Wrap the finished definition, e.g. to pass it through a test harness. */
-  readonly define?: (definition: ToolDefinitionFace) => unknown
 }
 
 /**

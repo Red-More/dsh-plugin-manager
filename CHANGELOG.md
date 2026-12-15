@@ -2,6 +2,15 @@
 
 本文件记录面向用户的变更。版本号遵循语义化版本；更早的版本未单独记录。
 
+### 优化（Agent 模块）
+
+- **卡片动作改用文本按钮**：预览/编辑/复制/删除与弹窗底部按钮不再用固定 24px 宽的图标按钮样式 `dsm-toolBtn`（文字会被裁掉），改用 `dsm-btn dsm-btnSm` / `dsm-btnPrimary`；删除按钮保留危险色。
+- **编辑卡片原地写回**：保存请求带上 `existingPath`，store 会核对它确实是当前目录中可写、未被遮蔽的卡片并写回原文件。编辑 `<name>/AGENT.md` 或 `.agents/agents` 里的卡片不再另存成 `.dsh/agents/<name>.md` 而把原件遮蔽。新建时若目标已有同名文件（扁平或目录包）直接拒绝，不再静默覆盖/遮蔽。
+- **成功提示真正显示**：保存/删除/复制的提示改为面板内联提示条（之前回调没接到页面，是空操作）。
+- **缓存按工作区失效**：`invalidate(workspace)` 只清该工作区，全局卡片变更才清全部；各根目录改为并发扫描；去掉动态 import。
+- **清理**：删掉未使用的 `AgentRow.delegationReady`、`SubagentsFace.resolveMaxDepth`、`BuildDelegateOptions`、`AgentStoreDeps.dshHome/warn`、`remove` 的多余 `scope` 参数，以及重复的 `.dsm-primary` 样式。
+- 新增测试：bundle 卡片编辑不产生扁平副本、新建同名目录包被拒、按工作区失效缓存、按钮类不是 `dsm-toolBtn`。
+
 ### 修复（全量验证轮）
 
 - **长描述不再被截断保存**：卡片现在保留完整描述与推荐场景，只有给模型看的目录（`renderCatalog`）在渲染时截断到 160 字符。此前列表把描述截断后再交给编辑弹窗，改动保存会把原描述后半段写没。

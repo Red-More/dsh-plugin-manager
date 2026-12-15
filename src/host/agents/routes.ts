@@ -38,8 +38,6 @@ export interface AgentRouteDeps {
   readonly delegationNotes?: () => readonly string[]
   /** The workspace shown when a caller names none. */
   readonly defaultWorkspace: () => string
-  /** Drop the module's derived cache and tell observers the roster changed. */
-  readonly invalidate: () => void
   readonly warn: (message: unknown) => void
 }
 
@@ -90,8 +88,9 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
   const list = wrap(async (_request, response, url) => {
     const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, 'workspace'))
     // Reading the panel is the user asking for the truth, so drop a stale cache
-    // first: a card edited in another window must show up on refresh.
-    deps.catalog.invalidate()
+    // for this workspace first: a card edited in another window must show up
+    // on refresh, while other workspaces keep their scans.
+    deps.catalog.invalidate(workspace)
     const merged = await deps.catalog.inspectFor(workspace)
     const payload: AgentsPayload = {
       workspace,
@@ -141,8 +140,8 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
         team: body['team'] === true,
         members: optionalField(body, 'members'),
         body: String(body['body'] ?? ''),
+        existingPath: optionalField(body, 'existingPath'),
       })
-      deps.invalidate()
       writeJson(response, 200, result)
     } catch (error) {
       // Draft validation failures are the user's to fix, not a server fault.
@@ -159,7 +158,6 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
     const workspace = await resolveWorkspace(deps, body['workspace'])
     try {
       const result = await deps.store.remove(workspace, name)
-      deps.invalidate()
       writeJson(response, 200, result)
     } catch (error) {
       const message = messageOf(error)
@@ -177,7 +175,6 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
     const workspace = await resolveWorkspace(deps, body['workspace'])
     try {
       const result = await deps.store.copy(workspace, name, scope)
-      deps.invalidate()
       writeJson(response, 200, result)
     } catch (error) {
       const message = messageOf(error)

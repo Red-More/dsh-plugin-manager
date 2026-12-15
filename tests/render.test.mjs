@@ -962,7 +962,6 @@ test('an agent card shows its routing metadata and does not fetch a body', () =>
       card: agentCard({ model: { provider: 'workbuddy', model: 'deepseek-v4-pro' } }),
       busy: false,
       tt,
-      delegationReady: true,
       onPreview: () => {},
       onEdit: () => {},
       onCopy: () => {},
@@ -995,6 +994,22 @@ test('the agent pane states the three limits up front', () => {
 test('the agent stylesheet is carried in the panel CSS', () => {
   assert.match(CSS, /\.dsm-agentPane\{/)
   assert.match(CSS, /\.dsm-agentNotes\{/)
+})
+
+test('agent card actions are text buttons, not the fixed-width icon button', () => {
+  const html = renderToStaticMarkup(
+    createElement(AgentRow, {
+      card: agentCard(),
+      busy: false,
+      tt,
+      onPreview: () => {},
+      onEdit: () => {},
+      onCopy: () => {},
+      onDelete: () => {},
+    }),
+  )
+  assert.ok(html.includes('dsm-btn dsm-btnSm'), 'labels use the labelled button class')
+  assert.equal(html.includes('dsm-toolBtn'), false, 'the 24px icon button would clip these labels')
 })
 
 test('every agent reading warning is visible in the pane', () => {

@@ -613,6 +613,7 @@ export interface AgentCatalog {
 实现约束：
 
 - 每个 `workspaceRoot` 一个 `Map<string, CacheEntry>`；`CacheEntry = { cards, warnings, at, inFlight? }`。
+- `invalidate(workspaceRoot)` 只丢弃该工作区的缓存；不带参数（或传 null）才清空全部——改到全局卡片时用后者，否则其它工作区会一直看到旧列表。
 - `cachedFor` **绝不 await**；未命中时 `void this.refresh(root)` 后返回 `[]`。
 - 缓存无 TTL（用户改文件靠 `/agents` 请求与写操作后 `invalidate`）。这与技能的
   「显式刷新」策略一致，避免后台定时器。
@@ -1054,7 +1055,7 @@ export const ROUTES = {
 | --- | --- | --- | --- |
 | `/agents` | GET | `?workspace=` | `AgentsPayload` |
 | `/agent` | GET | `?workspace=&name=` | `AgentDetail` |
-| `/agent-save` | POST | `{ workspace, name, scope, description, whenToUse, model, team, members, body }` | `{ card: AgentCard }` |
+| `/agent-save` | POST | `{ workspace, name, scope, description, whenToUse, model, team, members, body, existingPath? }` | `{ name, path, root }` |
 | `/agent-delete` | POST | `{ workspace, name, scope }` | `{ trashed: string }` |
 | `/agent-copy` | POST | `{ workspace, name, from }` | `{ card: AgentCard }` |
 | `/agent-detect` | POST | `{ sourceType, … }` | `DetectPayload`（复用技能的形状） |
@@ -1067,6 +1068,7 @@ export const ROUTES = {
 - `bodyWritable === false` 的卡片禁用编辑，但允许「复制到我的目录」（`/agent-copy`）。
 - 任何情况下**不回写** `.claude/`、`.codex/`、`.trae/`。
 - `name` 校验复用 `isSkillName()`；保存前检查目标目录可写。
+- 编辑已有卡片时客户端必须带上 `existingPath`：store 会核对它确实是当前目录里可写、未被遮蔽的那张卡，并写回原文件（`<name>/AGENT.md` 仍是目录包，不会变成扁平的 `<name>.md`）；新建卡片若目标位置已有同名扁平文件或目录包则拒绝，不会静默遮蔽。
 
 **写入后必须 `agentCatalog.invalidate(workspace)`**，否则下一次委派读到旧快照。
 

@@ -142,4 +142,6 @@ export interface AgentSaveBody {
   readonly team?: boolean
   readonly members?: string
   readonly body?: string
+  /** The card file being edited; absent when creating a new card. */
+  readonly existingPath?: string
 }

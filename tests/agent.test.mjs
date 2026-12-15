@@ -8,6 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { createAgentCatalog } from '../src/host/agents/catalog.js'
@@ -402,17 +403,14 @@ test('agent routes list metadata, save a card and keep the body out of the list'
     warn: () => {},
   })
   const store = createAgentStore({
-    dshHome: path.join(dir, 'home'),
     catalog,
     rootFor: (scope, root) => writableRootFor(scope, { dshHome: path.join(dir, 'home'), workspaceRoot: root }),
-    warn: () => {},
   })
   const routes = createAgentRoutes({
     catalog,
     store,
     delegationReady: () => true,
     defaultWorkspace: () => workspace,
-    invalidate: () => catalog.invalidate(),
     warn: () => {},
   })
 
@@ -462,6 +460,18 @@ test('agent routes list metadata, save a card and keep the body out of the list'
   assert.match(written, /model: workbuddy\/m/)
   assert.match(written, /TESTER BODY/)
 
+  // Editing an existing card goes through the same route with its path.
+  const edited = await call(ROUTES.agentSave, {
+    workspace,
+    name: 'reviewer',
+    scope: 'workspace',
+    description: 'Reviews a diff for risk.',
+    body: 'UPDATED BODY',
+    existingPath: path.join(agentsRoot, 'reviewer.md'),
+  }, 'POST')
+  assert.equal(edited.status, 200)
+  assert.match(await readFile(path.join(agentsRoot, 'reviewer.md'), 'utf8'), /UPDATED BODY/)
+
   const refused = await call(ROUTES.agentSave, {
     workspace,
     name: 'broken',
@@ -475,6 +485,100 @@ test('agent routes list metadata, save a card and keep the body out of the list'
   const deleted = await call(ROUTES.agentDelete, { workspace, name: 'tester' }, 'POST')
   assert.equal(deleted.status, 200)
   assert.match(deleted.body.trashed, /\.trash/)
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('editing a bundle card writes back to its AGENT.md and leaves no flat duplicate', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsm-agents-bundle-'))
+  const workspace = path.join(dir, 'ws')
+  const agentsRoot = path.join(workspace, '.dsh', 'agents')
+  const bundlePath = path.join(agentsRoot, 'reviewer', 'AGENT.md')
+  await mkdir(path.dirname(bundlePath), { recursive: true })
+  await writeFile(bundlePath, '---\nname: reviewer\ndescription: Old.\n---\n\nOLD BODY\n', 'utf8')
+
+  const catalog = createAgentCatalog({
+    roots: (root) => resolveAgentRoots({
+      dshHome: path.join(dir, 'home'),
+      agentsHome: null,
+      customAgentDirs: [],
+      claudeHome: null,
+      workspaceRoot: root,
+    }),
+    warn: () => {},
+  })
+  const store = createAgentStore({
+    catalog,
+    rootFor: (scope, root) => writableRootFor(scope, { dshHome: path.join(dir, 'home'), workspaceRoot: root }),
+  })
+
+  const before = await catalog.cardsFor(workspace)
+  assert.equal(before.length, 1)
+  assert.equal(before[0].dir, path.join(agentsRoot, 'reviewer'))
+
+  await store.save('workspace', workspace, {
+    name: 'reviewer',
+    description: 'New.',
+    body: 'NEW BODY',
+    existingPath: bundlePath,
+  })
+
+  // The bundle file is the one that changed; no `<name>.md` sibling appeared.
+  assert.match(await readFile(bundlePath, 'utf8'), /NEW BODY/)
+  assert.equal(existsSync(path.join(agentsRoot, 'reviewer.md')), false)
+
+  const after = await catalog.cardsFor(workspace)
+  assert.equal(after.length, 1)
+  assert.equal(after[0].path, bundlePath)
+  assert.equal(after[0].shadowedBy, null)
+
+  // A new card may not silently shadow a bundle of the same name.
+  await assert.rejects(
+    store.save('workspace', workspace, { name: 'reviewer', description: 'Dup.', body: 'B' }),
+    /已存在于目标目录/,
+  )
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a workspace cache invalidation leaves other workspaces cached', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsm-agents-cache-'))
+  const one = path.join(dir, 'one')
+  const two = path.join(dir, 'two')
+  const scanned = []
+  const catalog = createAgentCatalog({
+    roots: (root) => {
+      scanned.push(root)
+      return resolveAgentRoots({
+        dshHome: null,
+        agentsHome: null,
+        customAgentDirs: [],
+        claudeHome: null,
+        workspaceRoot: root,
+      })
+    },
+    warn: () => {},
+  })
+
+  await catalog.cardsFor(one)
+  await catalog.cardsFor(two)
+  const scansAfterWarm = scanned.length
+
+  // Dropping one workspace must not drop the other.
+  catalog.invalidate(one)
+  await catalog.cardsFor(two)
+  assert.equal(scanned.length, scansAfterWarm, 'the other workspace stays cached')
+
+  await catalog.cardsFor(one)
+  assert.ok(scanned.length > scansAfterWarm, 'the invalidated workspace rescans')
+
+  // No argument still clears everything (a global card change must be visible
+  // from every workspace).
+  const beforeSweep = scanned.length
+  catalog.invalidate()
+  await catalog.cardsFor(one)
+  await catalog.cardsFor(two)
+  assert.ok(scanned.length >= beforeSweep + 2, 'a full sweep rescans both workspaces')
 
   await rm(dir, { recursive: true, force: true })
 })

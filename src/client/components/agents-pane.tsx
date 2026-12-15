@@ -24,8 +24,6 @@ export interface AgentsPaneProps {
   readonly workspace: string | undefined
   /** Bumped by the page after a dialog finishes, to force a refetch. */
   readonly revision: number
-  /** Report a payload so the page can reuse the workspace for other dialogs. */
-  readonly onNotice?: (message: string) => void
 }
 
 /** Which dialog is open. */
@@ -54,6 +52,7 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
   const { api, tt, workspace, revision } = props
   const [payload, setPayload] = useState<AgentsPayload | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
+  const [notice, setNotice] = useState<string | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState<PaneDialog>({ kind: 'none' })
   const [detail, setDetail] = useState<AgentDetail | undefined>(undefined)
@@ -64,6 +63,7 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
     // Switching workspace must not leave the previous workspace's cards on
     // screen while the new list is loading.
     setPayload(undefined)
+    setNotice(undefined)
     api
       .agents(workspace)
       .then((next) => {
@@ -90,6 +90,12 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
       .finally(() => setBusy(false))
   }, [api, workspace, tt])
 
+  /** Show a one-line success message until the next action replaces it. */
+  const announce = useCallback((message: string): void => {
+    setNotice(message)
+    setError(undefined)
+  }, [])
+
   /** Open the preview dialog and load the card's body. */
   const openPreview = useCallback(
     (card: AgentCard): void => {
@@ -108,16 +114,15 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
     [api, workspace],
   )
 
-  const notify = props.onNotice ?? (() => undefined)
-
   const copy = useCallback(
     (card: AgentCard): void => {
       const scope: AgentCategory = 'workspace'
       setBusy(true)
+      setNotice(undefined)
       api
         .agentCopy(card.name, scope, workspace)
         .then(() => {
-          notify(tt('agents.copied'))
+          announce(tt('agents.copied'))
           refresh()
         })
         .catch((caught: unknown) => {
@@ -125,16 +130,17 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
         })
         .finally(() => setBusy(false))
     },
-    [api, notify, refresh, tt, workspace],
+    [announce, api, refresh, workspace],
   )
 
   const remove = useCallback(
     (card: AgentCard): void => {
       setBusy(true)
+      setNotice(undefined)
       api
         .agentDelete(card.name, workspace)
         .then(() => {
-          notify(tt('agents.deleted'))
+          announce(tt('agents.deleted'))
           refresh()
         })
         .catch((caught: unknown) => {
@@ -142,7 +148,7 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
         })
         .finally(() => setBusy(false))
     },
-    [api, notify, refresh, tt, workspace],
+    [announce, api, refresh, workspace],
   )
 
   const groups = useMemo(() => groupCards(payload?.cards ?? [], tt), [payload, tt])
@@ -162,6 +168,11 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
           {error}
         </div>
       )}
+      {notice === undefined ? null : (
+        <div className="dsm-banner" data-tone="ok" role="status">
+          {notice}
+        </div>
+      )}
       {payload !== undefined && payload.warnings.length > 0 ? (
         <AgentWarningsBanner warnings={payload.warnings} tt={tt} />
       ) : null}
@@ -173,7 +184,15 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
 
       <div className="dsm-agentToolbar">
         <span className="dsm-spacer" />
-        <button type="button" className="dsm-primary" disabled={busy} onClick={() => setDialog({ kind: 'edit', card: undefined })}>
+        <button
+          type="button"
+          className="dsm-btn dsm-btnPrimary"
+          disabled={busy}
+          onClick={() => {
+            setNotice(undefined)
+            setDialog({ kind: 'edit', card: undefined })
+          }}
+        >
           {tt('agents.new')}
         </button>
       </div>
@@ -202,7 +221,6 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
                   card={card}
                   busy={busy}
                   tt={tt}
-                  delegationReady={payload.delegationReady}
                   onPreview={openPreview}
                   onEdit={(target) => setDialog({ kind: 'edit', card: target })}
                   onCopy={copy}
@@ -226,7 +244,7 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
           wide
           onClose={() => setDialog({ kind: 'none' })}
           footer={(
-            <button type="button" className="dsm-toolBtn" onClick={() => setDialog({ kind: 'none' })}>
+            <button type="button" className="dsm-btn" onClick={() => setDialog({ kind: 'none' })}>
               {tt('common.close')}
             </button>
           )}
@@ -253,7 +271,7 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
           onClose={() => setDialog({ kind: 'none' })}
           onSaved={() => {
             setDialog({ kind: 'none' })
-            notify(tt('agents.saved'))
+            announce(tt('agents.saved'))
             refresh()
           }}
         />
@@ -407,6 +425,9 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
       team,
       ...(team && members.trim() !== '' ? { members: members.trim() } : {}),
       body,
+      // Editing must write back to the file the user is looking at; without
+      // this a bundle card would be duplicated as a flat file and shadowed.
+      ...(card === undefined ? {} : { existingPath: card.path }),
     }
     setSaving(true)
     setError(undefined)
@@ -426,10 +447,10 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
       onClose={props.onClose}
       footer={(
         <div className="dsm-dialogFoot">
-          <button type="button" className="dsm-toolBtn" disabled={saving} onClick={props.onClose}>
+          <button type="button" className="dsm-btn" disabled={saving} onClick={props.onClose}>
             {tt('common.cancel')}
           </button>
-          <button type="button" className="dsm-primary" disabled={saving || loadingBody || bodyError !== undefined} onClick={submit}>
+          <button type="button" className="dsm-btn dsm-btnPrimary" disabled={saving || loadingBody || bodyError !== undefined} onClick={submit}>
             {tt('edit.submit')}
           </button>
         </div>

@@ -23,7 +23,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { AGENT_BODY_MAX, AGENT_FILE, isAgentName } from '../../shared/agent-constants.js'
 import type { AgentCard, AgentCategory } from '../../shared/agent-types.js'
-import { serializeFrontmatter } from '../frontmatter/index.js'
+import { parseFrontmatter, serializeFrontmatter } from '../frontmatter/index.js'
 import type { AgentCatalog } from './catalog.js'
 import { formatModelRoute, parseModelRoute } from './parse-card.js'
 import { writableRootFor, type AgentRootInput } from './roots.js'
@@ -39,6 +39,16 @@ export interface AgentDraft {
   /** Comma-separated member names, for a team card. */
   readonly members?: string | undefined
   readonly body: string
+  /**
+   * The path of the card being edited, when this is an edit.
+   *
+   * Carrying it matters for the bundle spelling (`<name>/AGENT.md`): without it
+   * the writer would always create a flat `<name>.md` beside the bundle, which
+   * shadows the original and leaves two files for one role. The value must
+   * match a card the catalog already scanned, so a client can never redirect a
+   * write outside the configured roots.
+   */
+  readonly existingPath?: string | undefined
 }
 
 /** What a write produced. */
@@ -65,17 +75,15 @@ export interface AgentCopyResult {
 
 /** What the store needs. */
 export interface AgentStoreDeps {
-  readonly dshHome: string
   readonly catalog: AgentCatalog
   /** Resolve the root a write targets. */
   readonly rootFor: (scope: AgentCategory, workspaceRoot: string | null) => string | null
-  readonly warn: (message: unknown) => void
 }
 
 /** The store's interface. */
 export interface AgentStore {
   save(scope: AgentCategory, workspaceRoot: string | null, draft: AgentDraft): Promise<AgentWriteResult>
-  remove(workspaceRoot: string | null, name: string, scope?: AgentCategory): Promise<AgentDeleteResult>
+  remove(workspaceRoot: string | null, name: string): Promise<AgentDeleteResult>
   copy(workspaceRoot: string | null, name: string, scope: AgentCategory): Promise<AgentCopyResult>
 }
 
@@ -144,30 +152,70 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
   /** The file path a new card occupies, and whether it may be replaced. */
   const targetOf = (root: string, name: string): string => path.join(root, `${name}.md`)
 
+  /** Drop the cached view affected by a write to `category`. */
+  const invalidateFor = (category: AgentCategory, workspaceRoot: string | null): void => {
+    // A global card is visible from every workspace, so its change must clear
+    // every cached view; a workspace card affects only its own.
+    if (category === 'workspace') deps.catalog.invalidate(workspaceRoot)
+    else deps.catalog.invalidate()
+  }
+
   return {
     async save(scope, workspaceRoot, draft) {
       assertDraft(draft)
-      const root = deps.rootFor(scope, workspaceRoot)
-      if (root === null) {
-        throw new Error(scope === 'workspace' ? '没有可用工作区，无法保存到工作区' : '没有配置 DSH 主目录，无法保存到全局')
+      let root: string
+      let target: string
+      let category: AgentCategory = scope
+      let existingDir: string | null = null
+
+      if (draft.existingPath !== undefined && draft.existingPath !== '') {
+        // Editing writes back over the file the user is looking at, so a
+        // bundle card stays a bundle card and a `.agents/agents` card is not
+        // silently replaced by a new `.dsh/agents` copy.
+        const wanted = path.resolve(draft.existingPath)
+        const existing = (await deps.catalog.cardsFor(workspaceRoot))
+          .find((candidate) => path.resolve(candidate.path) === wanted)
+        if (existing === undefined) throw new Error(`未找到要编辑的子智能体 "${draft.name}"`)
+        if (existing.name !== draft.name) throw new Error('不能通过编辑修改子智能体名字；请新建一个再删除旧的')
+        if (!existing.bodyWritable) {
+          throw new Error(`"${existing.name}" 来自外部目录（${existing.source}），这里不能编辑；请改用「复制到我的目录」`)
+        }
+        if (existing.shadowedBy !== null) {
+          throw new Error(`"${existing.name}" 已被同名卡片覆盖，请编辑胜出的那一张`)
+        }
+        target = existing.path
+        root = existing.dir === null ? path.dirname(existing.path) : path.dirname(existing.dir)
+        category = existing.category
+        existingDir = existing.dir
+      } else {
+        const resolved = deps.rootFor(scope, workspaceRoot)
+        if (resolved === null) {
+          throw new Error(scope === 'workspace' ? '没有可用工作区，无法保存到工作区' : '没有配置 DSH 主目录，无法保存到全局')
+        }
+        root = resolved
+        target = targetOf(root, draft.name)
+        // A new card must not silently shadow a bundle of the same name in the
+        // same root: that would leave two files for one role and hide the one
+        // the user did not mean to replace.
+        const bundle = path.join(root, draft.name, AGENT_FILE)
+        if (existsSync(target) || existsSync(bundle)) {
+          throw new Error(`"${draft.name}" 已存在于目标目录；请改为编辑已有卡片，或先删除再新建`)
+        }
       }
 
-      await mkdir(root, { recursive: true })
-      const target = targetOf(root, draft.name)
+      await mkdir(existingDir ?? root, { recursive: true })
 
-      // Editing means "write exactly this", so an existing file at the same name
-      // is replaced. Anything else would make renaming a card impossible.
       const text = serializeFrontmatter({
         data: draftFrontmatter(draft),
         body: `\n${draft.body.trim()}\n`,
         hasFrontmatter: true,
       })
       await writeFile(target, text, 'utf8')
-      deps.catalog.invalidate()
+      invalidateFor(category, workspaceRoot)
       return { name: draft.name, path: target, root }
     },
 
-    async remove(workspaceRoot, name, scope) {
+    async remove(workspaceRoot, name) {
       const cards = await deps.catalog.cardsFor(workspaceRoot)
       const card = requireCard(cards, name)
 
@@ -191,7 +239,7 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
       if (card.dir !== null) {
         await rm(card.dir, { recursive: false, force: true }).catch(() => undefined)
       }
-      deps.catalog.invalidate()
+      invalidateFor(card.category, workspaceRoot)
       return { name: card.name, trashed: moved, unlinked: false }
     },
 
@@ -205,17 +253,20 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
       }
 
       const raw = await readFile(card.path, 'utf8')
-      const { parseFrontmatter } = await import('../frontmatter/index.js')
       const parsed = parseFrontmatter(raw)
 
       await mkdir(root, { recursive: true })
       const target = targetOf(root, card.name)
-      if (existsSync(target)) throw new Error(`"${card.name}" already exists in the destination; delete it or rename first`)
+      if (existsSync(target) || existsSync(path.join(root, card.name, AGENT_FILE))) {
+        throw new Error(`"${card.name}" already exists in the destination; delete it or rename first`)
+      }
 
       const data: Record<string, unknown> = { ...parsed.data, name: card.name }
       const text = serializeFrontmatter({ data, body: parsed.body, hasFrontmatter: true })
       await writeFile(target, text, 'utf8')
-      deps.catalog.invalidate()
+      // Either side may be global, in which case every workspace sees a change.
+      if (scope === 'global' || card.category === 'global') deps.catalog.invalidate()
+      else deps.catalog.invalidate(workspaceRoot)
       return { name: card.name, path: target }
     },
   }

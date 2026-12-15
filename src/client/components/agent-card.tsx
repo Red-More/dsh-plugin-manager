@@ -19,8 +19,6 @@ export interface AgentRowProps {
   readonly card: AgentCard
   readonly busy: boolean
   readonly tt: Translate
-  /** Delegation is wired in this composition. */
-  readonly delegationReady: boolean
   readonly onPreview: (card: AgentCard) => void
   readonly onEdit: (card: AgentCard) => void
   readonly onCopy: (card: AgentCard) => void
@@ -95,22 +93,21 @@ export function AgentRow(props: AgentRowProps): ReactNode {
             {tt('agents.bodySize', { size: sizeLabel(card.bodyBytes) })}
           </span>
           <span className="dsm-spacer" />
-          <button type="button" className="dsm-toolBtn" disabled={busy} onClick={() => props.onPreview(card)}>
+          <button type="button" className="dsm-btn dsm-btnSm" disabled={busy} onClick={() => props.onPreview(card)}>
             {tt('agents.preview')}
           </button>
           {shadowed ? null : card.bodyWritable ? (
-            <button type="button" className="dsm-toolBtn" disabled={busy} onClick={() => props.onEdit(card)}>
+            <button type="button" className="dsm-btn dsm-btnSm" disabled={busy} onClick={() => props.onEdit(card)}>
               {tt('agents.edit')}
             </button>
           ) : (
-            <button type="button" className="dsm-toolBtn" disabled={busy} onClick={() => props.onCopy(card)}>
+            <button type="button" className="dsm-btn dsm-btnSm" disabled={busy} onClick={() => props.onCopy(card)}>
               {tt('agents.copy')}
             </button>
           )}
           <button
             type="button"
-            className="dsm-toolBtn"
-            data-danger="true"
+            className="dsm-btn dsm-btnSm dsm-btnDanger"
             disabled={busy || !card.bodyWritable || shadowed}
             title={card.bodyWritable ? (shadowed ? tt('agents.shadowedHint', { source: card.shadowedBy ?? '' }) : undefined) : tt('agents.readonlyHint')}
             onClick={() => props.onDelete(card)}

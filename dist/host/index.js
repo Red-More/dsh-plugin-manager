@@ -1,12 +1,98 @@
-var __defProp = Object.defineProperty;
-var __getOwnPropNames = Object.getOwnPropertyNames;
-var __esm = (fn, res) => function __init() {
-  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+// src/host/index.ts
+import { homedir as homedir2 } from "node:os";
+import path18 from "node:path";
+
+// src/shared/mcp-constants.ts
+var MCP_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
+var MCP_NAME_MAX = 32;
+function isMcpName(value) {
+  return typeof value === "string" && MCP_NAME_RE.test(value);
+}
+var MCP_OVERRIDE_PREFIX = "mcp:";
+function mcpOverrideKey(name2) {
+  return `${MCP_OVERRIDE_PREFIX}${name2}`;
+}
+var MCP_FILE_NAME = "mcp.json";
+var MCP_FORMAT_VERSION = 1;
+var MCP_FILE_MAX = 1024 * 1024;
+var MCP_BODY_MAX = 128 * 1024;
+var MCP_DESCRIPTION_MAX = 400;
+var MCP_PROBE_LIMITS = {
+  /** Whole-probe budget in milliseconds. */
+  timeoutMs: 2e4,
+  /** Tool-list pages to read. */
+  maxPages: 10,
+  /** Tool names to report. */
+  maxToolNames: 200
 };
-var __export = (target, all) => {
-  for (var name2 in all)
-    __defProp(target, name2, { get: all[name2], enumerable: true });
+function mcpToolPrefix(name2) {
+  return `mcp__${name2}__`;
+}
+
+// src/shared/constants.ts
+var API_PREFIX = "/api/dsh-plugin-manager";
+var VERSION = "0.6.0";
+var ROUTES = {
+  list: `${API_PREFIX}/list`,
+  read: `${API_PREFIX}/read`,
+  browse: `${API_PREFIX}/browse`,
+  workspaces: `${API_PREFIX}/workspaces`,
+  setGlobal: `${API_PREFIX}/set-global`,
+  setOverride: `${API_PREFIX}/set-override`,
+  create: `${API_PREFIX}/create`,
+  update: `${API_PREFIX}/update`,
+  delete: `${API_PREFIX}/delete`,
+  install: `${API_PREFIX}/install`,
+  detect: `${API_PREFIX}/detect`,
+  settings: `${API_PREFIX}/settings`,
+  restore: `${API_PREFIX}/restore`,
+  cleanup: `${API_PREFIX}/cleanup`,
+  health: `${API_PREFIX}/health`,
+  // The custom MCP module. It manages only servers this plugin defined itself:
+  // an official connector has no row here, so nothing under `/mcp` can reach one.
+  mcpList: `${API_PREFIX}/mcp/list`,
+  mcpSave: `${API_PREFIX}/mcp/save`,
+  mcpDelete: `${API_PREFIX}/mcp/delete`,
+  mcpSetGlobal: `${API_PREFIX}/mcp/set-global`,
+  mcpSetOverride: `${API_PREFIX}/mcp/set-override`,
+  mcpProbe: `${API_PREFIX}/mcp/probe`,
+  mcpReconnect: `${API_PREFIX}/mcp/reconnect`,
+  // The agent module. Cards are markdown role files on disk; the routes under
+  // `/agent*` only read, write and copy them, never execute them.
+  agents: `${API_PREFIX}/agents`,
+  agentRead: `${API_PREFIX}/agent`,
+  agentSave: `${API_PREFIX}/agent-save`,
+  agentDelete: `${API_PREFIX}/agent-delete`,
+  agentCopy: `${API_PREFIX}/agent-copy`
 };
+var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function isSkillName(value) {
+  return typeof value === "string" && SKILL_NAME_RE.test(value);
+}
+var STATE_DIR_NAME = "dsh-plugin-manager";
+var OVERRIDE_FILE_NAME = "overrides.json";
+var SETTINGS_FILE_NAME = "settings.json";
+var OVERRIDE_PROVIDER_NAME = "skill-manager-overrides";
+var OVERRIDE_RANK = 50;
+var JSON_BODY_MAX = 256 * 1024;
+var INSTALL_BODY_MAX = 96 * 1024 * 1024;
+var CONTENT_MAX = 64 * 1024;
+var DESCRIPTION_MAX = 400;
+var FOLDER_INSTALL_LIMITS = { maxFiles: 512, maxBytes: 32 * 1024 * 1024 };
+var ZIP_LIMITS = { maxEntries: 4096, maxTotalBytes: 200 * 1024 * 1024, maxEntryBytes: 32 * 1024 * 1024 };
+var DETECT_MAX_DEPTH = 4;
+var DETECT_SKIP_DIRS = [
+  ".git",
+  ".hg",
+  ".svn",
+  "node_modules",
+  ".trash",
+  "dist",
+  "build",
+  ".next",
+  "target",
+  "vendor"
+];
 
 // src/host/frontmatter/parse.ts
 function isNestedBlock(value) {
@@ -120,13 +206,10 @@ function parseFrontmatter(text2) {
   const body = lines.slice(range.end + 1).join(eol);
   return { data, body, hasFrontmatter: true };
 }
-var init_parse = __esm({
-  "src/host/frontmatter/parse.ts"() {
-    "use strict";
-  }
-});
 
 // src/host/frontmatter/serialize.ts
+var MODEL_INVOCATION_KEY = "disable-model-invocation";
+var USER_INVOCATION_KEY = "user-invocable";
 function parseBoolean(value) {
   if (typeof value === "boolean") return value;
   if (typeof value === "number") return value === 1 ? true : value === 0 ? false : void 0;
@@ -216,136 +299,6 @@ function withModelInvocation(text2, enabled) {
   }
   return lines.join(eol);
 }
-var MODEL_INVOCATION_KEY, USER_INVOCATION_KEY;
-var init_serialize = __esm({
-  "src/host/frontmatter/serialize.ts"() {
-    "use strict";
-    init_parse();
-    MODEL_INVOCATION_KEY = "disable-model-invocation";
-    USER_INVOCATION_KEY = "user-invocable";
-  }
-});
-
-// src/host/frontmatter/index.ts
-var frontmatter_exports = {};
-__export(frontmatter_exports, {
-  MODEL_INVOCATION_KEY: () => MODEL_INVOCATION_KEY,
-  USER_INVOCATION_KEY: () => USER_INVOCATION_KEY,
-  invocationOf: () => invocationOf,
-  isNestedBlock: () => isNestedBlock,
-  parseBoolean: () => parseBoolean,
-  parseFrontmatter: () => parseFrontmatter,
-  parseYamlBlock: () => parseYamlBlock,
-  serializeFrontmatter: () => serializeFrontmatter,
-  splitKeyValue: () => splitKeyValue,
-  withModelInvocation: () => withModelInvocation
-});
-var init_frontmatter = __esm({
-  "src/host/frontmatter/index.ts"() {
-    "use strict";
-    init_parse();
-    init_serialize();
-  }
-});
-
-// src/host/index.ts
-import { homedir as homedir2 } from "node:os";
-import path18 from "node:path";
-
-// src/shared/mcp-constants.ts
-var MCP_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
-var MCP_NAME_MAX = 32;
-function isMcpName(value) {
-  return typeof value === "string" && MCP_NAME_RE.test(value);
-}
-var MCP_OVERRIDE_PREFIX = "mcp:";
-function mcpOverrideKey(name2) {
-  return `${MCP_OVERRIDE_PREFIX}${name2}`;
-}
-var MCP_FILE_NAME = "mcp.json";
-var MCP_FORMAT_VERSION = 1;
-var MCP_FILE_MAX = 1024 * 1024;
-var MCP_BODY_MAX = 128 * 1024;
-var MCP_DESCRIPTION_MAX = 400;
-var MCP_PROBE_LIMITS = {
-  /** Whole-probe budget in milliseconds. */
-  timeoutMs: 2e4,
-  /** Tool-list pages to read. */
-  maxPages: 10,
-  /** Tool names to report. */
-  maxToolNames: 200
-};
-function mcpToolPrefix(name2) {
-  return `mcp__${name2}__`;
-}
-
-// src/shared/constants.ts
-var API_PREFIX = "/api/dsh-plugin-manager";
-var VERSION = "0.6.0";
-var ROUTES = {
-  list: `${API_PREFIX}/list`,
-  read: `${API_PREFIX}/read`,
-  browse: `${API_PREFIX}/browse`,
-  workspaces: `${API_PREFIX}/workspaces`,
-  setGlobal: `${API_PREFIX}/set-global`,
-  setOverride: `${API_PREFIX}/set-override`,
-  create: `${API_PREFIX}/create`,
-  update: `${API_PREFIX}/update`,
-  delete: `${API_PREFIX}/delete`,
-  install: `${API_PREFIX}/install`,
-  detect: `${API_PREFIX}/detect`,
-  settings: `${API_PREFIX}/settings`,
-  restore: `${API_PREFIX}/restore`,
-  cleanup: `${API_PREFIX}/cleanup`,
-  health: `${API_PREFIX}/health`,
-  // The custom MCP module. It manages only servers this plugin defined itself:
-  // an official connector has no row here, so nothing under `/mcp` can reach one.
-  mcpList: `${API_PREFIX}/mcp/list`,
-  mcpSave: `${API_PREFIX}/mcp/save`,
-  mcpDelete: `${API_PREFIX}/mcp/delete`,
-  mcpSetGlobal: `${API_PREFIX}/mcp/set-global`,
-  mcpSetOverride: `${API_PREFIX}/mcp/set-override`,
-  mcpProbe: `${API_PREFIX}/mcp/probe`,
-  mcpReconnect: `${API_PREFIX}/mcp/reconnect`,
-  // The agent module. Cards are markdown role files on disk; the routes under
-  // `/agent*` only read, write and copy them, never execute them.
-  agents: `${API_PREFIX}/agents`,
-  agentRead: `${API_PREFIX}/agent`,
-  agentSave: `${API_PREFIX}/agent-save`,
-  agentDelete: `${API_PREFIX}/agent-delete`,
-  agentCopy: `${API_PREFIX}/agent-copy`
-};
-var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-function isSkillName(value) {
-  return typeof value === "string" && SKILL_NAME_RE.test(value);
-}
-var STATE_DIR_NAME = "dsh-plugin-manager";
-var OVERRIDE_FILE_NAME = "overrides.json";
-var SETTINGS_FILE_NAME = "settings.json";
-var OVERRIDE_PROVIDER_NAME = "skill-manager-overrides";
-var OVERRIDE_RANK = 50;
-var JSON_BODY_MAX = 256 * 1024;
-var INSTALL_BODY_MAX = 96 * 1024 * 1024;
-var CONTENT_MAX = 64 * 1024;
-var DESCRIPTION_MAX = 400;
-var FOLDER_INSTALL_LIMITS = { maxFiles: 512, maxBytes: 32 * 1024 * 1024 };
-var ZIP_LIMITS = { maxEntries: 4096, maxTotalBytes: 200 * 1024 * 1024, maxEntryBytes: 32 * 1024 * 1024 };
-var DETECT_MAX_DEPTH = 4;
-var DETECT_SKIP_DIRS = [
-  ".git",
-  ".hg",
-  ".svn",
-  "node_modules",
-  ".trash",
-  "dist",
-  "build",
-  ".next",
-  "target",
-  "vendor"
-];
-
-// src/host/index.ts
-init_frontmatter();
 
 // src/host/catalog.ts
 import { stat as stat3 } from "node:fs/promises";
@@ -523,7 +476,6 @@ async function resolveProjectRoot(workspaceRoot) {
 // src/host/scan/scan-root.ts
 import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import path2 from "node:path";
-init_frontmatter();
 var SKILL_FILE = "SKILL.md";
 var SCAN_CONCURRENCY = 24;
 function oneLine(value) {
@@ -2800,6 +2752,7 @@ function visibleOf(record, workspaceRoot, override, paused) {
 
 // src/host/agents/catalog.ts
 import path10 from "node:path";
+import { readFile as readFile5 } from "node:fs/promises";
 
 // src/host/agents/merge.ts
 function mergeAgentCards(rows) {
@@ -2871,8 +2824,6 @@ var DELEGATE_TOOL_NAME = "delegate_agent";
 
 // src/host/agents/parse-card.ts
 import path8 from "node:path";
-init_frontmatter();
-init_serialize();
 function oneLine3(value) {
   if (typeof value !== "string") return "";
   return value.replace(/\s+/g, " ").trim();
@@ -3094,13 +3045,9 @@ function createAgentCatalog(deps) {
   const inFlight = /* @__PURE__ */ new Map();
   const scan = async (workspaceRoot) => {
     const specs = deps.roots(workspaceRoot);
-    const cards = [];
-    const warnings = [];
-    for (const spec of specs) {
-      const result = await scanAgentRoot(spec);
-      cards.push(...result.cards);
-      warnings.push(...result.warnings);
-    }
+    const results = await Promise.all(specs.map((spec) => scanAgentRoot(spec)));
+    const cards = results.flatMap((result) => result.cards);
+    const warnings = results.flatMap((result) => result.warnings);
     const merged = mergeAgentCards(cards);
     entries.set(cacheKey(workspaceRoot), {
       cards: merged.cards,
@@ -3151,10 +3098,8 @@ function createAgentCatalog(deps) {
       const cards = await cardsFor(workspaceRoot);
       const card = cards.find((candidate) => candidate.name === name2 && candidate.shadowedBy === null);
       if (card === void 0) return void 0;
-      const { readFile: readFile9 } = await import("node:fs/promises");
-      const { parseFrontmatter: parseFrontmatter2 } = await Promise.resolve().then(() => (init_frontmatter(), frontmatter_exports));
       try {
-        return parseFrontmatter2(await readFile9(card.path, "utf8")).body;
+        return parseFrontmatter(await readFile5(card.path, "utf8")).body;
       } catch (error) {
         deps.warn(
           `skill-manager: cannot read agent body ${card.path}: ${error instanceof Error ? error.message : String(error)}`
@@ -3162,8 +3107,12 @@ function createAgentCatalog(deps) {
         return void 0;
       }
     },
-    invalidate() {
-      entries.clear();
+    invalidate(workspaceRoot) {
+      if (workspaceRoot === void 0 || workspaceRoot === null) {
+        entries.clear();
+        return;
+      }
+      entries.delete(cacheKey(workspaceRoot));
     }
   };
 }
@@ -3453,9 +3402,8 @@ ${task}` }
 
 // src/host/agents/store.ts
 import { existsSync } from "node:fs";
-import { mkdir as mkdir2, readFile as readFile5, rename as rename2, rm, writeFile } from "node:fs/promises";
+import { mkdir as mkdir2, readFile as readFile6, rename as rename2, rm, writeFile } from "node:fs/promises";
 import path12 from "node:path";
-init_frontmatter();
 function draftFrontmatter(draft) {
   const data = {
     name: draft.name,
@@ -3489,15 +3437,45 @@ function requireCard(cards, name2) {
 }
 function createAgentStore(deps) {
   const targetOf = (root, name2) => path12.join(root, `${name2}.md`);
+  const invalidateFor = (category, workspaceRoot) => {
+    if (category === "workspace") deps.catalog.invalidate(workspaceRoot);
+    else deps.catalog.invalidate();
+  };
   return {
     async save(scope, workspaceRoot, draft) {
       assertDraft(draft);
-      const root = deps.rootFor(scope, workspaceRoot);
-      if (root === null) {
-        throw new Error(scope === "workspace" ? "\u6CA1\u6709\u53EF\u7528\u5DE5\u4F5C\u533A\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5230\u5DE5\u4F5C\u533A" : "\u6CA1\u6709\u914D\u7F6E DSH \u4E3B\u76EE\u5F55\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5230\u5168\u5C40");
+      let root;
+      let target;
+      let category = scope;
+      let existingDir = null;
+      if (draft.existingPath !== void 0 && draft.existingPath !== "") {
+        const wanted = path12.resolve(draft.existingPath);
+        const existing = (await deps.catalog.cardsFor(workspaceRoot)).find((candidate) => path12.resolve(candidate.path) === wanted);
+        if (existing === void 0) throw new Error(`\u672A\u627E\u5230\u8981\u7F16\u8F91\u7684\u5B50\u667A\u80FD\u4F53 "${draft.name}"`);
+        if (existing.name !== draft.name) throw new Error("\u4E0D\u80FD\u901A\u8FC7\u7F16\u8F91\u4FEE\u6539\u5B50\u667A\u80FD\u4F53\u540D\u5B57\uFF1B\u8BF7\u65B0\u5EFA\u4E00\u4E2A\u518D\u5220\u9664\u65E7\u7684");
+        if (!existing.bodyWritable) {
+          throw new Error(`"${existing.name}" \u6765\u81EA\u5916\u90E8\u76EE\u5F55\uFF08${existing.source}\uFF09\uFF0C\u8FD9\u91CC\u4E0D\u80FD\u7F16\u8F91\uFF1B\u8BF7\u6539\u7528\u300C\u590D\u5236\u5230\u6211\u7684\u76EE\u5F55\u300D`);
+        }
+        if (existing.shadowedBy !== null) {
+          throw new Error(`"${existing.name}" \u5DF2\u88AB\u540C\u540D\u5361\u7247\u8986\u76D6\uFF0C\u8BF7\u7F16\u8F91\u80DC\u51FA\u7684\u90A3\u4E00\u5F20`);
+        }
+        target = existing.path;
+        root = existing.dir === null ? path12.dirname(existing.path) : path12.dirname(existing.dir);
+        category = existing.category;
+        existingDir = existing.dir;
+      } else {
+        const resolved = deps.rootFor(scope, workspaceRoot);
+        if (resolved === null) {
+          throw new Error(scope === "workspace" ? "\u6CA1\u6709\u53EF\u7528\u5DE5\u4F5C\u533A\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5230\u5DE5\u4F5C\u533A" : "\u6CA1\u6709\u914D\u7F6E DSH \u4E3B\u76EE\u5F55\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5230\u5168\u5C40");
+        }
+        root = resolved;
+        target = targetOf(root, draft.name);
+        const bundle = path12.join(root, draft.name, AGENT_FILE);
+        if (existsSync(target) || existsSync(bundle)) {
+          throw new Error(`"${draft.name}" \u5DF2\u5B58\u5728\u4E8E\u76EE\u6807\u76EE\u5F55\uFF1B\u8BF7\u6539\u4E3A\u7F16\u8F91\u5DF2\u6709\u5361\u7247\uFF0C\u6216\u5148\u5220\u9664\u518D\u65B0\u5EFA`);
+        }
       }
-      await mkdir2(root, { recursive: true });
-      const target = targetOf(root, draft.name);
+      await mkdir2(existingDir ?? root, { recursive: true });
       const text2 = serializeFrontmatter({
         data: draftFrontmatter(draft),
         body: `
@@ -3506,10 +3484,10 @@ ${draft.body.trim()}
         hasFrontmatter: true
       });
       await writeFile(target, text2, "utf8");
-      deps.catalog.invalidate();
+      invalidateFor(category, workspaceRoot);
       return { name: draft.name, path: target, root };
     },
-    async remove(workspaceRoot, name2, scope) {
+    async remove(workspaceRoot, name2) {
       const cards = await deps.catalog.cardsFor(workspaceRoot);
       const card = requireCard(cards, name2);
       if (!card.bodyWritable) {
@@ -3526,7 +3504,7 @@ ${draft.body.trim()}
       if (card.dir !== null) {
         await rm(card.dir, { recursive: false, force: true }).catch(() => void 0);
       }
-      deps.catalog.invalidate();
+      invalidateFor(card.category, workspaceRoot);
       return { name: card.name, trashed: moved, unlinked: false };
     },
     async copy(workspaceRoot, name2, scope) {
@@ -3536,16 +3514,18 @@ ${draft.body.trim()}
       if (root === null) {
         throw new Error(scope === "workspace" ? "\u6CA1\u6709\u53EF\u7528\u5DE5\u4F5C\u533A\uFF0C\u65E0\u6CD5\u590D\u5236\u5230\u5DE5\u4F5C\u533A" : "\u6CA1\u6709\u914D\u7F6E DSH \u4E3B\u76EE\u5F55\uFF0C\u65E0\u6CD5\u590D\u5236\u5230\u5168\u5C40");
       }
-      const raw = await readFile5(card.path, "utf8");
-      const { parseFrontmatter: parseFrontmatter2 } = await Promise.resolve().then(() => (init_frontmatter(), frontmatter_exports));
-      const parsed = parseFrontmatter2(raw);
+      const raw = await readFile6(card.path, "utf8");
+      const parsed = parseFrontmatter(raw);
       await mkdir2(root, { recursive: true });
       const target = targetOf(root, card.name);
-      if (existsSync(target)) throw new Error(`"${card.name}" already exists in the destination; delete it or rename first`);
+      if (existsSync(target) || existsSync(path12.join(root, card.name, AGENT_FILE))) {
+        throw new Error(`"${card.name}" already exists in the destination; delete it or rename first`);
+      }
       const data = { ...parsed.data, name: card.name };
       const text2 = serializeFrontmatter({ data, body: parsed.body, hasFrontmatter: true });
       await writeFile(target, text2, "utf8");
-      deps.catalog.invalidate();
+      if (scope === "global" || card.category === "global") deps.catalog.invalidate();
+      else deps.catalog.invalidate(workspaceRoot);
       return { name: card.name, path: target };
     }
   };
@@ -3583,7 +3563,7 @@ function createAgentRoutes(deps) {
   };
   const list = wrap(async (_request, response, url) => {
     const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
-    deps.catalog.invalidate();
+    deps.catalog.invalidate(workspace);
     const merged = await deps.catalog.inspectFor(workspace);
     const payload = {
       workspace,
@@ -3624,9 +3604,9 @@ function createAgentRoutes(deps) {
         model: optionalField(body, "model"),
         team: body["team"] === true,
         members: optionalField(body, "members"),
-        body: String(body["body"] ?? "")
+        body: String(body["body"] ?? ""),
+        existingPath: optionalField(body, "existingPath")
       });
-      deps.invalidate();
       writeJson(response, 200, result);
     } catch (error) {
       throw new RouteError(400, messageOf3(error));
@@ -3640,7 +3620,6 @@ function createAgentRoutes(deps) {
     const workspace = await resolveWorkspace2(deps, body["workspace"]);
     try {
       const result = await deps.store.remove(workspace, name2);
-      deps.invalidate();
       writeJson(response, 200, result);
     } catch (error) {
       const message = messageOf3(error);
@@ -3656,7 +3635,6 @@ function createAgentRoutes(deps) {
     const workspace = await resolveWorkspace2(deps, body["workspace"]);
     try {
       const result = await deps.store.copy(workspace, name2, scope);
-      deps.invalidate();
       writeJson(response, 200, result);
     } catch (error) {
       const message = messageOf3(error);
@@ -3680,7 +3658,7 @@ function createAgentRoutes(deps) {
 
 // src/host/routes/index.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { mkdir as mkdir4, readFile as readFile7, readdir as readdir5, rename as rename3, rm as rm3, stat as stat9, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir4, readFile as readFile8, readdir as readdir5, rename as rename3, rm as rm3, stat as stat9, writeFile as writeFile3 } from "node:fs/promises";
 import path16 from "node:path";
 
 // src/shared/settings.ts
@@ -3854,11 +3832,8 @@ function parseSettingsPatch(raw) {
   return { ok: true, patch };
 }
 
-// src/host/routes/index.ts
-init_frontmatter();
-
 // src/host/install/sources.ts
-import { readdir as readdir3, readFile as readFile6, stat as stat7 } from "node:fs/promises";
+import { readdir as readdir3, readFile as readFile7, stat as stat7 } from "node:fs/promises";
 import path14 from "node:path";
 
 // src/host/archive/zip.ts
@@ -3967,7 +3942,6 @@ function inflateEntry(buffer, localOffset, method, compressedSize, uncompressedS
 }
 
 // src/host/install/sources.ts
-init_frontmatter();
 var SKILL_FILE2 = "SKILL.md";
 function isSkippedDir(name2) {
   if (name2.startsWith(".")) return true;
@@ -3993,7 +3967,7 @@ function messageOf6(error) {
 async function readTreeFile(file) {
   if (file.data !== null) return file.data;
   if (file.absolute === null) throw new Error(`install: no readable source for ${file.path}`);
-  return readFile6(file.absolute);
+  return readFile7(file.absolute);
 }
 async function walkFolder(folderPath) {
   const files = [];
@@ -4281,7 +4255,6 @@ async function prepareFromGithub(url) {
 // src/host/install/writer.ts
 import { lstat as lstat3, mkdir as mkdir3, readdir as readdir4, rm as rm2, stat as stat8, symlink, writeFile as writeFile2 } from "node:fs/promises";
 import path15 from "node:path";
-init_frontmatter();
 function destinationRoot(request) {
   const home = request.home ?? "dsh";
   if (request.target === "global") {
@@ -4490,7 +4463,7 @@ function createRoutes(deps) {
     const skill = await deps.catalog.find(workspace, name2, skillPath);
     if (skill === void 0) throw new RouteError(404, "skill not found at that path");
     if (skill.path === null) throw new RouteError(400, "this skill has no editable file");
-    const parsed = parseFrontmatter(await readFile7(skill.path, "utf8"));
+    const parsed = parseFrontmatter(await readFile8(skill.path, "utf8"));
     const payload = {
       name: skill.name,
       path: skill.path,
@@ -4552,7 +4525,7 @@ function createRoutes(deps) {
     const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), skillPath);
     if (!skill.fileWritable || skill.path === null) throw new RouteError(400, "this skill has no writable file");
-    const text2 = await readFile7(skill.path, "utf8");
+    const text2 = await readFile8(skill.path, "utf8");
     await writeFile3(skill.path, withModelInvocation(text2, enabled), "utf8");
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: skill.name, path: skill.path, enabled });
@@ -4645,7 +4618,7 @@ ${description.trim()}
     const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), body["path"]);
     if (!skill.fileWritable || skill.path === null) throw new RouteError(400, "this skill file cannot be edited");
-    const parsed = parseFrontmatter(await readFile7(skill.path, "utf8"));
+    const parsed = parseFrontmatter(await readFile8(skill.path, "utf8"));
     const data = { ...parsed.data, name: skill.name, description: description.trim() };
     if (typeof whenToUse === "string" && whenToUse.trim() !== "") data["whenToUse"] = whenToUse.trim();
     else delete data["whenToUse"];
@@ -4839,7 +4812,7 @@ ${description.trim()}
 }
 
 // src/host/store/settings-store.ts
-import { readFile as readFile8, stat as stat10 } from "node:fs/promises";
+import { readFile as readFile9, stat as stat10 } from "node:fs/promises";
 var MAX_FILE_BYTES2 = 256 * 1024;
 var SettingsStore = class {
   filePath;
@@ -4878,7 +4851,7 @@ var SettingsStore = class {
         this.lastError = `settings file is too large (${info.size} bytes)`;
         return;
       }
-      text2 = await readFile8(this.filePath, "utf8");
+      text2 = await readFile9(this.filePath, "utf8");
     } catch (error) {
       if (isMissing5(error)) return;
       this.lastError = messageOf7(error);
@@ -5214,8 +5187,8 @@ function apply(ctx, config = {}) {
   };
   const readSkill = async (skillName, filePath) => {
     try {
-      const { readFile: readFile9 } = await import("node:fs/promises");
-      const parsed = parseFrontmatter(await readFile9(filePath, "utf8"));
+      const { readFile: readFile10 } = await import("node:fs/promises");
+      const parsed = parseFrontmatter(await readFile10(filePath, "utf8"));
       const rawDescription = parsed.data["description"];
       const description = typeof rawDescription === "string" && rawDescription.trim() !== "" ? rawDescription.trim() : skillName;
       const rawWhenToUse = parsed.data["whenToUse"] ?? parsed.data["when-to-use"];
@@ -5271,10 +5244,8 @@ function apply(ctx, config = {}) {
   });
   const agentCatalog = createAgentCatalog({ roots: agentRoots, warn });
   const agentStore = createAgentStore({
-    dshHome,
     catalog: agentCatalog,
-    rootFor: (scope, workspaceRoot) => writableRootFor(scope, { dshHome, workspaceRoot }),
-    warn
+    rootFor: (scope, workspaceRoot) => writableRootFor(scope, { dshHome, workspaceRoot })
   });
   let delegationReady = false;
   const delegationNotes = [];
@@ -5387,7 +5358,6 @@ function apply(ctx, config = {}) {
       delegationReady: () => delegationReady,
       delegationNotes: () => delegationNotes,
       defaultWorkspace,
-      invalidate: () => agentCatalog.invalidate(),
       warn
     });
     const disposers = [...routes, ...mcpRoutes, ...agentRoutes].map((route) => ctx.webServer.register(route));
