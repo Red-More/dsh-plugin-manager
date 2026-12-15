@@ -297,9 +297,10 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 129 assertions: parsing, merging, enablement, provider contract,
-                   # remembered view state, the Markdown reader, the preview and its
-                   # view modes, and server-rendered component tests
+npm run test       # 242 assertions: parsing, merging, enablement, provider contract,
+                   # the request fence, remembered view state, the Markdown reader, the
+                   # preview and its view modes, the MCP store/visibility/runtime rules,
+                   # the MCP lifecycle, and server-rendered component tests
 ```
 
 Two build-time guarantees are worth knowing about:
