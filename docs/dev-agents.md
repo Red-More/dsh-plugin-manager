@@ -1069,6 +1069,8 @@ export const ROUTES = {
 - 任何情况下**不回写** `.claude/`、`.codex/`、`.trae/`。
 - `name` 校验复用 `isSkillName()`；保存前检查目标目录可写。
 - 编辑已有卡片时客户端必须带上 `existingPath`：store 会核对它确实是当前目录里可写、未被遮蔽的那张卡，并写回原文件（`<name>/AGENT.md` 仍是目录包，不会变成扁平的 `<name>.md`）；新建卡片若目标位置已有同名扁平文件或目录包则拒绝，不会静默遮蔽。
+- 编辑保存时 frontmatter 以原文件为基底：编辑器不管理的 `tools` / `disallowedTools` / `mcpServers` / `disabled` 与未知键原样保留，只有被清空的受管字段会被删除；写入复用 `writeDocumentAtomic`。
+- 所有 `/agents`、`/agent*` 路由都经过 `isLoopbackRequest` 本机栅栏（跨站/代理返回 403），带请求体的方法还要求 JSON `Content-Type`。
 
 **写入后必须 `agentCatalog.invalidate(workspace)`**，否则下一次委派读到旧快照。
 

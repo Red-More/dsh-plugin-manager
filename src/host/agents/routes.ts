@@ -18,7 +18,7 @@ import { JSON_BODY_MAX, ROUTES } from '../../shared/constants.js'
 import { isAgentName } from '../../shared/agent-constants.js'
 import type { AgentCategory, AgentDetail, AgentsPayload } from '../../shared/agent-types.js'
 import type { Route } from '../routes/index.js'
-import { RouteError, messageOf, queryParam, readJsonBody, writeJson } from '../routes/http.js'
+import { RouteError, isLoopbackRequest, messageOf, queryParam, readJsonBody, writeJson } from '../routes/http.js'
 import type { AgentCatalog } from './catalog.js'
 import type { AgentStore } from './store.js'
 
@@ -63,6 +63,20 @@ function optionalField(body: Record<string, unknown>, key: string): string | und
 }
 
 /**
+ * Whether a body-bearing request declares a JSON content type.
+ *
+ * A cross-site "simple" POST with `text/plain` is not preflighted by the
+ * browser, so the declared media type is the only thing refusing it before the
+ * body is parsed.
+ */
+function hasJsonContentType(request: IncomingMessage): boolean {
+  const header = request.headers['content-type']
+  if (typeof header !== 'string') return false
+  const mediaType = header.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+  return mediaType === 'application/json' || mediaType.endsWith('+json')
+}
+
+/**
  * Build the agent route table.
  *
  * @param deps - the catalog, the store and host hooks.
@@ -73,6 +87,18 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
   const wrap = (
     handler: (request: IncomingMessage, response: ServerResponse, url: URL) => Promise<void>,
   ): Route['handler'] => async (request, response) => {
+    // These routes write files in the user's workspace and home. `anonymous`
+    // means the shell's local origin may call them without a session, not that
+    // any cross-site page in the user's browser may.
+    if (!isLoopbackRequest(request)) {
+      writeJson(response, 403, { error: 'forbidden: this route only accepts local same-origin requests' })
+      return
+    }
+    const method = (request.method ?? 'GET').toUpperCase()
+    if (method !== 'GET' && method !== 'HEAD' && !hasJsonContentType(request)) {
+      writeJson(response, 403, { error: 'forbidden: a JSON content type is required' })
+      return
+    }
     try {
       await handler(request, response, new URL(request.url ?? '/', 'http://localhost'))
     } catch (error) {

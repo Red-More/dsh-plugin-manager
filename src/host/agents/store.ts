@@ -19,11 +19,12 @@
  */
 
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { AGENT_BODY_MAX, AGENT_FILE, isAgentName } from '../../shared/agent-constants.js'
 import type { AgentCard, AgentCategory } from '../../shared/agent-types.js'
 import { parseFrontmatter, serializeFrontmatter } from '../frontmatter/index.js'
+import { writeDocumentAtomic } from '../store/atomic.js'
 import type { AgentCatalog } from './catalog.js'
 import { formatModelRoute, parseModelRoute } from './parse-card.js'
 import { writableRootFor, type AgentRootInput } from './roots.js'
@@ -119,6 +120,36 @@ export function draftFrontmatter(draft: AgentDraft): Record<string, unknown> {
 }
 
 /**
+ * The frontmatter keys the editor owns.
+ *
+ * Everything else in a card (`tools`, `disallowedTools`, `mcpServers`,
+ * `disabled`, and any field a future reader adds) must survive an edit unless
+ * the draft changes it explicitly. The editor only shows these five, so a
+ * round-trip through it must not silently drop the rest.
+ */
+const MANAGED_FRONTMATTER_KEYS = ['name', 'description', 'whenToUse', 'model', 'team', 'members'] as const
+
+/**
+ * Build the frontmatter for a save.
+ *
+ * When editing, the existing document is the base so fields the editor does not
+ * manage are preserved; managed fields are replaced wholesale (including a
+ * cleared optional field). A new card starts from the draft alone.
+ *
+ * @param draft - the requested card.
+ * @param existing - parsed frontmatter of the file being edited, if any.
+ * @returns the frontmatter data to serialize.
+ */
+export function saveFrontmatter(
+  draft: AgentDraft,
+  existing?: Record<string, unknown>,
+): Record<string, unknown> {
+  const data: Record<string, unknown> = { ...(existing ?? {}) }
+  for (const key of MANAGED_FRONTMATTER_KEYS) delete data[key]
+  return { ...data, ...draftFrontmatter(draft) }
+}
+
+/**
  * Validate a draft before anything touches disk.
  *
  * @param draft - the requested card.
@@ -167,6 +198,7 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
       let target: string
       let category: AgentCategory = scope
       let existingDir: string | null = null
+      let existingData: Record<string, unknown> | undefined
 
       if (draft.existingPath !== undefined && draft.existingPath !== '') {
         // Editing writes back over the file the user is looking at, so a
@@ -187,6 +219,9 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
         root = existing.dir === null ? path.dirname(existing.path) : path.dirname(existing.dir)
         category = existing.category
         existingDir = existing.dir
+        // Keep fields the editor does not show (`tools`, `disabled`, unknown
+        // keys) by diffing against what the file already declared.
+        existingData = parseFrontmatter(await readFile(existing.path, 'utf8')).data
       } else {
         const resolved = deps.rootFor(scope, workspaceRoot)
         if (resolved === null) {
@@ -206,11 +241,11 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
       await mkdir(existingDir ?? root, { recursive: true })
 
       const text = serializeFrontmatter({
-        data: draftFrontmatter(draft),
+        data: saveFrontmatter(draft, existingData),
         body: `\n${draft.body.trim()}\n`,
         hasFrontmatter: true,
       })
-      await writeFile(target, text, 'utf8')
+      await writeDocumentAtomic(target, text)
       invalidateFor(category, workspaceRoot)
       return { name: draft.name, path: target, root }
     },
@@ -263,7 +298,7 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
 
       const data: Record<string, unknown> = { ...parsed.data, name: card.name }
       const text = serializeFrontmatter({ data, body: parsed.body, hasFrontmatter: true })
-      await writeFile(target, text, 'utf8')
+      await writeDocumentAtomic(target, text)
       // Either side may be global, in which case every workspace sees a change.
       if (scope === 'global' || card.category === 'global') deps.catalog.invalidate()
       else deps.catalog.invalidate(workspaceRoot)

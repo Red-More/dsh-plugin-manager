@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { createAgentCatalog } from '../src/host/agents/catalog.js'
 import { mergeAgentCards, routableCards } from '../src/host/agents/merge.js'
@@ -424,7 +424,15 @@ test('agent routes list metadata, save a card and keep the body out of the list'
       for (const [key, value] of Object.entries(body)) url.searchParams.set(key, String(value))
     }
     const { Readable } = await import('node:stream')
-    const request = Object.assign(Readable.from(payload), { method, url: url.toString() })
+    const request = Object.assign(Readable.from(payload), {
+      method,
+      url: url.toString(),
+      headers: {
+        host: '127.0.0.1:9617',
+        ...(method === 'GET' ? {} : { 'content-type': 'application/json' }),
+      },
+      socket: { remoteAddress: '127.0.0.1' },
+    })
     const response = {
       status: 0,
       payload: '',
@@ -579,6 +587,156 @@ test('a workspace cache invalidation leaves other workspaces cached', async () =
   await catalog.cardsFor(one)
   await catalog.cardsFor(two)
   assert.ok(scanned.length >= beforeSweep + 2, 'a full sweep rescans both workspaces')
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('editing a card preserves the frontmatter fields the editor does not manage', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsm-agents-preserve-'))
+  const workspace = path.join(dir, 'ws')
+  const agentsRoot = path.join(workspace, '.dsh', 'agents')
+  const cardPath = path.join(agentsRoot, 'reviewer.md')
+  await mkdir(agentsRoot, { recursive: true })
+  await writeFile(
+    cardPath,
+    [
+      '---',
+      'name: reviewer',
+      'description: Old.',
+      'tools: Read, Grep',
+      'disallowedTools: Write',
+      'mcpServers: codegraph',
+      'disabled: true',
+      'customKey: keep me',
+      '---',
+      '',
+      'OLD BODY',
+      '',
+    ].join('\n'),
+    'utf8',
+  )
+
+  const catalog = createAgentCatalog({
+    roots: (root) => resolveAgentRoots({
+      dshHome: path.join(dir, 'home'),
+      agentsHome: null,
+      customAgentDirs: [],
+      claudeHome: null,
+      workspaceRoot: root,
+    }),
+    warn: () => {},
+  })
+  const store = createAgentStore({
+    catalog,
+    rootFor: (scope, root) => writableRootFor(scope, { dshHome: path.join(dir, 'home'), workspaceRoot: root }),
+  })
+
+  await store.save('workspace', workspace, {
+    name: 'reviewer',
+    description: 'New.',
+    body: 'NEW BODY',
+    existingPath: cardPath,
+  })
+
+  const text = await readFile(cardPath, 'utf8')
+  assert.match(text, /description: New\./)
+  assert.match(text, /NEW BODY/)
+  // Fields the editor does not show must survive the round-trip.
+  assert.match(text, /tools: Read, Grep/)
+  assert.match(text, /disallowedTools: Write/)
+  assert.match(text, /mcpServers: codegraph/)
+  assert.match(text, /disabled: true/)
+  assert.match(text, /customKey: keep me/)
+
+  // A managed field that the draft clears is actually removed.
+  const bundlePath = path.join(agentsRoot, 'clean', 'AGENT.md')
+  await mkdir(path.dirname(bundlePath), { recursive: true })
+  await writeFile(bundlePath, '---\nname: clean\ndescription: Old.\nwhenToUse: before\n---\n\nOLD\n', 'utf8')
+  await store.save('workspace', workspace, {
+    name: 'clean',
+    description: 'New.',
+    body: 'NEW',
+    existingPath: bundlePath,
+  })
+  assert.equal(/whenToUse:/.test(await readFile(bundlePath, 'utf8')), false)
+
+  // No temp files are left behind by the atomic write.
+  const leftovers = (await readdir(agentsRoot)).filter((entry) => entry.endsWith('.tmp'))
+  assert.deepEqual(leftovers, [])
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('an agent route refuses a cross-site or proxied request', async () => {
+  const routes = createAgentRoutes({
+    catalog: { cardsFor: async () => [], inspectFor: async () => ({ cards: [], warnings: [], shadowedCount: 0 }), invalidate: () => {} },
+    store: { save: async () => { throw new Error('must not be reached') } },
+    delegationReady: () => true,
+    defaultWorkspace: () => '/work/app',
+    warn: () => {},
+  })
+  const route = routes.find((entry) => entry.path === ROUTES.agentSave)
+  assert.ok(route)
+
+  for (const headers of [
+    { host: '127.0.0.1:9617', 'sec-fetch-site': 'cross-site', 'content-type': 'application/json' },
+    { host: '127.0.0.1:9617', origin: 'https://evil.example', 'content-type': 'application/json' },
+    { host: '127.0.0.1:9617', 'x-forwarded-for': '127.0.0.1', 'content-type': 'application/json' },
+    { host: 'evil.example', 'content-type': 'application/json' },
+    // A "simple" cross-site POST with a non-JSON body is not preflighted, so
+    // the content-type check is the only thing refusing it.
+    { host: '127.0.0.1:9617', 'content-type': 'text/plain' },
+  ]) {
+    const { Readable } = await import('node:stream')
+    const request = Object.assign(Readable.from([Buffer.from('{}')]), {
+      method: 'POST',
+      url: ROUTES.agentSave,
+      headers,
+      socket: { remoteAddress: '127.0.0.1' },
+    })
+    const response = { status: 0, payload: '', writeHead(s) { this.status = s }, end(t) { this.payload = t ?? '' } }
+    await route.handler(request, response)
+    assert.equal(response.status, 403, `refused for ${JSON.stringify(headers)}`)
+  }
+})
+
+test('a card edit leaves a malformed original frontmatter field out of the write', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsm-agents-malformed-'))
+  const workspace = path.join(dir, 'ws')
+  const agentsRoot = path.join(workspace, '.dsh', 'agents')
+  const cardPath = path.join(agentsRoot, 'reviewer.md')
+  await mkdir(agentsRoot, { recursive: true })
+  // A YAML-list field the parser cannot represent must not be turned into a
+  // bogus scalar by the round trip; the panel warns about it separately.
+  await writeFile(
+    cardPath,
+    '---\nname: reviewer\ndescription: Old.\nmcpServers:\n  - codegraph\n---\n\nOLD\n',
+    'utf8',
+  )
+
+  const catalog = createAgentCatalog({
+    roots: (root) => resolveAgentRoots({
+      dshHome: path.join(dir, 'home'),
+      agentsHome: null,
+      customAgentDirs: [],
+      claudeHome: null,
+      workspaceRoot: root,
+    }),
+    warn: () => {},
+  })
+  const store = createAgentStore({
+    catalog,
+    rootFor: (scope, root) => writableRootFor(scope, { dshHome: path.join(dir, 'home'), workspaceRoot: root }),
+  })
+  await store.save('workspace', workspace, {
+    name: 'reviewer',
+    description: 'New.',
+    body: 'NEW',
+    existingPath: cardPath,
+  })
+  const text = await readFile(cardPath, 'utf8')
+  assert.match(text, /description: New\./)
+  assert.equal(text.includes('codegraph'), false, 'the unparseable list is not rewritten as a scalar')
 
   await rm(dir, { recursive: true, force: true })
 })

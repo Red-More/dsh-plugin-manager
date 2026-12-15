@@ -1272,7 +1272,6 @@ test('every declared route is mounted', async () => {
     store: { save: async () => ({ name: 'x', path: '/x', root: '/x' }), remove: async () => ({ name: 'x', trashed: '/x', unlinked: false }), copy: async () => ({ name: 'x', path: '/x' }) },
     delegationReady: () => true,
     defaultWorkspace: () => '/work/app',
-    invalidate: () => {},
     warn: () => {},
   })
 

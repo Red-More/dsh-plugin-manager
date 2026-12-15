@@ -2,6 +2,13 @@
 
 本文件记录面向用户的变更。版本号遵循语义化版本；更早的版本未单独记录。
 
+### 修复（Agent 路由与数据保真）
+
+- **编辑卡片不再丢 frontmatter 字段**：保存时以原文件的 frontmatter 为基底，保留编辑器不管理的 `tools`、`disallowedTools`、`mcpServers`、`disabled` 以及未知键；只有被清空的受管字段（`whenToUse`、`model`、`team`、`members`）才会移除。
+- **Agent 路由接入本机栅栏**：`/agents`、`/agent*` 走 `isLoopbackRequest`，跨站、代理或非本机请求返回 403；带请求体的方法还要求 JSON `Content-Type`，挡住不经预检的 `text/plain` 跨站 POST。
+- **卡片写入改为原子写**：保存与复制复用 `writeDocumentAtomic`，崩溃时不会留下半写的 markdown 文件。
+- **CI 对齐 Node 版本**：工作流由 Node 20 改为 24.22.3，满足 `package.json` 的 `engines.node`（`^24.22.3 || >=26.13.1`）。此前 CI 会在 `npm ci` 阶段因 engine 不匹配而失败。
+
 ### 优化（Agent 模块）
 
 - **卡片动作改用文本按钮**：预览/编辑/复制/删除与弹窗底部按钮不再用固定 24px 宽的图标按钮样式 `dsm-toolBtn`（文字会被裁掉），改用 `dsm-btn dsm-btnSm` / `dsm-btnPrimary`；删除按钮保留危险色。

@@ -1743,6 +1743,42 @@ function createMcpCatalog(deps) {
 import path7 from "node:path";
 
 // src/host/routes/http.ts
+function isIPv4Loopback(value) {
+  const parts = value.split(".");
+  return parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+}
+function isLoopbackAddress(address) {
+  if (address === void 0) return false;
+  const normalized = address.toLowerCase();
+  if (normalized === "::1") return true;
+  if (normalized.startsWith("::ffff:")) return isIPv4Loopback(normalized.slice(7));
+  return isIPv4Loopback(normalized);
+}
+function isLoopbackHostname(hostname) {
+  return hostname === "localhost" || hostname === "[::1]" || isIPv4Loopback(hostname);
+}
+function isLoopbackRequest(request) {
+  if (!isLoopbackAddress(request.socket?.remoteAddress)) return false;
+  if (request.headers["cf-connecting-ip"] !== void 0) return false;
+  if (request.headers["x-forwarded-for"] !== void 0) return false;
+  const host = request.headers.host;
+  if (typeof host !== "string") return false;
+  let hostUrl;
+  try {
+    hostUrl = new URL(`http://${host}`);
+  } catch {
+    return false;
+  }
+  if (!isLoopbackHostname(hostUrl.hostname)) return false;
+  if (request.headers["sec-fetch-site"] === "cross-site") return false;
+  const origin = request.headers.origin;
+  if (origin === void 0) return true;
+  try {
+    return new URL(origin).host === hostUrl.host;
+  } catch {
+    return false;
+  }
+}
 function writeJson(response, status, body) {
   const payload = JSON.stringify(body);
   response.writeHead(status, {
@@ -3402,7 +3438,7 @@ ${task}` }
 
 // src/host/agents/store.ts
 import { existsSync } from "node:fs";
-import { mkdir as mkdir2, readFile as readFile6, rename as rename2, rm, writeFile } from "node:fs/promises";
+import { mkdir as mkdir2, readFile as readFile6, rename as rename2, rm } from "node:fs/promises";
 import path12 from "node:path";
 function draftFrontmatter(draft) {
   const data = {
@@ -3419,6 +3455,12 @@ function draftFrontmatter(draft) {
     if (members.length > 0) data["members"] = members.join(", ");
   }
   return data;
+}
+var MANAGED_FRONTMATTER_KEYS = ["name", "description", "whenToUse", "model", "team", "members"];
+function saveFrontmatter(draft, existing) {
+  const data = { ...existing ?? {} };
+  for (const key of MANAGED_FRONTMATTER_KEYS) delete data[key];
+  return { ...data, ...draftFrontmatter(draft) };
 }
 function assertDraft(draft) {
   if (!isAgentName(draft.name)) throw new Error("\u5B50\u667A\u80FD\u4F53\u540D\u5B57\u5FC5\u987B\u662F kebab-case\uFF08\u5C0F\u5199\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u8FDE\u5B57\u7B26\uFF09");
@@ -3448,6 +3490,7 @@ function createAgentStore(deps) {
       let target;
       let category = scope;
       let existingDir = null;
+      let existingData;
       if (draft.existingPath !== void 0 && draft.existingPath !== "") {
         const wanted = path12.resolve(draft.existingPath);
         const existing = (await deps.catalog.cardsFor(workspaceRoot)).find((candidate) => path12.resolve(candidate.path) === wanted);
@@ -3463,6 +3506,7 @@ function createAgentStore(deps) {
         root = existing.dir === null ? path12.dirname(existing.path) : path12.dirname(existing.dir);
         category = existing.category;
         existingDir = existing.dir;
+        existingData = parseFrontmatter(await readFile6(existing.path, "utf8")).data;
       } else {
         const resolved = deps.rootFor(scope, workspaceRoot);
         if (resolved === null) {
@@ -3477,13 +3521,13 @@ function createAgentStore(deps) {
       }
       await mkdir2(existingDir ?? root, { recursive: true });
       const text2 = serializeFrontmatter({
-        data: draftFrontmatter(draft),
+        data: saveFrontmatter(draft, existingData),
         body: `
 ${draft.body.trim()}
 `,
         hasFrontmatter: true
       });
-      await writeFile(target, text2, "utf8");
+      await writeDocumentAtomic(target, text2);
       invalidateFor(category, workspaceRoot);
       return { name: draft.name, path: target, root };
     },
@@ -3523,7 +3567,7 @@ ${draft.body.trim()}
       }
       const data = { ...parsed.data, name: card.name };
       const text2 = serializeFrontmatter({ data, body: parsed.body, hasFrontmatter: true });
-      await writeFile(target, text2, "utf8");
+      await writeDocumentAtomic(target, text2);
       if (scope === "global" || card.category === "global") deps.catalog.invalidate();
       else deps.catalog.invalidate(workspaceRoot);
       return { name: card.name, path: target };
@@ -3548,8 +3592,23 @@ function optionalField(body, key) {
   const value = body[key];
   return typeof value === "string" && value.trim() !== "" ? value.trim() : void 0;
 }
+function hasJsonContentType(request) {
+  const header = request.headers["content-type"];
+  if (typeof header !== "string") return false;
+  const mediaType = header.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return mediaType === "application/json" || mediaType.endsWith("+json");
+}
 function createAgentRoutes(deps) {
   const wrap = (handler) => async (request, response) => {
+    if (!isLoopbackRequest(request)) {
+      writeJson(response, 403, { error: "forbidden: this route only accepts local same-origin requests" });
+      return;
+    }
+    const method = (request.method ?? "GET").toUpperCase();
+    if (method !== "GET" && method !== "HEAD" && !hasJsonContentType(request)) {
+      writeJson(response, 403, { error: "forbidden: a JSON content type is required" });
+      return;
+    }
     try {
       await handler(request, response, new URL(request.url ?? "/", "http://localhost"));
     } catch (error) {
@@ -3658,7 +3717,7 @@ function createAgentRoutes(deps) {
 
 // src/host/routes/index.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { mkdir as mkdir4, readFile as readFile8, readdir as readdir5, rename as rename3, rm as rm3, stat as stat9, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir4, readFile as readFile8, readdir as readdir5, rename as rename3, rm as rm3, stat as stat9, writeFile as writeFile2 } from "node:fs/promises";
 import path16 from "node:path";
 
 // src/shared/settings.ts
@@ -4253,7 +4312,7 @@ async function prepareFromGithub(url) {
 }
 
 // src/host/install/writer.ts
-import { lstat as lstat3, mkdir as mkdir3, readdir as readdir4, rm as rm2, stat as stat8, symlink, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat as lstat3, mkdir as mkdir3, readdir as readdir4, rm as rm2, stat as stat8, symlink, writeFile } from "node:fs/promises";
 import path15 from "node:path";
 function destinationRoot(request) {
   const home = request.home ?? "dsh";
@@ -4356,7 +4415,7 @@ async function writeBundle(request) {
       throw new Error(`install: refusing to write outside the bundle: ${file.relativePath}`);
     }
     await mkdir3(path15.dirname(target), { recursive: true });
-    await writeFile2(target, file.data);
+    await writeFile(target, file.data);
   }
   return {
     installed: [{ name: request.name, path: path15.join(destination.directory, "SKILL.md") }],
@@ -4526,7 +4585,7 @@ function createRoutes(deps) {
     const skill = await requireSkill(workspace, String(name2), skillPath);
     if (!skill.fileWritable || skill.path === null) throw new RouteError(400, "this skill has no writable file");
     const text2 = await readFile8(skill.path, "utf8");
-    await writeFile3(skill.path, withModelInvocation(text2, enabled), "utf8");
+    await writeFile2(skill.path, withModelInvocation(text2, enabled), "utf8");
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: skill.name, path: skill.path, enabled });
   });
@@ -4604,7 +4663,7 @@ ${description.trim()}
       hasFrontmatter: true
     });
     const filePath = path16.join(directory, "SKILL.md");
-    await writeFile3(filePath, text2, "utf8");
+    await writeFile2(filePath, text2, "utf8");
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: name2, path: filePath, root });
   });
@@ -4622,7 +4681,7 @@ ${description.trim()}
     const data = { ...parsed.data, name: skill.name, description: description.trim() };
     if (typeof whenToUse === "string" && whenToUse.trim() !== "") data["whenToUse"] = whenToUse.trim();
     else delete data["whenToUse"];
-    await writeFile3(skill.path, serializeFrontmatter({ data, body: bodyText, hasFrontmatter: true }), "utf8");
+    await writeFile2(skill.path, serializeFrontmatter({ data, body: bodyText, hasFrontmatter: true }), "utf8");
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: skill.name, path: skill.path });
   });
