@@ -372,3 +372,46 @@ TopNav（拓展 / MCP / 技能 / 智能体）        ← 不变
 
 > 早前本文件与设置页文案把生效时机写成"下一个 turn 边界"，那是错的：它按 **step** 生效。
 > 已一并更正，`runtime.ts` 的注释也改为按 step 描述。
+
+## 13. PR #2 审查反馈（issue #3，S1–S12）的修复记录
+
+PR #2 合并后，issue #3 汇总了 12 项审查发现。下表逐项对应修复与测试；全部修复都在
+`tests/mcp.e2e.test.mjs` 有对应断言（用例名以 S1–S12 注释分组）。
+
+| 编号 | 问题 | 修复 | 测试 |
+| --- | --- | --- | --- |
+| S1 | `isLoopbackRequest` 是死代码；写路由可被跨站页面调用；`readJsonBody` 不校验 Content-Type | 技能与 MCP 路由的统一入口都调用 `isLoopbackRequest`，失败返回 403；请求体方法还要求 JSON Content-Type；Origin 拒绝不透明 `null` 与非 http(s) | `a cross-site or proxied request is refused with 403`、`a same-origin local JSON request is admitted`、`the skill routes share the same fence` |
+| S2 | 同名编辑 MCP 定义不重启实例，旧配置继续运行 | 保存后无条件 `restart(name)`（重命名时先 restart 旧名） | `editing a definition in place restarts the mounted instance` |
+| S3 | `secret` 行带值时明文使用并明文落盘 | 服务端规范化时清空 secret 行的 value；`valueOf` 对 secret 行一律生成引用；表单上勾选 secret 后 value 输入框禁用并清空 | `a secret row is stored as a reference even when a value is sent`、`a secret row becomes a credential reference, never a literal` |
+| S4 | `restart` 绕开 `reconcile` 串行队列 | 抽出 `runQueued`，`reconcile` / `restart` 共用同一队列 | `a restart is serialized behind an in-flight reconcile` |
+| S5 | 仅有工作区级 MCP 定义的工作区不被 lifecycle 跟踪；删定义清覆盖会误删 root 簿记 | lifecycle 新增 `definitionRoots` 钩子纳入 MCP 定义所属 root；清覆盖改用不碰 root 的 `removeRecord` | `a workspace scoped definition alone puts its workspace under the lifecycle`、`deleting a definition does not erase a root lifecycle bookkeeping` |
+| S6 | canonical / normalize 路径拼写混用 | 新增 `canonicalWorkspaceRootSync`，可见性、暂停、归属、覆盖查询、store 的 for/delete 比较统一走 canonical | `a symlinked spelling of the owning workspace sees its own definition` |
+| S7 | `forcedAnywhere` 依赖 `roots()` 簿记，未建簿记时"工作区启用"不挂载 | 改为直接遍历 `store.all()` 的覆盖记录 | `a workspace override forces a mount without any root bookkeeping` |
+| S8 | 重命名不迁移工作区覆盖 | 新增 `OverrideStore.renameKey` 并把旧键迁到新键（跨所有工作区；新键已有记录时不覆盖） | `renaming moves the workspace override to the new name`、`renaming migrates overrides recorded in several workspaces` |
+| S9 | 恢复/暂停状态变化不刷新 MCP 可见性 | `invalidate` 改为触发一次 `reconcile`（覆盖恢复路由与所有技能路由） | `restoring a workspace reconciles the MCP runtime` |
+| S10 | `McpStore.load` 与 purge 竞态；`lifecycleReady` 未等 `mcpReady` | `load` 进入串行队列且解析完才整体替换内存视图；`lifecycleReady` 等待 `mcpReady` | `a purge while the store is loading cannot write a half-loaded document` |
+| S11 | 服务端校验比客户端宽松；`setGlobal` 不校验工作区定义归属 | `normalizeDefinition` 校验 http(s) URL 与 token 必有 `tokenRef`；store 名称大小写唯一；`setGlobal` 校验工作区定义归属 | `the server refuses what the client refuses`、`setGlobal refuses a workspace definition driven from another workspace` |
+| S12 | 客户端 probe / list 竞态 | 表单加 `probeGeneration` 丢弃过期 probe；面板仅在 `mine === generation.current` 时清 loading | `the form dialog and panel guard against a stale in-flight response` |
+
+### 13.1 顺带修复（自查与 DSH 0.3.0-rc.2 适配）
+
+- **`expandTemplates: true`**：rc.2 里 `dsh-mcp-client` 只有在 `expandTemplates` 开启时才
+  解析 `${credential:REF}`（`credentials.ts` `if (!this.config.expandTemplates) return this.config`）。
+  官方 `mcp-manager` 在 `clientConfig` 里显式设了 `true`；本模块的 `configOf` 之前漏了，
+  会导致 secret 行与 token 引用把原文占位符发给服务器。已补上。
+- **凭据引用名规范化**：`${credential:REF}` 的 REF 必须匹配 `[A-Za-z_][A-Za-z0-9_]*`；
+  像 `x-api-key` 这样的 header 名或数字开头的 key 作为引用名是非法的。新增
+  `credentialRefOf` 做与官方连接器同样的规范化，并在 secret 行与 `tokenRef` 上使用。
+- **`restart` 不启动已禁用/不属于该工作区的定义**：`restartNow` 先检查 `mountSet()`，
+  避免 reconnect 把一个开关关着的服务器拉起来。
+- **`removeRecord`**：删除 MCP 定义时清覆盖不再经由 `set(..., 'default')`，避免连带删掉
+  该工作区的 root 簿记（保留期时钟 / 待恢复询问）。
+
+### 13.2 兼容性验证
+
+- 合并 `origin/main`（1a28ff5，含 PR #2、PR #4 CI 与预览特性），无冲突。
+- DSH 已升级到 **0.3.0-rc.2**；核对其 `mcpClientHost`（validate/mount/probe/authorization）、
+  工具 `restrict`/`guard`/`getAll`、`McpConnectionStatusHandle` 与 `mcp-client` 配置
+  schema，未发现破坏性变更；唯一需要适配的实质行为是 `expandTemplates`（见 §13.1）。
+- 新增路由栅栏后，技能路由的既有测试夹具补上了本机 socket/Host/Content-Type，
+  `npm run test` 全部通过（242 项）。

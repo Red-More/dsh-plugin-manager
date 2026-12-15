@@ -1731,12 +1731,12 @@ function RowList(props) {
         "input",
         {
           className: "dsm-input",
-          value: row.value,
+          value: row.secret === true ? "" : row.value,
           spellCheck: false,
-          type: row.secret === true ? "password" : "text",
-          placeholder: tt("mcp.form.rowValue"),
+          type: "text",
+          placeholder: row.secret === true ? tt("mcp.form.rowSecretPlaceholder") : tt("mcp.form.rowValue"),
           "aria-label": `${label} ${tt("mcp.form.rowValue")}`,
-          disabled: busy,
+          disabled: busy || row.secret === true,
           onChange: (event) => onChange(withRow(rows, index, { value: event.target.value }))
         }
       ),
@@ -1748,7 +1748,14 @@ function RowList(props) {
             type: "checkbox",
             checked: row.secret === true,
             disabled: busy,
-            onChange: (event) => onChange(withRow(rows, index, { secret: event.target.checked ? true : void 0 }))
+            onChange: (event) => onChange(
+              withRow(rows, index, {
+                secret: event.target.checked ? true : void 0,
+                // A secret is a reference, never a literal: dropping the
+                // value here keeps a half-typed secret out of the document.
+                value: event.target.checked ? "" : row.value
+              })
+            )
           }
         ),
         /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("span", { children: tt("mcp.form.rowSecret") })
@@ -1807,6 +1814,7 @@ function McpFormDialog(props) {
   const [submitted, setSubmitted] = (0, import_react4.useState)(false);
   const [probe, setProbe] = (0, import_react4.useState)(void 0);
   const [probing, setProbing] = (0, import_react4.useState)(false);
+  const probeGeneration = (0, import_react4.useRef)(0);
   const [riskOpen, setRiskOpen] = (0, import_react4.useState)(false);
   const [riskAccepted, setRiskAccepted] = (0, import_react4.useState)(false);
   const taken = props.taken.filter((name) => name !== (editing ? row.name : ""));
@@ -1845,12 +1853,16 @@ function McpFormDialog(props) {
     void save();
   }, [draft, editing, refreshProblems, save]);
   const test = (0, import_react4.useCallback)(async () => {
+    const mine = probeGeneration.current + 1;
+    probeGeneration.current = mine;
     setProbing(true);
     setProbe(void 0);
     try {
       const result = await api.probe(draft.name.trim(), definitionOf(draft));
+      if (probeGeneration.current !== mine) return;
       setProbe(result);
     } catch (caught) {
+      if (probeGeneration.current !== mine) return;
       setProbe({
         ok: false,
         stage: "validate",
@@ -1861,7 +1873,7 @@ function McpFormDialog(props) {
         serverInfo: null
       });
     } finally {
-      setProbing(false);
+      if (probeGeneration.current === mine) setProbing(false);
     }
   }, [api, draft]);
   const setDefinition = (0, import_react4.useCallback)((patch) => {
@@ -1869,7 +1881,9 @@ function McpFormDialog(props) {
   }, []);
   const stdio = draft.definition.transport === "stdio";
   (0, import_react4.useEffect)(() => {
+    probeGeneration.current += 1;
     setProbe(void 0);
+    setProbing(false);
   }, [draft, scope]);
   const probeLabel = () => {
     if (probe === void 0) return "";
@@ -3983,7 +3997,7 @@ function McpPanel(props) {
       if (mine !== generation.current) return;
       setError(tt("list.error", { error: caught instanceof Error ? caught.message : String(caught) }));
     } finally {
-      setLoading(false);
+      if (mine === generation.current) setLoading(false);
     }
   }, [api, tt, onPayload, props, workspace]);
   const fillRef = (0, import_react11.useRef)(fill);

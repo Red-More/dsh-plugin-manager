@@ -19,9 +19,9 @@ import { MCP_BODY_MAX, MCP_NAME_MAX, isMcpName, mcpOverrideKey } from '../../sha
 import type { McpDefinition, McpScope } from '../../shared/mcp-types.js'
 import type { Lifecycle } from '../lifecycle.js'
 import type { RouteDeps, Route } from '../routes/index.js'
-import { RouteError, queryParam, readJsonBody, writeJson } from '../routes/http.js'
+import { RouteError, isLoopbackRequest, queryParam, readJsonBody, writeJson } from '../routes/http.js'
 import type { OverrideStore } from '../store/override-store.js'
-import { canonicalWorkspaceRoot } from '../store/override-store.js'
+import { canonicalWorkspaceRoot, canonicalWorkspaceRootSync } from '../store/override-store.js'
 import type { McpCatalog } from './catalog.js'
 import type { McpRuntime } from './runtime.js'
 import { normalizeDefinition } from './store.js'
@@ -64,6 +64,28 @@ function scopeOf(raw: unknown): McpScope {
 }
 
 /**
+ * Move every `mcp:<from>` override to `mcp:<to>`, in every workspace that has one.
+ *
+ * A rename must carry the workspace switches with the definition, and clear the
+ * old keys so a later server reusing the old name does not inherit them. The
+ * override store groups by workspace, so the migration walks the distinct roots
+ * the records name rather than assuming one owner.
+ *
+ * @param overrides - the shared override store.
+ * @param from - the old server name.
+ * @param to - the new server name.
+ */
+async function migrateOverrideKey(overrides: OverrideStore, from: string, to: string): Promise<void> {
+  const fromKey = mcpOverrideKey(from)
+  const toKey = mcpOverrideKey(to)
+  const roots = new Set<string>()
+  for (const record of overrides.all()) {
+    if (record.name === fromKey) roots.add(record.workspaceRoot)
+  }
+  for (const root of roots) await overrides.renameKey(root, fromKey, toKey)
+}
+
+/**
  * Build the MCP route table.
  *
  * @param deps - the store, the catalog, the runtime and host hooks.
@@ -74,6 +96,14 @@ export function createMcpRoutes(deps: McpRouteDeps): Route[] {
   const wrap = (
     handler: (request: IncomingMessage, response: ServerResponse, url: URL) => Promise<void>,
   ): Route['handler'] => async (request, response) => {
+    // Same fence as the skill routes: these are `anonymous` because the shell opens
+    // them on its own loopback origin, not because any page may call them. `save`
+    // starts a process and `probe` can run any command, so a cross-site page must
+    // never reach either.
+    if (!isLoopbackRequest(request)) {
+      writeJson(response, 403, { error: 'forbidden: this route only accepts local same-origin requests' })
+      return
+    }
     try {
       await handler(request, response, new URL(request.url ?? '/', 'http://localhost'))
     } catch (error) {
@@ -130,8 +160,11 @@ export function createMcpRoutes(deps: McpRouteDeps): Route[] {
     }
 
     await deps.storeReady
+    const originalRaw = typeof body['original'] === 'string' ? body['original'].trim() : ''
+    const original = originalRaw === '' ? undefined : originalRaw
+
     const result = await deps.store.save({
-      ...(typeof body['original'] === 'string' && body['original'] !== '' ? { original: body['original'] } : {}),
+      ...(original !== undefined ? { original } : {}),
       name,
       description: typeof body['description'] === 'string' ? body['description'] : '',
       definition,
@@ -140,11 +173,22 @@ export function createMcpRoutes(deps: McpRouteDeps): Route[] {
     })
     if (!result.ok) throw new RouteError(409, result.error)
 
-    // An edited definition may need a fresh connection; a rename needs the old
-    // instance gone. Restarting is cheap and always correct.
-    if (typeof body['original'] === 'string' && body['original'] !== '' && body['original'] !== name) {
-      await deps.runtime.restart(String(body['original']))
+    if (original !== undefined && original !== name) {
+      // The override key follows the name in *every* workspace that had one, whether
+      // the definition itself is global or workspace-scoped. The old key must go:
+      // left behind, a later server that happens to reuse the old name would inherit
+      // a switch set for this one.
+      await migrateOverrideKey(deps.overrides, original, name)
     }
+
+    // Any saved definition may need a fresh connection: an edit can change the
+    // command, args, env, url, headers or toolLoading, and the runtime skips an
+    // already-mounted name on a plain reconcile pass. A rename also needs the old
+    // instance gone. Restarting unconditionally is cheap and always correct.
+    if (original !== undefined && original !== name) {
+      await deps.runtime.restart(original)
+    }
+    await deps.runtime.restart(name)
     await settle()
     writeJson(response, 200, { name: result.record.name })
   })
@@ -161,12 +205,16 @@ export function createMcpRoutes(deps: McpRouteDeps): Route[] {
 
     // Deleting a definition must also drop the workspace layer that pointed at it,
     // or a later definition with the same name would inherit a stale override.
-    if (record !== undefined && record.workspaceRoot !== null) {
-      await deps.overrides.set(record.workspaceRoot, mcpOverrideKey(name), 'default')
+    // `removeRecord` rather than `set(..., 'default')`: clearing the last record
+    // would also drop the workspace's root bookkeeping (its retirement clock and
+    // a pending restore question for its skills), which this deletion must not do.
+    const rootsWithOverride = new Set<string>()
+    for (const override of deps.overrides.all()) {
+      if (override.name === mcpOverrideKey(name)) rootsWithOverride.add(override.workspaceRoot)
     }
-    for (const root of deps.overrides.all()) {
-      if (root.name !== mcpOverrideKey(name)) continue
-      await deps.overrides.set(root.workspaceRoot, mcpOverrideKey(name), 'default')
+    if (record !== undefined && record.workspaceRoot !== null) rootsWithOverride.add(record.workspaceRoot)
+    for (const root of rootsWithOverride) {
+      await deps.overrides.removeRecord(root, mcpOverrideKey(name))
     }
     await deps.store.remove(name)
     await deps.runtime.reconcile()
@@ -183,12 +231,19 @@ export function createMcpRoutes(deps: McpRouteDeps): Route[] {
     if (typeof enabled !== 'boolean') throw new RouteError(400, 'expected { name, enabled }')
 
     await deps.storeReady
-    if (!deps.store.has(name)) throw new RouteError(404, 'no such MCP server')
+    const record = deps.store.get(name)
+    if (record === undefined) throw new RouteError(404, 'no such MCP server')
 
     const workspace = await resolveWorkspace(deps, body['workspace'])
     const scope = await canonicalWorkspaceRoot(workspace)
     if (deps.lifecycle.isPaused(scope)) {
       throw new RouteError(409, 'this workspace has a retired configuration; restore or discard it first')
+    }
+    // A workspace definition belongs to exactly one workspace; a global flip driven
+    // from a different workspace would silently change another workspace's server.
+    if (record.scope === 'workspace' && record.workspaceRoot !== null
+      && canonicalWorkspaceRootSync(record.workspaceRoot) !== scope) {
+      throw new RouteError(400, 'this server belongs to another workspace')
     }
 
     // A global flip also clears the workspace override, for the same reason the

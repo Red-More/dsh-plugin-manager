@@ -15,7 +15,7 @@
  * @module dsh-plugin-manager/client/components/mcp-form-dialog
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { McpKeyValue, McpProbePayload, McpRow, McpScope } from '../../shared/mcp-types.js'
 import type { Translate } from '../hooks.js'
 import type { McpApi } from '../mcp-api.js'
@@ -79,12 +79,12 @@ function RowList(props: {
             />
             <input
               className="dsm-input"
-              value={row.value}
+              value={row.secret === true ? '' : row.value}
               spellCheck={false}
-              type={row.secret === true ? 'password' : 'text'}
-              placeholder={tt('mcp.form.rowValue')}
+              type="text"
+              placeholder={row.secret === true ? tt('mcp.form.rowSecretPlaceholder') : tt('mcp.form.rowValue')}
               aria-label={`${label} ${tt('mcp.form.rowValue')}`}
-              disabled={busy}
+              disabled={busy || row.secret === true}
               onChange={(event) => onChange(withRow(rows, index, { value: event.target.value }))}
             />
             <label className="dsm-checkLabel" title={tt('mcp.form.rowSecret')}>
@@ -94,7 +94,14 @@ function RowList(props: {
                 checked={row.secret === true}
                 disabled={busy}
                 onChange={(event) =>
-                  onChange(withRow(rows, index, { secret: event.target.checked ? true : undefined }))
+                  onChange(
+                    withRow(rows, index, {
+                      secret: event.target.checked ? true : undefined,
+                      // A secret is a reference, never a literal: dropping the
+                      // value here keeps a half-typed secret out of the document.
+                      value: event.target.checked ? '' : row.value,
+                    }),
+                  )
                 }
               />
               <span>{tt('mcp.form.rowSecret')}</span>
@@ -174,6 +181,8 @@ export function McpFormDialog(props: McpFormDialogProps): ReactNode {
   /** The probe result, when one has been run. */
   const [probe, setProbe] = useState<McpProbePayload | undefined>(undefined)
   const [probing, setProbing] = useState(false)
+  /** Generation counter so a stale probe response is dropped. */
+  const probeGeneration = useRef(0)
   /** The stdio risk confirmation, shown before a save that would run a command. */
   const [riskOpen, setRiskOpen] = useState(false)
   const [riskAccepted, setRiskAccepted] = useState(false)
@@ -222,12 +231,18 @@ export function McpFormDialog(props: McpFormDialogProps): ReactNode {
   }, [draft, editing, refreshProblems, save])
 
   const test = useCallback(async (): Promise<void> => {
+    // Every probe gets a generation: editing the draft while a probe is in flight
+    // must not let the old answer overwrite the result of a newer draft.
+    const mine = probeGeneration.current + 1
+    probeGeneration.current = mine
     setProbing(true)
     setProbe(undefined)
     try {
       const result = await api.probe(draft.name.trim(), definitionOf(draft))
+      if (probeGeneration.current !== mine) return
       setProbe(result)
     } catch (caught) {
+      if (probeGeneration.current !== mine) return
       setProbe({
         ok: false,
         stage: 'validate',
@@ -238,7 +253,7 @@ export function McpFormDialog(props: McpFormDialogProps): ReactNode {
         serverInfo: null,
       })
     } finally {
-      setProbing(false)
+      if (probeGeneration.current === mine) setProbing(false)
     }
   }, [api, draft])
 
@@ -248,9 +263,12 @@ export function McpFormDialog(props: McpFormDialogProps): ReactNode {
 
   const stdio = draft.definition.transport === 'stdio'
 
-  // A probe belongs to the draft it was run against: editing invalidates it.
+  // A probe belongs to the draft it was run against: editing invalidates it, and
+  // bumps the generation so an in-flight response from the old draft is dropped.
   useEffect(() => {
+    probeGeneration.current += 1
     setProbe(undefined)
+    setProbing(false)
   }, [draft, scope])
 
   const probeLabel = (): string => {

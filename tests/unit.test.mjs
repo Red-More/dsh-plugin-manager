@@ -684,7 +684,12 @@ test('the settings route reads and writes preferences', async () => {
   /** Call the handler with a fake request/response pair. */
   const call = async (method, body) => {
     const payload = body === undefined ? [] : [Buffer.from(JSON.stringify(body))]
-    const request = Object.assign(Readable.from(payload), { method, url: ROUTES.settings })
+    const request = Object.assign(Readable.from(payload), {
+      method,
+      url: ROUTES.settings,
+      headers: { host: '127.0.0.1:9617', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      socket: { remoteAddress: '127.0.0.1' },
+    })
     const response = {
       status: 0,
       payload: '',
@@ -1494,7 +1499,12 @@ test('deleting, re-selecting and re-creating a workspace through the routes', as
   const call = async (path, query = '') => {
     const route = routes.find((entry) => entry.path === path)
     assert.ok(route, `route ${path} is registered`)
-    const request = Object.assign(Readable.from([]), { method: 'GET', url: `${path}${query}` })
+    const request = Object.assign(Readable.from([]), {
+      method: 'GET',
+      url: `${path}${query}`,
+      headers: { host: '127.0.0.1:9617' },
+      socket: { remoteAddress: '127.0.0.1' },
+    })
     const response = {
       status: 0,
       payload: '',
@@ -1584,7 +1594,12 @@ test('a read route drops the cache so an outside edit becomes visible', async ()
 
   const listNames = async () => {
     const route = routes.find((entry) => entry.path === ROUTES.list)
-    const request = Object.assign(Readable.from([]), { method: 'GET', url: `${ROUTES.list}?workspace=${encodeURIComponent('/work/app')}` })
+    const request = Object.assign(Readable.from([]), {
+      method: 'GET',
+      url: `${ROUTES.list}?workspace=${encodeURIComponent('/work/app')}`,
+      headers: { host: '127.0.0.1:9617' },
+      socket: { remoteAddress: '127.0.0.1' },
+    })
     const response = { status: 0, payload: '', writeHead(s) { this.status = s }, end(t) { this.payload = t ?? '' } }
     await route.handler(request, response)
     return JSON.parse(response.payload).groups.flatMap((group) => group.skills).map((row) => row.name)
@@ -1960,6 +1975,8 @@ test('a GitHub URL is detected through the same route as a folder', async () => 
     Object.assign(Readable.from([Buffer.from(JSON.stringify({ sourceType: 'github', githubUrl: 'https://example.com/x' }))]), {
       method: 'POST',
       url: ROUTES.detect,
+      headers: { host: '127.0.0.1:9617', 'content-type': 'application/json' },
+      socket: { remoteAddress: '127.0.0.1' },
     }),
     response,
   )
@@ -1971,6 +1988,8 @@ test('a GitHub URL is detected through the same route as a folder', async () => 
     Object.assign(Readable.from([Buffer.from(JSON.stringify({ sourceType: 'github', githubUrl: '' }))]), {
       method: 'POST',
       url: ROUTES.detect,
+      headers: { host: '127.0.0.1:9617', 'content-type': 'application/json' },
+      socket: { remoteAddress: '127.0.0.1' },
     }),
     { status: 0, payload: '', writeHead(s) { this.status = s }, end(t) { this.payload = t ?? '' } },
   )
@@ -2080,7 +2099,12 @@ test('the install route takes the policy from the settings when unset', async ()
 
   const call = async (path, body) => {
     const route = routes.find((entry) => entry.path === path)
-    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: path })
+    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      method: 'POST',
+      url: path,
+      headers: { host: '127.0.0.1:9617', 'content-type': 'application/json' },
+      socket: { remoteAddress: '127.0.0.1' },
+    })
     const response = { status: 0, payload: '', writeHead(s) { this.status = s }, end(t) { this.payload = t ?? '' } }
     await route.handler(request, response)
     return { status: response.status, body: JSON.parse(response.payload) }

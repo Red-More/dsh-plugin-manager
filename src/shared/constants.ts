@@ -10,7 +10,7 @@
 export const API_PREFIX = '/api/dsh-plugin-manager'
 
 /** Plugin version, reported by the health route. */
-export const VERSION = '0.5.0'
+export const VERSION = '0.5.1'
 
 /**
  * Route table. The Host registers these absolute paths; the browser half calls

@@ -178,9 +178,10 @@ export function McpPanel(props: McpPanelProps): ReactNode {
       if (mine !== generation.current) return
       setError(tt('list.error', { error: caught instanceof Error ? caught.message : String(caught) }))
     } finally {
-      // Always clear the flag: guarding it by generation left `loading` stuck
-      // whenever a newer read superseded this one.
-      setLoading(false)
+      // Clear the flag only for the read that owns it: an older request settling
+      // after a newer one started must not flip `loading` off while the newer
+      // request is still in flight.
+      if (mine === generation.current) setLoading(false)
     }
   }, [api, tt, onPayload, props, workspace])
 
