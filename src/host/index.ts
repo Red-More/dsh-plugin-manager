@@ -151,7 +151,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
 
     const push = (root: unknown, name: unknown, registered: boolean): void => {
       if (typeof root !== 'string' || root === '') return
-      const key = root.replace(/[\\/]+$/, '').toLowerCase()
+      const key = normalizeWorkspaceRoot(root)
       if (seen.has(key)) return
       seen.add(key)
       rows.push({ root, name: typeof name === 'string' && name !== '' ? name : path.basename(root), registered })
@@ -170,12 +170,12 @@ export function apply(ctx: HostContext, config: Config = {}): void {
 
   /** Whether a directory still has a live session working in it. */
   const isLive = (workspaceRoot: string): boolean => {
-    const wanted = normalizeWorkspaceRoot(workspaceRoot)
+    const wanted = canonicalWorkspaceRootSync(workspaceRoot)
     try {
       for (const session of ctx.sessions?.list() ?? []) {
         const cwd = session.header?.cwd
         if (typeof cwd !== 'string' || cwd === '') continue
-        if (normalizeWorkspaceRoot(cwd) === wanted) return true
+        if (canonicalWorkspaceRootSync(cwd) === wanted) return true
       }
     } catch {
       // A composition without sessions vouches for nothing.

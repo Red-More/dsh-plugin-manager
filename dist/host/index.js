@@ -12,6 +12,11 @@ var MCP_OVERRIDE_PREFIX = "mcp:";
 function mcpOverrideKey(name2) {
   return `${MCP_OVERRIDE_PREFIX}${name2}`;
 }
+function credentialRefOf(key) {
+  let ref = key.replace(/[^A-Za-z0-9_]/g, "_");
+  if (!/^[A-Za-z_]/.test(ref)) ref = `MCP_${ref}`;
+  return ref;
+}
 var MCP_FILE_NAME = "mcp.json";
 var MCP_FORMAT_VERSION = 1;
 var MCP_FILE_MAX = 1024 * 1024;
@@ -673,7 +678,7 @@ async function canonicalWorkspaceRoot(workspaceRoot) {
 }
 function canonicalWorkspaceRootSync(workspaceRoot) {
   try {
-    return normalizeWorkspaceRoot(realpathSync(path4.resolve(workspaceRoot)));
+    return normalizeWorkspaceRoot(realpathSync.native(path4.resolve(workspaceRoot)));
   } catch {
     return normalizeWorkspaceRoot(workspaceRoot);
   }
@@ -1126,18 +1131,19 @@ function createCatalog(deps) {
     for (const entry of deps.listWorkspaces()) {
       if (!entry.registered) continue;
       const root = path5.resolve(entry.root);
-      const key = root.toLowerCase();
+      const key = canonicalWorkspaceRootSync(entry.root);
       if (seen.has(key)) continue;
       seen.add(key);
       const exists = await stat3(root).then((info) => info.isDirectory()).catch(() => false);
+      const activeKey = canonicalWorkspaceRootSync(activeRoot);
       rows.push({
         root,
         name: entry.name !== "" ? entry.name : path5.basename(root) || root,
-        active: key === activeRoot.toLowerCase(),
+        active: key === activeKey,
         missing: !exists
       });
     }
-    if (!seen.has(activeRoot.toLowerCase()) && deps.isLive(activeRoot)) {
+    if (!seen.has(canonicalWorkspaceRootSync(activeRoot)) && deps.isLive(activeRoot)) {
       const exists = await stat3(activeRoot).then((info) => info.isDirectory()).catch(() => false);
       rows.unshift({
         root: activeRoot,
@@ -2494,11 +2500,6 @@ function sameSet(a, b) {
   if (a.size !== b.size) return false;
   for (const name2 of a) if (!b.has(name2)) return false;
   return true;
-}
-function credentialRefOf(key) {
-  let ref = key.replace(/[^A-Za-z0-9_]/g, "_");
-  if (!/^[A-Za-z_]/.test(ref)) ref = `MCP_${ref}`;
-  return ref;
 }
 function valueOf(row) {
   if (row.secret === true) return `\${credential:${credentialRefOf(row.key)}}`;
@@ -4190,9 +4191,9 @@ function chooseDefaultWorkspace(input) {
   if (input.rule !== "latest-session") return first;
   const cwd = input.sessionCwd;
   if (cwd === null || cwd === "" || !path11.isAbsolute(cwd)) return first;
-  const wanted = normalizeWorkspaceRoot(cwd);
+  const wanted = canonicalWorkspaceRootSync(cwd);
   for (const root of roots) {
-    if (normalizeWorkspaceRoot(root) === wanted) return root;
+    if (canonicalWorkspaceRootSync(root) === wanted) return root;
   }
   return cwd;
 }
@@ -4260,7 +4261,7 @@ function apply(ctx, config = {}) {
     const seen = /* @__PURE__ */ new Set();
     const push = (root, name2, registered) => {
       if (typeof root !== "string" || root === "") return;
-      const key = root.replace(/[\\/]+$/, "").toLowerCase();
+      const key = normalizeWorkspaceRoot(root);
       if (seen.has(key)) return;
       seen.add(key);
       rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path12.basename(root), registered });
@@ -4273,12 +4274,12 @@ function apply(ctx, config = {}) {
     return rows;
   };
   const isLive = (workspaceRoot) => {
-    const wanted = normalizeWorkspaceRoot(workspaceRoot);
+    const wanted = canonicalWorkspaceRootSync(workspaceRoot);
     try {
       for (const session of ctx.sessions?.list() ?? []) {
         const cwd = session.header?.cwd;
         if (typeof cwd !== "string" || cwd === "") continue;
-        if (normalizeWorkspaceRoot(cwd) === wanted) return true;
+        if (canonicalWorkspaceRootSync(cwd) === wanted) return true;
       }
     } catch {
     }

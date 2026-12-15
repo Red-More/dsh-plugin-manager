@@ -16,15 +16,15 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react'
-import type { McpListPayload, McpRow, McpScope } from '../../shared/mcp-types.js'
-import type { ScopeFilter, StatusFilter } from '../../shared/types.js'
+import type { McpListPayload, McpRow, McpScope } from '../shared/mcp-types.js'
+import type { ScopeFilter, StatusFilter } from '../shared/types.js'
 import { FilterRow, SearchBox } from './components/filters.js'
 import { McpGroupSection, mcpRowKey } from './components/mcp-group.js'
 import { RestoreBanner } from './components/restore-banner.js'
 import { RestoreDialog } from './components/restore-dialog.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
 import type { McpApi } from './mcp-api.js'
-import { countMcpRows, filterMcpGroups, type McpActions } from './mcp-view.js'
+import { countMcpRows, filterMcpGroups, mcpScopeOf, type McpActions } from './mcp-view.js'
 import { loadViewState, saveViewState } from './view-state.js'
 
 /** Counters shown before the first load. */
@@ -325,7 +325,7 @@ export function McpPanel(props: McpPanelProps): ReactNode {
   }
 
   const groups = useMemo(
-    () => filterMcpGroups(payload?.groups ?? [], { query, scope, status }),
+    () => filterMcpGroups(payload?.groups ?? [], { query, scope: mcpScopeOf(scope), status }),
     [payload, query, scope, status],
   )
   const shown = countMcpRows(groups)

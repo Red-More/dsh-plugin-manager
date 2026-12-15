@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import nodePath from 'node:path'
 
 import {
+  credentialRefOf,
   MCP_OVERRIDE_PREFIX,
   isMcpName,
   isMcpOverrideKey,
@@ -479,6 +480,19 @@ test('a reference name is normalized to the harness template grammar', () => {
     auth: 'none',
   })
   assert.match(leadingDigit.headers['2fa'], /^\$\{credential:[A-Za-z_][A-Za-z0-9_]*\}$/)
+})
+
+test('credential references are normalized to the credentials-store grammar', () => {
+  // The credentials seam requires refs to match [A-Za-z_][A-Za-z0-9_]*; the
+  // helper lives in shared code so the host runtime, the client form hint and
+  // the tests agree on one rule.
+  assert.equal(credentialRefOf('x-api-key'), 'x_api_key')
+  assert.equal(credentialRefOf('X-Api-Key'), 'X_Api_Key')
+  assert.equal(credentialRefOf('2fa'), 'MCP_2fa')
+  assert.equal(credentialRefOf('已配置'), '___')
+  for (const key of ['x-api-key', 'API_KEY', '2fa', 'a b', 'x.y']) {
+    assert.match(credentialRefOf(key), /^[A-Za-z_][A-Za-z0-9_]*$/)
+  }
 })
 
 test('an OAuth definition carries its own credential key', () => {

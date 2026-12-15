@@ -16,6 +16,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { credentialRefOf } from '../../shared/mcp-constants.js'
 import type { McpKeyValue, McpProbePayload, McpRow, McpScope } from '../../shared/mcp-types.js'
 import type { Translate } from '../hooks.js'
 import type { McpApi } from '../mcp-api.js'
@@ -82,7 +83,13 @@ function RowList(props: {
               value={row.secret === true ? '' : row.value}
               spellCheck={false}
               type="text"
-              placeholder={row.secret === true ? tt('mcp.form.rowSecretPlaceholder') : tt('mcp.form.rowValue')}
+              placeholder={
+                row.secret === true
+                  ? tt('mcp.form.rowSecretPlaceholder', {
+                      ref: row.key.trim() === '' ? 'REF' : credentialRefOf(row.key.trim()),
+                    })
+                  : tt('mcp.form.rowValue')
+              }
               aria-label={`${label} ${tt('mcp.form.rowValue')}`}
               disabled={busy || row.secret === true}
               onChange={(event) => onChange(withRow(rows, index, { value: event.target.value }))}
@@ -158,7 +165,7 @@ function ArgList(props: {
  * @param props - the API client, the draft source and the handlers.
  */
 export function McpFormDialog(props: McpFormDialogProps): ReactNode {
-  const { api, tt, row, template, workspace, busy: _unused } = props
+  const { api, tt, row, template, workspace } = props
   const editing = row !== undefined
 
   const [draft, setDraft] = useState<McpDraft>(() => {
@@ -408,6 +415,7 @@ export function McpFormDialog(props: McpFormDialogProps): ReactNode {
               />
               <span className="dsm-hint">{tt('mcp.form.cwdHint')}</span>
             </label>
+            <p className="dsm-hint">{tt('mcp.form.templateHint')}</p>
           </>
         ) : (
           <>
@@ -461,6 +469,11 @@ export function McpFormDialog(props: McpFormDialogProps): ReactNode {
                   onChange={(event) => setDefinition({ tokenRef: event.target.value })}
                 />
                 <span className="dsm-hint">{tt('mcp.form.tokenHint')}</span>
+                {(draft.definition.tokenRef ?? '').trim() === '' ? null : (
+                  <span className="dsm-hint">
+                    {tt('mcp.form.tokenRefPreview', { ref: credentialRefOf((draft.definition.tokenRef ?? '').trim()) })}
+                  </span>
+                )}
               </label>
             ) : null}
 

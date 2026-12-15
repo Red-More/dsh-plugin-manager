@@ -241,6 +241,19 @@ Host 行注册，本模块既不读取也不修改它们。
 工作区被移除、恢复与清理的规则与技能配置**完全相同**，而且它们是同一份配置：移除一个
 工作区时，它的技能覆盖与 MCP 定义一起退休、一起恢复、一起清理。
 
+### 凭据与模板展开
+
+- **勾选「密钥」的行只保存凭据引用**：`mcp.json` 里写入 `${credential:REF}`，不会保存明文。
+  `REF` 由行名规范化得到：非字母、数字或下划线的字符变成 `_`，数字开头会加上 `MCP_`
+  前缀（例如 `X-Api-Key` → `X_Api_Key`）。不同行名可能归一到同一个引用，请按规范化后的
+  名称在凭据存储中保存凭据；表单的 placeholder 与提示会显示实际使用的引用名。
+- **Bearer 令牌**同理：填写的是凭据名，名称会被规范化成模板可用的引用
+  （例如 `x-api-key` → `x_api_key`）。
+- **模板展开范围**：由于启用了 `expandTemplates`，`command`、`args`、环境变量值、
+  `cwd`、`url` 与请求头值里的 `${...}` 都按凭据模板处理。只接受完整的
+  `${credential:REF}`，其他 `${...}` 写法会被拒绝，且没有转义语法；普通字面值里需要
+  避免 `${...}`。
+
 ## 配置
 
 bundle 行接受常规的可选配置：
@@ -292,7 +305,7 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 242 assertions: parsing, merging, enablement, provider contract,
+npm run test       # 247 assertions: parsing, merging, enablement, provider contract,
                    # the request fence, remembered view state, the Markdown reader, the
                    # preview and its view modes, the MCP store/visibility/runtime rules,
                    # the MCP lifecycle, and server-rendered component tests for both modules

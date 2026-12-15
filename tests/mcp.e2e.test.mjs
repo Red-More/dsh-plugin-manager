@@ -14,6 +14,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import nodePath from 'node:path'
 import { Readable } from 'node:stream'
@@ -37,6 +38,206 @@ function stdio(overrides = {}) {
     env: [],
     cwd: '',
     ...overrides,
+  }
+}
+
+/** Poll until a condition holds, so async host effects can settle without sleeps. */
+async function waitFor(check, label = 'condition', timeoutMs = 3000) {
+  const started = Date.now()
+  for (;;) {
+    if (await check()) return
+    if (Date.now() - started > timeoutMs) assert.fail(`timed out waiting for ${label}`)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+}
+
+/**
+ * Build the real host plugin through `apply(ctx)`.
+ *
+ * The tests for S7 and S9 need the actual wiring inside `src/host/index.ts`:
+ * `mcpForcedAnywhere`, `mcpVisibleIn` and the host `invalidate` hook that
+ * reconciles the MCP runtime. Rebuilding those functions in a test would let a
+ * broken host wiring pass, so this harness drives the registered routes and the
+ * real runtime instead. Only the Cordis context and the MCP client host are
+ * fakes, because mounting a real server would spawn a process.
+ */
+async function hostComposition(label) {
+  const dir = await mkdtemp(nodePath.join(tmpdir(), `dsm-mcp-host-${label}-`))
+  const workspaceA = nodePath.join(dir, 'work-a')
+  const workspaceB = nodePath.join(dir, 'work-b')
+  await mkdir(workspaceA, { recursive: true })
+  await mkdir(workspaceB, { recursive: true })
+
+  /** Workspaces the fake registry reports. */
+  let registry = [workspaceA, workspaceB]
+  /** Routes registered through `ctx.webServer`. */
+  const registered = []
+  /** Event listeners registered through `ctx.on`. */
+  const listeners = new Map()
+  /** Servers currently mounted through the fake MCP client host. */
+  const mounted = new Set()
+  /** Every mount request, in order. */
+  const mountCalls = []
+  /** Warnings logged by the host. */
+  const warnings = []
+
+  const makeTools = () => {
+    const installed = []
+    return {
+      installed,
+      getAll: () => [{ name: 'mcp__demo__search' }],
+      restrict(filter) {
+        const entry = { filter, active: true }
+        installed.push(entry)
+        return () => {
+          entry.active = false
+        }
+      },
+      guard() {
+        return () => {}
+      },
+    }
+  }
+
+  const agentATools = makeTools()
+  const agentBTools = makeTools()
+  const agentA = {
+    id: 'agent-a',
+    session: { header: { cwd: workspaceA } },
+    ctx: { tools: agentATools },
+  }
+  const agentB = {
+    id: 'agent-b',
+    session: { header: { cwd: workspaceB } },
+    ctx: { tools: agentBTools },
+  }
+  const tools = makeTools()
+
+  const mcpClientHost = {
+    validate: (input) => input,
+    mount(config) {
+      mountCalls.push(config)
+      mounted.add(config.serverName)
+      return {
+        ready: Promise.resolve({
+          current: () => ({ state: 'connected', toolCount: 1 }),
+          onChange: () => () => {},
+        }),
+        dispose: async () => {
+          mounted.delete(config.serverName)
+        },
+      }
+    },
+    probe: async () => ({ ok: true, toolNames: [], truncated: false, durationMs: 1, serverInfo: null }),
+  }
+
+  const services = {
+    mcpClientHost,
+    tools,
+    agents: {
+      list: () => [agentA, agentB],
+      get: (id) => (id === agentA.id ? agentA : id === agentB.id ? agentB : undefined),
+    },
+  }
+
+  const ctx = {
+    skills: {
+      registerProvider: (create) => {
+        create({ signal: new AbortController().signal, invalidate: () => {} })
+        return () => {}
+      },
+      snapshot: async () => ({ skills: [], complete: true }),
+    },
+    webServer: {
+      register: (route) => {
+        registered.push(route)
+        return () => {}
+      },
+    },
+    workspaceRegistry: {
+      list: () =>
+        registry.map((root, index) => ({
+          path: root,
+          title: nodePath.basename(root),
+          id: `w-${index}-${nodePath.basename(root)}`,
+        })),
+    },
+    sessions: { list: () => [] },
+    logger: { warn: (...args) => warnings.push(args) },
+    effect(body) {
+      body()
+      return () => {}
+    },
+    get(name) {
+      return services[name]
+    },
+    emit(event, ...args) {
+      for (const listener of listeners.get(event) ?? []) listener(...args)
+    },
+    on(event, listener) {
+      const list = listeners.get(event) ?? []
+      list.push(listener)
+      listeners.set(event, list)
+      return () => {
+        const at = list.indexOf(listener)
+        if (at >= 0) list.splice(at, 1)
+      }
+    },
+  }
+
+  const entry = await import('../src/host/index.js')
+  entry.apply(ctx, { dshHome: dir, agentsHome: dir })
+
+  /** Call one route with a fake loopback request/response pair. */
+  const call = async (path, method = 'GET', body, query = '') => {
+    const route = registered.find((candidate) => candidate.path === path)
+    assert.ok(route, `route ${path} is registered`)
+    const payload = body === undefined ? [] : [Buffer.from(JSON.stringify(body))]
+    const headers = {
+      host: '127.0.0.1:9617',
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    }
+    const request = Object.assign(Readable.from(payload), {
+      method,
+      url: `${path}${query}`,
+      headers,
+      socket: { remoteAddress: '127.0.0.1' },
+    })
+    const response = {
+      status: 0,
+      payload: '',
+      writeHead(status) {
+        this.status = status
+      },
+      end(text) {
+        this.payload = text ?? ''
+      },
+    }
+    await route.handler(request, response)
+    return { status: response.status, body: JSON.parse(response.payload) }
+  }
+
+  /** Active deny lists currently installed on one agent. */
+  const activeAgentDenies = (toolsForAgent = agentATools) =>
+    toolsForAgent.installed.filter((entry) => entry.active).flatMap((entry) => entry.filter.deny ?? [])
+
+  return {
+    dir,
+    workspaceA,
+    workspaceB,
+    mounted,
+    mountCalls,
+    warnings,
+    agentATools,
+    agentBTools,
+    activeAgentDenies,
+    call,
+    setRegistry(next) {
+      registry = next
+    },
+    emitDomainChanged() {
+      ctx.emit('domain/changed', { domain: 'workspace' })
+    },
   }
 }
 
@@ -1075,61 +1276,106 @@ test('a symlinked spelling of the owning workspace sees its own definition', asy
 
 // ---------------------------- S7: a workspace-enabled server actually mounts
 
-test('a workspace override forces a mount without any root bookkeeping', async () => {
+test('a workspace override forces a mount through the real host wiring without root bookkeeping', async () => {
   // `OverrideStore.set` does not create a root record, so `roots()` can be empty
   // while an `enabled` override exists; forcedAnywhere used to walk roots() only.
-  const app = await composition('forced')
-  await app.call(ROUTES.mcpSave, 'POST', { name: 'demo', description: '', definition: stdio(), scope: 'global' })
-  await app.call(ROUTES.mcpSetGlobal, 'POST', { name: 'demo', enabled: false, workspace: app.workspaceA })
-  await app.call(ROUTES.mcpSetOverride, 'POST', { name: 'demo', override: 'enabled', workspace: app.workspaceA })
-
-  // No lifecycle pass: no root bookkeeping exists yet.
-  assert.equal(app.overrides.roots().length, 0)
-  // The definition resolves visible in A even with the global switch off.
-  const listed = await app.call(ROUTES.mcpList, 'GET', undefined, `?workspace=${encodeURIComponent(app.workspaceA)}`)
-  const row = listed.body.groups.flatMap((group) => group.servers).find((entry) => entry.name === 'demo')
-  assert.equal(row.effectiveEnabled, true)
-
-  // And the runtime's mount set actually includes it: the server must run even
-  // though its global switch is off, because A's override turns it on.
-  const { createMcpRuntime: buildRuntime } = await import('../src/host/mcp/runtime.js')
-  const host = {
-    validate: (input) => input,
-    mount() {
-      return { ready: Promise.resolve({ current: () => ({ state: 'connected', toolCount: 0 }), onChange: () => () => {} }), dispose: async () => {} }
-    },
-    probe: async () => ({}),
-  }
-  const record = app.store.get('demo')
-  const runtime = buildRuntime({
-    clientHost: host,
-    tools: undefined,
-    agents: { list: () => [], get: () => undefined },
-    sessions: { list: () => [] },
-    workingDirectory: undefined,
-    definitions: () => app.store.all(),
-    visibleIn: (def, root) => visibleRule(def, root, app.overrides.get(root, `mcp:${def.name}`), false),
-    // The real host wiring: walk every override record, not the roots bookkeeping.
-    forcedAnywhere: (def) => {
-      if (def.enabled) return true
-      for (const override of app.overrides.all()) {
-        if (override.name !== `mcp:${def.name}`) continue
-        if (override.value !== 'enabled') continue
-        if (visibleRule(def, override.workspaceRoot, 'enabled', false)) return true
-      }
-      return false
-    },
-    paused: () => false,
-    warn: () => {},
+  // This drives the real host plugin (`apply`), not a copy of its forcedAnywhere
+  // helper: an incorrect mcpForcedAnywhere wiring must fail this test.
+  const app = await hostComposition('forced')
+  const saved = await app.call(ROUTES.mcpSave, 'POST', {
+    name: 'demo',
+    description: '',
+    definition: stdio(),
+    scope: 'global',
   })
-  let mountedCount = 0
-  host.mount = () => {
-    mountedCount += 1
-    return { ready: Promise.resolve({ current: () => ({ state: 'connected', toolCount: 0 }), onChange: () => () => {} }), dispose: async () => {} }
+  assert.equal(saved.status, 200)
+  await waitFor(() => app.mounted.has('demo'), 'the enabled definition to mount')
+
+  const off = await app.call(ROUTES.mcpSetGlobal, 'POST', {
+    name: 'demo',
+    enabled: false,
+    workspace: app.workspaceA,
+  })
+  assert.equal(off.status, 200)
+  await waitFor(() => !app.mounted.has('demo'), 'the globally disabled definition to unmount')
+
+  // Now enable it for A only. The host-level forcedAnywhere must make the runtime
+  // mount it even though the global switch is off.
+  const enabled = await app.call(ROUTES.mcpSetOverride, 'POST', {
+    name: 'demo',
+    override: 'enabled',
+    workspace: app.workspaceA,
+  })
+  assert.equal(enabled.status, 200)
+  // No lifecycle pass created root bookkeeping for A: the override record alone
+  // is what forces the mount.
+  const overridesFile = JSON.parse(await readFile(nodePath.join(app.dir, 'dsh-plugin-manager', 'overrides.json'), 'utf8'))
+  assert.deepEqual(overridesFile.roots, [], 'no root bookkeeping was needed')
+  await waitFor(() => app.mounted.has('demo'), 'the workspace-enabled definition to mount')
+  assert.ok(app.mountCalls.some((config) => config.serverName === 'demo'))
+
+  // A's agent restriction is lifted, while B's agent stays denied because the
+  // override is scoped to A.
+  await waitFor(
+    () => !app.activeAgentDenies(app.agentATools).includes('mcp__demo__search'),
+    'agent A restriction to be lifted',
+  )
+  await waitFor(() => app.activeAgentDenies(app.agentBTools).length > 0, 'agent B restriction')
+  assert.ok(app.activeAgentDenies(app.agentBTools).includes('mcp__demo__search'))
+})
+
+test('a junction spelling of a workspace keeps its own definition, overrides and pause state', async () => {
+  // S6 on Windows: `realpathSync` leaves a junction spelling unresolved while the
+  // async realpath (and realpathSync.native) resolves it to the target. Every
+  // comparison must agree on one canonical spelling, or the store records key one
+  // way while visibility, ownership and lifecycle checks read the other.
+  const { symlink } = await import('node:fs/promises')
+  const app = await composition('junction-s6')
+  const link = nodePath.join(app.dir, 'link-a')
+  await symlink(app.workspaceA, link, process.platform === 'win32' ? 'junction' : 'dir')
+
+  const saved = await app.call(ROUTES.mcpSave, 'POST', {
+    name: 'local',
+    description: '',
+    definition: stdio(),
+    scope: 'workspace',
+    workspace: app.workspaceA,
+  })
+  assert.equal(saved.status, 200)
+
+  // The store groups the definition under both spellings, and the override key
+  // written through the junction is readable through the target and vice versa.
+  assert.deepEqual(app.store.forWorkspace(link).map((record) => record.name), ['local'])
+  assert.equal(app.store.forWorkspace(app.workspaceA).length, 1)
+  const overridden = await app.call(ROUTES.mcpSetOverride, 'POST', {
+    name: 'local',
+    override: 'disabled',
+    workspace: link,
+  })
+  assert.equal(overridden.status, 200)
+  assert.equal(app.overrides.get(app.workspaceA, 'mcp:local'), 'disabled')
+
+  // Ownership and visibility through the junction agree with the target.
+  const { visibleOf } = await import('../src/host/mcp/runtime.js')
+  const record = app.store.get('local')
+  assert.equal(visibleOf(record, link, undefined, false), true, 'the junction spelling is its own workspace')
+  assert.equal(visibleOf(record, app.workspaceB, undefined, false), false)
+
+  // Lifecycle pause state through the junction agrees with the target.
+  const lifecycleInput = {
+    store: app.overrides,
+    settings: { get: () => ({ retention: { enabled: true, days: 7 } }) },
+    registry: () => [{ root: link, title: 'link-a' }],
+    sessionCwds: () => [],
+    now: () => Date.now(),
+    warn: () => {},
   }
-  await runtime.reconcile()
-  assert.equal(mountedCount, 1, 'the workspace-enabled definition is mounted despite the global switch being off')
-  void record
+  const { createLifecycle } = await import('../src/host/lifecycle.js')
+  const junctionLifecycle = createLifecycle(lifecycleInput)
+  await app.overrides.updateRoot(link, { registeredAt: 1 })
+  assert.equal(typeof app.overrides.rootOf(app.workspaceA)?.registeredAt, 'number')
+  await junctionLifecycle.run()
+  assert.equal(junctionLifecycle.isPaused(link), junctionLifecycle.isPaused(app.workspaceA))
 })
 
 // ----------------------------------------------- S8: a rename migrates overrides
@@ -1185,46 +1431,129 @@ test('renaming migrates overrides recorded in several workspaces', async () => {
 
 // -------------------------------- S9: a restored workspace refreshes visibility
 
-test('restoring a workspace reconciles the MCP runtime', async () => {
+test('restoring a workspace reconciles the MCP runtime and lifts the agent restriction', async () => {
   // The restore route used to invalidate skill caches only; a restriction or a
   // skipped mount from while the workspace was paused would survive the answer.
-  const app = await composition('restore-refresh')
-  await app.call(ROUTES.mcpSave, 'POST', { name: 'demo', description: '', definition: stdio(), scope: 'global' })
-  await app.call(ROUTES.mcpSetOverride, 'POST', { name: 'demo', override: 'disabled', workspace: app.workspaceA })
-  await app.lifecycle.run()
-  app.setRegistry([app.workspaceB])
-  await app.lifecycle.run()
-  app.setRegistry([app.workspaceA, app.workspaceB])
-  await app.lifecycle.run()
-  assert.equal(app.lifecycle.isPaused(app.workspaceA), true)
+  // This drives the real host wiring so the host `invalidate` → reconcile path
+  // and the existing agent's deny refresh are both exercised.
+  const app = await hostComposition('restore-refresh')
+  // A workspace-scoped definition gives the lifecycle a root to track even
+  // without any skill override, so retiring and restoring A exercises the
+  // pause state rather than an empty root set.
+  const saved = await app.call(ROUTES.mcpSave, 'POST', {
+    name: 'demo',
+    description: '',
+    definition: stdio(),
+    scope: 'workspace',
+    workspace: app.workspaceA,
+  })
+  assert.equal(saved.status, 200)
+  await waitFor(() => app.mounted.has('demo'), 'demo to mount')
+  assert.equal(app.activeAgentDenies(app.agentATools).includes('mcp__demo__search'), false)
 
-  // Answer "restore": the override becomes effective again at once.
-  await app.lifecycle.decide(app.workspaceA, true)
-  const listed = await app.call(ROUTES.mcpList, 'GET', undefined, `?workspace=${encodeURIComponent(app.workspaceA)}`)
-  const row = listed.body.groups.flatMap((group) => group.servers).find((entry) => entry.name === 'demo')
-  assert.equal(row.effectiveEnabled, false)
-  assert.equal(row.override, 'disabled')
+  // Retire A, then re-register it: its configuration is paused and every MCP
+  // tool is denied to its agent until the user answers. `settings` awaits a
+  // lifecycle pass without reconciling MCP; the MCP list call then installs the
+  // paused restriction on the existing agent.
+  app.setRegistry([app.workspaceB])
+  app.emitDomainChanged()
+  assert.equal((await app.call(ROUTES.settings, 'GET')).status, 200)
+  app.setRegistry([app.workspaceA, app.workspaceB])
+  app.emitDomainChanged()
+  assert.equal((await app.call(ROUTES.settings, 'GET')).status, 200)
+  const pausedList = await app.call(ROUTES.mcpList, 'GET', undefined, `?workspace=${encodeURIComponent(app.workspaceA)}`)
+  assert.equal(pausedList.body.restorable !== null, true, 'workspace A is paused and asks to restore')
+  assert.ok(app.activeAgentDenies(app.agentATools).includes('mcp__demo__search'))
+
+  // Answer "restore" through the real skill restore route. That route calls the
+  // host `invalidate`, which must reconcile the MCP runtime and refresh the
+  // existing agent's restriction without the MCP list route being called.
+  const restored = await app.call(ROUTES.restore, 'POST', {
+    root: app.workspaceA,
+    restore: true,
+  })
+  assert.equal(restored.status, 200)
+  await waitFor(
+    () => !app.activeAgentDenies(app.agentATools).includes('mcp__demo__search'),
+    'agent A restriction to be lifted after restore',
+  )
+  assert.ok(app.mounted.has('demo'))
 })
 
 // ------------------------------------------- S10: load and purge serialize
 
-test('a purge while the store is loading cannot write a half-loaded document', async () => {
+test('a write while the store is loading waits for the load and keeps every definition', async () => {
   // load used to set `loaded` then await each record, so a concurrent write could
-  // flush the partial map to disk and lose definitions.
+  // flush the partial map to disk and lose definitions. This makes the load's
+  // per-record canonicalization wait on a gate, starts a real disk-writing save
+  // while the load is still mid-way, and proves the save cannot run until the
+  // load has finished: with the old implementation the save flushes a half-loaded
+  // document that has lost the workspace-scoped definition.
   const app = await composition('load-race')
   await app.call(ROUTES.mcpSave, 'POST', { name: 'keep', description: '', definition: stdio(), scope: 'global' })
+  await app.call(ROUTES.mcpSave, 'POST', {
+    name: 'local',
+    description: '',
+    definition: stdio(),
+    scope: 'workspace',
+    workspace: app.workspaceA,
+  })
   const file = nodePath.join(app.dir, 'mcp.json')
 
-  // A fresh store on the same file: start loading and immediately delete a
-  // workspace that has no definitions. The queue must finish the load first.
-  const fresh = new McpStore({ filePath: file })
-  const loading = fresh.load()
-  const removing = fresh.deleteWorkspace('/nonexistent/ws')
-  await Promise.all([loading, removing])
+  const require = createRequire(import.meta.url)
+  const fsp = require('node:fs/promises')
+  const originalRealpath = fsp.realpath
+  let entered
+  let release
+  const enteredGate = new Promise((resolve) => { entered = resolve })
+  const releaseGate = new Promise((resolve) => { release = resolve })
+  const wanted = app.workspaceA.toLowerCase()
+  let gateLoad = true
+  fsp.realpath = async (target, ...rest) => {
+    if (gateLoad && nodePath.resolve(String(target)).toLowerCase() === wanted) {
+      gateLoad = false
+      entered()
+      await releaseGate
+    }
+    return originalRealpath(target, ...rest)
+  }
+  syncBuiltinESMExports()
 
-  assert.equal(fresh.has('keep'), true)
-  const document = JSON.parse(await (await import('node:fs/promises')).readFile(file, 'utf8'))
-  assert.deepEqual(document.servers.map((entry) => entry.name), ['keep'])
+  try {
+    const fresh = new McpStore({ filePath: file })
+    const loading = fresh.load()
+    // The load is now deterministically suspended mid-record: `keep` has been
+    // processed and `local` is waiting on the canonical path.
+    await enteredGate
+
+    let savedSettled = false
+    const saving = fresh.save({ name: 'extra', description: '', definition: stdio(), scope: 'global' })
+      .then((result) => {
+        savedSettled = true
+        return result
+      })
+    // Give the write every chance to run while the load is still blocked.
+    for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 5))
+    assert.equal(savedSettled, false, 'the write is serialized behind the load')
+
+    const midway = JSON.parse(await readFile(file, 'utf8'))
+    assert.deepEqual(midway.servers.map((entry) => entry.name), ['keep', 'local'], 'nothing half-loaded was flushed')
+
+    release()
+    const [saveResult] = await Promise.all([saving, loading])
+    assert.equal(saveResult.ok, true)
+
+    assert.equal(fresh.has('keep'), true)
+    assert.equal(fresh.has('local'), true)
+    assert.equal(fresh.has('extra'), true)
+    const document = JSON.parse(await readFile(file, 'utf8'))
+    assert.deepEqual(document.servers.map((entry) => entry.name), ['keep', 'local', 'extra'])
+  } finally {
+    gateLoad = false
+    release()
+    fsp.realpath = originalRealpath
+    syncBuiltinESMExports()
+  }
 })
 
 // ----------------------------------------- S11: server-side validation parity
@@ -1297,13 +1626,3 @@ test('setGlobal refuses a workspace definition driven from another workspace', a
 })
 
 // ------------------------------------------------- S12: client-side races
-
-test('the form dialog and panel guard against a stale in-flight response', async () => {
-  // Both components now have a generation counter; a stale response is dropped.
-  // The render suite covers the ordering; this checks the source carries the guard.
-  const { readFile } = await import('node:fs/promises')
-  const form = await readFile(nodePath.resolve('src/client/components/mcp-form-dialog.tsx'), 'utf8')
-  assert.match(form, /probeGeneration/)
-  const panel = await readFile(nodePath.resolve('src/client/mcp-panel.tsx'), 'utf8')
-  assert.match(panel, /if \(mine === generation\.current\) setLoading\(false\)/)
-})

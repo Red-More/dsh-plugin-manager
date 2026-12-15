@@ -141,16 +141,21 @@ export async function canonicalWorkspaceRoot(workspaceRoot: string): Promise<str
  *
  * The runtime's visibility computation is synchronous, so it cannot call
  * {@link canonicalWorkspaceRoot}; this resolves the same canonical spelling with
- * `realpathSync`. Without it a workspace spelling through a symlink/junction
- * would compare unequal on the runtime side while equal on the store side,
- * hiding a definition from its own workspace or exposing it in another.
+ * the native `realpathSync`. `realpathSync.native` is required rather than the
+ * JavaScript implementation: on Windows the JS version leaves a junction's own
+ * path untouched while the async `realpath` (and the native sync call) resolves
+ * it to the target directory, which would make store keys and visibility
+ * comparisons disagree for the same workspace. Without it a workspace spelling
+ * through a symlink/junction would compare unequal on the runtime side while
+ * equal on the store side, hiding a definition from its own workspace or
+ * exposing it in another.
  *
  * @param workspaceRoot - a user-supplied or registry-provided path.
  * @returns the comparison key shared by every spelling of that directory.
  */
 export function canonicalWorkspaceRootSync(workspaceRoot: string): string {
   try {
-    return normalizeWorkspaceRoot(realpathSync(path.resolve(workspaceRoot)))
+    return normalizeWorkspaceRoot(realpathSync.native(path.resolve(workspaceRoot)))
   } catch {
     return normalizeWorkspaceRoot(workspaceRoot)
   }

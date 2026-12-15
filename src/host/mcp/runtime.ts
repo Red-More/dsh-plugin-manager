@@ -51,6 +51,7 @@
 
 import {
   MCP_PROBE_LIMITS,
+  credentialRefOf,
   mcpToolPrefix,
 } from '../../shared/mcp-constants.js'
 import type {
@@ -197,23 +198,7 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true
 }
 
-/**
- * The credential reference name derived from a key/value row's key.
- *
- * The harness template grammar is `${credential:REF}` with
- * `REF` matching `[A-Za-z_][A-Za-z0-9_]*`; a row key like `x-api-key` is a fine
- * header name but not a legal reference name. It is normalized the same way the
- * official connectors do, so whatever the form accepted resolves to a token the
- * harness can expand.
- *
- * @param key - the row key.
- * @returns a reference name matching the harness grammar.
- */
-export function credentialRefOf(key: string): string {
-  let ref = key.replace(/[^A-Za-z0-9_]/g, '_')
-  if (!/^[A-Za-z_]/.test(ref)) ref = `MCP_${ref}`
-  return ref
-}
+export { credentialRefOf }
 
 /**
  * Build the credential reference for one field.

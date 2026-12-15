@@ -13,7 +13,7 @@ import { mergeRows } from '../src/host/scan/merge.js'
 import { resolveEnablement } from '../src/host/enablement/resolve.js'
 import { parseGithubUrl } from '../src/host/install/sources.js'
 import { filterGroups, countRows } from '../src/client/catalog-view.js'
-import { format, zh } from '../src/client/i18n.js'
+import { en, format, zh } from '../src/client/i18n.js'
 import { isSkillName } from '../src/shared/constants.js'
 
 /** Build a scan row with sensible defaults. */
@@ -161,6 +161,19 @@ test('name hits outrank description hits', () => {
 
 test('placeholder substitution', () => {
   assert.equal(format('stats.line', { total: 3, enabled: 2, disabled: 1 }, zh), '技能总数 3 · 已启用 2 · 已禁用 1')
+})
+
+test('the zh and en dictionaries carry exactly the same keys', () => {
+  // A missing key used to surface as `undefined` in the browser without a build
+  // failure because the client components were outside typecheck. The type check
+  // now covers .tsx; this pins the invariant at runtime too.
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
+  for (const key of Object.keys(zh)) {
+    assert.equal(typeof zh[key], 'string')
+    assert.equal(typeof en[key], 'string')
+    assert.notEqual(zh[key].length, 0)
+    assert.notEqual(en[key].length, 0)
+  }
 })
 test('every override candidate satisfies the registry contract', async () => {
   const { registerOverrideProvider } = await import('../src/host/enablement/provider.js')

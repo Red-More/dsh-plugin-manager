@@ -23,6 +23,12 @@
 - **DSH 0.3.0-rc.2 适配**：`configOf` 设置 `expandTemplates: true`（否则 `${credential:REF}`
   不会被解析，占位符会原样发给服务器）；凭据引用名规范化到模板语法；重启不会拉起已禁用
   的定义。
+- **Windows 路径修复**：同步 canonical 路径改用 `realpathSync.native`，junction 拼写与
+  目标目录在可见性、覆盖、归属与暂停判断中保持一致。
+- **表单文案与 typecheck**：补齐 `mcp.form.rowSecretPlaceholder` 与凭据引用提示，
+  typecheck 现在覆盖 `.tsx`。
+- **测试补强**：S7/S9 改为驱动真实 `apply` 接线，S10 用门控制造确定交错，S12 用
+  `react-test-renderer` 驱动延迟响应验证过期结果被丢弃。
 
 ## 0.5.0 — 2026-12-14
 
