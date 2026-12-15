@@ -1,0 +1,165 @@
+/**
+ * The agent catalog: one cached card list per workspace.
+ *
+ * Two access paths, because the two callers cannot use the same one:
+ *
+ * - the model-facing prompt section is evaluated **synchronously** during
+ *   assembly, so it may only read a snapshot ({@link AgentCatalog.cachedFor}) and
+ *   must never wait for disk;
+ * - the delegation tool and the `/agents` route are asynchronous, so they read
+ *   the truth ({@link AgentCatalog.cardsFor}).
+ *
+ * A cache miss therefore returns an empty catalog and starts a background scan;
+ * the next assembly sees the result. This mirrors how every other deferred
+ * discovery in the harness behaves, and it keeps the system prompt from blocking
+ * a model request on a filesystem walk.
+ *
+ * @module dsh-plugin-manager/host/agents/catalog
+ */
+
+import path from 'node:path'
+import type { AgentCard } from '../../shared/agent-types.js'
+import { mergeAgentCards, type MergedAgents } from './merge.js'
+import { scanAgentRoot } from './scan.js'
+import type { AgentRootSpec } from './roots.js'
+
+/** One workspace's cached view. */
+interface CacheEntry {
+  readonly cards: readonly AgentCard[]
+  readonly warnings: readonly string[]
+  readonly shadowedCount: number
+  /** An empty, never-filled entry is what a miss looks like. */
+  readonly loaded: boolean
+}
+
+/** The empty entry used before the first scan finishes. */
+const EMPTY: CacheEntry = { cards: [], warnings: [], shadowedCount: 0, loaded: false }
+
+/** What a caller supplies to build the catalog. */
+export interface AgentCatalogDeps {
+  readonly roots: (workspaceRoot: string | null) => readonly AgentRootSpec[]
+  readonly warn: (message: unknown) => void
+}
+
+/** The catalog interface the rest of the plugin programs against. */
+export interface AgentCatalog {
+  /**
+   * Read the last scan for a workspace without waiting.
+   *
+   * On a miss this starts a background scan and returns the empty catalog, so a
+   * synchronous caller (prompt assembly) never blocks on disk.
+   */
+  cachedFor(workspaceRoot: string | null): readonly AgentCard[]
+  /** Read the truth, scanning on a miss. Concurrent misses share one scan. */
+  cardsFor(workspaceRoot: string | null): Promise<readonly AgentCard[]>
+  /** Read the truth plus the diagnostics behind it. */
+  inspectFor(workspaceRoot: string | null): Promise<MergedAgents>
+  /** Read one workspace's prompt body for a named card. */
+  bodyOf(workspaceRoot: string | null, name: string): Promise<string | undefined>
+  /** Drop every cached scan; the next read starts over. */
+  invalidate(): void
+}
+
+/** Key a workspace by its canonical absolute path. */
+function cacheKey(workspaceRoot: string | null): string {
+  if (workspaceRoot === null || workspaceRoot === '') return '\u0000none'
+  return path.resolve(workspaceRoot)
+}
+
+/**
+ * Create the catalog.
+ *
+ * @param deps - root resolution plus a logger for background failures.
+ * @returns the catalog bound to this plugin instance.
+ */
+export function createAgentCatalog(deps: AgentCatalogDeps): AgentCatalog {
+  const entries = new Map<string, CacheEntry>()
+  const inFlight = new Map<string, Promise<MergedAgents>>()
+
+  /** Scan one workspace from scratch and store the result. */
+  const scan = async (workspaceRoot: string | null): Promise<MergedAgents> => {
+    const specs = deps.roots(workspaceRoot)
+    const cards: AgentCard[] = []
+    const warnings: string[] = []
+    for (const spec of specs) {
+      const result = await scanAgentRoot(spec)
+      cards.push(...result.cards)
+      warnings.push(...result.warnings)
+    }
+    const merged = mergeAgentCards(cards)
+    entries.set(cacheKey(workspaceRoot), {
+      cards: merged.cards,
+      warnings: [...warnings, ...merged.warnings],
+      shadowedCount: merged.shadowedCount,
+      loaded: true,
+    })
+    return merged
+  }
+
+  const refresh = (workspaceRoot: string | null): Promise<MergedAgents> => {
+    const key = cacheKey(workspaceRoot)
+    const running = inFlight.get(key)
+    if (running !== undefined) return running
+    const started = scan(workspaceRoot)
+      .catch((error: unknown) => {
+        deps.warn(`skill-manager: agent scan failed: ${error instanceof Error ? error.message : String(error)}`)
+        const empty: MergedAgents = { cards: [], warnings: [], shadowedCount: 0 }
+        entries.set(key, { ...EMPTY, loaded: true })
+        return empty
+      })
+      .finally(() => {
+        inFlight.delete(key)
+      })
+    inFlight.set(key, started)
+    return started
+  }
+
+  const cardsFor = async (workspaceRoot: string | null): Promise<readonly AgentCard[]> => {
+    const entry = entries.get(cacheKey(workspaceRoot))
+    if (entry?.loaded === true) return entry.cards
+    const merged = await refresh(workspaceRoot)
+    return merged.cards
+  }
+
+  return {
+    cachedFor(workspaceRoot) {
+      const key = cacheKey(workspaceRoot)
+      const entry = entries.get(key)
+      if (entry !== undefined) return entry.cards
+      // Prime the cache so the next assembly has content. Errors are contained
+      // inside `refresh`, and the caller must not be made to wait for them.
+      void refresh(workspaceRoot)
+      return []
+    },
+
+    cardsFor,
+
+    async inspectFor(workspaceRoot) {
+      const entry = entries.get(cacheKey(workspaceRoot))
+      if (entry?.loaded === true) {
+        return { cards: entry.cards, warnings: entry.warnings, shadowedCount: entry.shadowedCount }
+      }
+      return refresh(workspaceRoot)
+    },
+
+    async bodyOf(workspaceRoot, name) {
+      const cards = await cardsFor(workspaceRoot)
+      const card = cards.find((candidate) => candidate.name === name && candidate.shadowedBy === null)
+      if (card === undefined) return undefined
+      const { readFile } = await import('node:fs/promises')
+      const { parseFrontmatter } = await import('../frontmatter/index.js')
+      try {
+        return parseFrontmatter(await readFile(card.path, 'utf8')).body
+      } catch (error) {
+        deps.warn(
+          `skill-manager: cannot read agent body ${card.path}: ${error instanceof Error ? error.message : String(error)}`,
+        )
+        return undefined
+      }
+    },
+
+    invalidate() {
+      entries.clear()
+    },
+  }
+}

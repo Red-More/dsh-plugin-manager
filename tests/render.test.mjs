@@ -15,6 +15,8 @@ import { SkillManagerPanel } from '../src/client/panel.js'
 import { SkillManagerPage } from '../src/client/page.js'
 import { EnablementSplit, applyCommand, rowActions, writesOf } from '../src/client/components/split-button.js'
 import { SkillCard } from '../src/client/components/skill-card.js'
+import { AgentRow } from '../src/client/components/agent-card.js'
+import { AgentsPane } from '../src/client/components/agents-pane.js'
 import { Dialog } from '../src/client/components/dialog.js'
 import { PanelHeader } from '../src/client/components/header.js'
 import { SettingsForm } from '../src/client/components/settings-dialog.js'
@@ -924,4 +926,73 @@ test('the path placeholders read as an example path, not a Windows one', () => {
   // A literal `C:\...` placeholder reads as a real path the user must edit
   // character by character, which is what made it look broken.
   assert.ok(!zh['upload.folderPlaceholder'].includes('C:'))
+})
+
+// ------------------------------------------------------------------ agents
+
+/** One agent card with defaults. */
+function agentCard(overrides = {}) {
+  return {
+    name: 'reviewer',
+    description: 'Reviews a diff for risk.',
+    whenToUse: 'before merging',
+    model: null,
+    tools: [],
+    disallowedTools: [],
+    mcpServers: [],
+    members: [],
+    team: false,
+    disabled: false,
+    path: '/agents/reviewer.md',
+    dir: null,
+    source: 'global-dsh',
+    category: 'global',
+    rank: 400,
+    workspaceRoot: null,
+    shadowedBy: null,
+    bodyWritable: true,
+    bodyBytes: 120,
+    ...overrides,
+  }
+}
+
+test('an agent card shows its routing metadata and does not fetch a body', () => {
+  const html = renderToStaticMarkup(
+    createElement(AgentRow, {
+      card: agentCard({ model: { provider: 'workbuddy', model: 'deepseek-v4-pro' } }),
+      busy: false,
+      tt,
+      delegationReady: true,
+      onPreview: () => {},
+      onEdit: () => {},
+      onCopy: () => {},
+      onDelete: () => {},
+    }),
+  )
+  assert.match(html, /reviewer/)
+  assert.match(html, /Reviews a diff for risk\./)
+  assert.match(html, /before merging/)
+  assert.match(html, /workbuddy/)
+})
+
+test('the agent pane states the three limits up front', () => {
+  const seen = []
+  const api = {
+    agents: async () => {
+      seen.push('agents')
+      return { workspace: '/work/app', cards: [agentCard()], warnings: [], shadowedCount: 0, delegationReady: true }
+    },
+  }
+  const tt2 = (key) => format(key, undefined, zh)
+  const html = renderToStaticMarkup(
+    createElement(AgentsPane, { api, tt: tt2, workspace: '/work/app', revision: 0 }),
+  )
+  assert.match(html, /只在这个角色被委派时注入/)
+  assert.match(html, /不会被强制执行/)
+  assert.match(html, /不是系统提示词/)
+})
+
+test('the agent stylesheet is carried in the panel CSS', () => {
+  assert.match(CSS, /\.dsm-agentPane\{/)
+  assert.match(CSS, /\.dsm-agentNotes\{/)
 })

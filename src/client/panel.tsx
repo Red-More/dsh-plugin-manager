@@ -57,6 +57,14 @@ export interface SkillManagerPanelProps {
    * workspace is in view. The render prop receives the workspace the picker is on.
    */
   readonly mcpContent?: (workspace: string) => ReactNode
+  /**
+   * The agents tab body.
+   *
+   * Passed in for the same reason the MCP body is: the segmented control and the
+   * workspace picker live in this component, so every tab must render through the
+   * one workspace the picker is on rather than fetching its own.
+   */
+  readonly agentContent?: (workspace: string) => ReactNode
   /** Reports the open top entry, so the page knows which tab's dialogs are valid. */
   readonly onTabChange?: (tab: TopTab) => void
   /**
@@ -598,6 +606,8 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
         <div className="dsm-main">
           {topTab === 'mcp' && props.mcpContent !== undefined ? (
             props.mcpContent(workspaceSel)
+          ) : topTab === 'agents' && props.agentContent !== undefined ? (
+            props.agentContent(workspaceSel)
           ) : topTab !== 'skills' ? (
             <>
               <PanelHeader

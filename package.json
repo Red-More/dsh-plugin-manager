@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-manager",
-  "version": "0.5.0",
-  "description": "Skill and MCP manager for DeepSeek Harness: browse every skill by source, install from GitHub, a local folder, or a ZIP archive, add custom MCP servers, and override enablement per workspace.",
+  "version": "0.6.0",
+  "description": "Skill, MCP and agent manager for DeepSeek Harness: browse every skill by source, install from GitHub, a local folder, or a ZIP archive, add custom MCP servers, override enablement per workspace, and manage preset subagents whose prompts are injected only on delegation.",
   "type": "module",
   "license": "MIT",
   "author": "RedMore",
@@ -21,10 +21,14 @@
     "skill-manager",
     "mcp",
     "mcp-server",
-    "cordis"
+    "cordis",
+    "agents",
+    "subagents",
+    "agent-manager"
   ],
   "engines": {
-    "node": ">=20"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "^0.3.0-rc.2"
   },
   "main": "dist/host/index.js",
   "icon": "icon.svg",
@@ -58,22 +62,23 @@
     }
   },
   "peerDependencies": {
-    "react": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
+    "@types/react": "~19.3",
+    "@types/react-dom": "~19.3",
     "esbuild": "^0.25.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.7.3"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "node scripts/build.mjs",
     "build:test": "node scripts/build-tests.mjs",
-    "test": "node scripts/build-tests.mjs && node --test dist-test/unit.test.mjs dist-test/render.test.mjs dist-test/markdown.test.mjs dist-test/detail.test.mjs dist-test/mcp.unit.test.mjs dist-test/mcp.render.test.mjs dist-test/mcp.e2e.test.mjs dist-test/mcp.runtime.test.mjs",
+    "test": "node scripts/build-tests.mjs && node --test dist-test/unit.test.mjs dist-test/render.test.mjs dist-test/markdown.test.mjs dist-test/detail.test.mjs dist-test/mcp.unit.test.mjs dist-test/mcp.render.test.mjs dist-test/mcp.e2e.test.mjs dist-test/mcp.runtime.test.mjs dist-test/agent.test.mjs",
     "verify": "npm run typecheck && npm run build && npm run test"
   }
 }

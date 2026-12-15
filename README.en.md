@@ -47,8 +47,8 @@ The **Skill manager** row sits in the sidebar. Selecting it opens a page in the
 center column:
 
 - **Tabs across the top** separate 拓展 (extensions), MCP, 技能 (skills) and
-  智能体 (agents). 技能 and MCP are implemented; 拓展 and 智能体 are placeholders
-  that say so instead of doing nothing.
+  智能体 (agents). 技能, MCP and 智能体 are implemented; 拓展 is a placeholder
+  that says so instead of doing nothing.
 - **A workspace picker** on the right scopes the page to exactly one workspace.
   There is no "all workspaces" entry: an override belongs to one workspace, and
   a scope that nothing is stored against would silently show another
@@ -330,10 +330,49 @@ effects, so this is what checks the interaction.
   prompt, explicit cleanup) and the decisions behind them (中文).
 - [CHANGELOG.md](CHANGELOG.md) — per-version changes (中文).
 
+## Agents
+
+The **Agents** tab manages preset subagents. A card is a markdown file with
+frontmatter under `.dsh/agents`, `.agents/agents` or `.claude/agents` (workspace
+or global), or the `<name>/AGENT.md` bundle form:
+
+```markdown
+---
+name: reviewer
+description: Reviews code changes and reports risks, gaps and reproducible problems.
+whenToUse: before merging
+model: workbuddy/deepseek-v4-pro
+---
+
+You are a strict code reviewer.
+```
+
+It works differently from the "generate a preset" approach on purpose:
+
+- **The main model sees only the description.** Name, description, when-to-use and
+  a recommended model form a small catalog in the system prompt; the body never
+  enters the main context.
+- **The body is injected only when the role is delegated to.** `delegate_agent`
+  reads the body from disk and sends it as the subagent's **first instruction** in
+  its own session. The tool result carries a name and nothing else.
+- **No preset is created and no profile is written.** The child joins its
+  parent's current composition, so it keeps the parent's tool surface.
+- **A recommended model is a pair** `provider/model`; a bare model name is
+  ignored with a warning instead of guessing a provider.
+
+Three limits are shown at the bottom of the panel: `tools` / `disallowedTools`
+are recorded and **not enforced**; the body is the first instruction and **not a
+system prompt**; `mcpServers` is recorded only. A team card (`team: true` plus
+`members:`) hands the orchestrator member **names** only.
+
+> After changing this plugin, **disable and re-enable** its row: HMR watches the
+> profile and patch files, not the plugin's built artifacts, so the running copy
+> would otherwise stay old.
+
 ## Limitations
 
-- Only the 技能 and MCP tabs are functional. 拓展 and 智能体 are visible entry
-  slots with no behavior yet.
+- 技能, MCP and 智能体 tabs are functional; 拓展 is a visible entry slot with no
+  behavior yet.
 - The preview's **Model** and **Extension** sections show an em dash placeholder:
   a skill is not bound to a model and no third-party bundle can ship skills yet.
   The sections keep their final shape so binding one later is a data change.

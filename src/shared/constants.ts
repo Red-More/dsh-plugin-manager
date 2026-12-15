@@ -10,7 +10,7 @@
 export const API_PREFIX = '/api/dsh-plugin-manager'
 
 /** Plugin version, reported by the health route. */
-export const VERSION = '0.5.0'
+export const VERSION = '0.6.0'
 
 /**
  * Route table. The Host registers these absolute paths; the browser half calls
@@ -43,6 +43,14 @@ export const ROUTES = {
   mcpSetOverride: `${API_PREFIX}/mcp/set-override`,
   mcpProbe: `${API_PREFIX}/mcp/probe`,
   mcpReconnect: `${API_PREFIX}/mcp/reconnect`,
+
+  // The agent module. Cards are markdown role files on disk; the routes under
+  // `/agent*` only read, write and copy them, never execute them.
+  agents: `${API_PREFIX}/agents`,
+  agentRead: `${API_PREFIX}/agent`,
+  agentSave: `${API_PREFIX}/agent-save`,
+  agentDelete: `${API_PREFIX}/agent-delete`,
+  agentCopy: `${API_PREFIX}/agent-copy`,
 } as const
 
 /** A kebab-case skill identity, the only form the harness accepts. */

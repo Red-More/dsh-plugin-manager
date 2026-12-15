@@ -1,0 +1,48 @@
+/**
+ * Public surface of the agent module.
+ *
+ * @module dsh-plugin-manager/host/agents
+ */
+
+export { createAgentCatalog, type AgentCatalog, type AgentCatalogDeps } from './catalog.js'
+export { mergeAgentCards, routableCards, type MergedAgents } from './merge.js'
+export {
+  parseAgentDocument,
+  parseModelRoute,
+  sequenceLooksLost,
+  stringList,
+  type CardOrigin,
+  type ParsedDocument,
+} from './parse-card.js'
+export {
+  AGENT_CATALOG_SECTION,
+  registerAgentCatalogSection,
+  renderCatalog,
+  type CatalogRenderOptions,
+  type CatalogSectionDeps,
+  type PromptAssemblyContext,
+  type SystemPromptFace,
+} from './prompt.js'
+export {
+  resolveAgentRoots,
+  writableRootFor,
+  type AgentRootInput,
+  type AgentRootSpec,
+} from './roots.js'
+export { scanAgentRoot, type AgentScanResult } from './scan.js'
+export {
+  createDelegateTool,
+  renderRoleGuidance,
+  type AgentFace,
+  type DelegateDeps,
+  type DelegateValue,
+  type PromptBlock,
+  type SubagentsFace,
+  type ToolDefinitionFace,
+  type ToolExecFace,
+} from './tool.js'
+export { createAgentStore, type AgentStore, type AgentStoreDeps } from './store.js'
+export {
+  createAgentRoutes,
+  type AgentRouteDeps,
+} from './routes.js'

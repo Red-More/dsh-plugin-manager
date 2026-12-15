@@ -1,91 +1,12 @@
-// src/host/index.ts
-import { homedir } from "node:os";
-import path12 from "node:path";
-
-// src/shared/mcp-constants.ts
-var MCP_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
-var MCP_NAME_MAX = 32;
-function isMcpName(value) {
-  return typeof value === "string" && MCP_NAME_RE.test(value);
-}
-var MCP_OVERRIDE_PREFIX = "mcp:";
-function mcpOverrideKey(name2) {
-  return `${MCP_OVERRIDE_PREFIX}${name2}`;
-}
-var MCP_FILE_NAME = "mcp.json";
-var MCP_FORMAT_VERSION = 1;
-var MCP_FILE_MAX = 1024 * 1024;
-var MCP_BODY_MAX = 128 * 1024;
-var MCP_DESCRIPTION_MAX = 400;
-var MCP_PROBE_LIMITS = {
-  /** Whole-probe budget in milliseconds. */
-  timeoutMs: 2e4,
-  /** Tool-list pages to read. */
-  maxPages: 10,
-  /** Tool names to report. */
-  maxToolNames: 200
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
 };
-function mcpToolPrefix(name2) {
-  return `mcp__${name2}__`;
-}
-
-// src/shared/constants.ts
-var API_PREFIX = "/api/dsh-plugin-manager";
-var VERSION = "0.5.0";
-var ROUTES = {
-  list: `${API_PREFIX}/list`,
-  read: `${API_PREFIX}/read`,
-  browse: `${API_PREFIX}/browse`,
-  workspaces: `${API_PREFIX}/workspaces`,
-  setGlobal: `${API_PREFIX}/set-global`,
-  setOverride: `${API_PREFIX}/set-override`,
-  create: `${API_PREFIX}/create`,
-  update: `${API_PREFIX}/update`,
-  delete: `${API_PREFIX}/delete`,
-  install: `${API_PREFIX}/install`,
-  detect: `${API_PREFIX}/detect`,
-  settings: `${API_PREFIX}/settings`,
-  restore: `${API_PREFIX}/restore`,
-  cleanup: `${API_PREFIX}/cleanup`,
-  health: `${API_PREFIX}/health`,
-  // The custom MCP module. It manages only servers this plugin defined itself:
-  // an official connector has no row here, so nothing under `/mcp` can reach one.
-  mcpList: `${API_PREFIX}/mcp/list`,
-  mcpSave: `${API_PREFIX}/mcp/save`,
-  mcpDelete: `${API_PREFIX}/mcp/delete`,
-  mcpSetGlobal: `${API_PREFIX}/mcp/set-global`,
-  mcpSetOverride: `${API_PREFIX}/mcp/set-override`,
-  mcpProbe: `${API_PREFIX}/mcp/probe`,
-  mcpReconnect: `${API_PREFIX}/mcp/reconnect`
+var __export = (target, all) => {
+  for (var name2 in all)
+    __defProp(target, name2, { get: all[name2], enumerable: true });
 };
-var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-function isSkillName(value) {
-  return typeof value === "string" && SKILL_NAME_RE.test(value);
-}
-var STATE_DIR_NAME = "dsh-plugin-manager";
-var OVERRIDE_FILE_NAME = "overrides.json";
-var SETTINGS_FILE_NAME = "settings.json";
-var OVERRIDE_PROVIDER_NAME = "skill-manager-overrides";
-var OVERRIDE_RANK = 50;
-var JSON_BODY_MAX = 256 * 1024;
-var INSTALL_BODY_MAX = 96 * 1024 * 1024;
-var CONTENT_MAX = 64 * 1024;
-var DESCRIPTION_MAX = 400;
-var FOLDER_INSTALL_LIMITS = { maxFiles: 512, maxBytes: 32 * 1024 * 1024 };
-var ZIP_LIMITS = { maxEntries: 4096, maxTotalBytes: 200 * 1024 * 1024, maxEntryBytes: 32 * 1024 * 1024 };
-var DETECT_MAX_DEPTH = 4;
-var DETECT_SKIP_DIRS = [
-  ".git",
-  ".hg",
-  ".svn",
-  "node_modules",
-  ".trash",
-  "dist",
-  "build",
-  ".next",
-  "target",
-  "vendor"
-];
 
 // src/host/frontmatter/parse.ts
 function isNestedBlock(value) {
@@ -199,10 +120,13 @@ function parseFrontmatter(text2) {
   const body = lines.slice(range.end + 1).join(eol);
   return { data, body, hasFrontmatter: true };
 }
+var init_parse = __esm({
+  "src/host/frontmatter/parse.ts"() {
+    "use strict";
+  }
+});
 
 // src/host/frontmatter/serialize.ts
-var MODEL_INVOCATION_KEY = "disable-model-invocation";
-var USER_INVOCATION_KEY = "user-invocable";
 function parseBoolean(value) {
   if (typeof value === "boolean") return value;
   if (typeof value === "number") return value === 1 ? true : value === 0 ? false : void 0;
@@ -292,6 +216,136 @@ function withModelInvocation(text2, enabled) {
   }
   return lines.join(eol);
 }
+var MODEL_INVOCATION_KEY, USER_INVOCATION_KEY;
+var init_serialize = __esm({
+  "src/host/frontmatter/serialize.ts"() {
+    "use strict";
+    init_parse();
+    MODEL_INVOCATION_KEY = "disable-model-invocation";
+    USER_INVOCATION_KEY = "user-invocable";
+  }
+});
+
+// src/host/frontmatter/index.ts
+var frontmatter_exports = {};
+__export(frontmatter_exports, {
+  MODEL_INVOCATION_KEY: () => MODEL_INVOCATION_KEY,
+  USER_INVOCATION_KEY: () => USER_INVOCATION_KEY,
+  invocationOf: () => invocationOf,
+  isNestedBlock: () => isNestedBlock,
+  parseBoolean: () => parseBoolean,
+  parseFrontmatter: () => parseFrontmatter,
+  parseYamlBlock: () => parseYamlBlock,
+  serializeFrontmatter: () => serializeFrontmatter,
+  splitKeyValue: () => splitKeyValue,
+  withModelInvocation: () => withModelInvocation
+});
+var init_frontmatter = __esm({
+  "src/host/frontmatter/index.ts"() {
+    "use strict";
+    init_parse();
+    init_serialize();
+  }
+});
+
+// src/host/index.ts
+import { homedir as homedir2 } from "node:os";
+import path18 from "node:path";
+
+// src/shared/mcp-constants.ts
+var MCP_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
+var MCP_NAME_MAX = 32;
+function isMcpName(value) {
+  return typeof value === "string" && MCP_NAME_RE.test(value);
+}
+var MCP_OVERRIDE_PREFIX = "mcp:";
+function mcpOverrideKey(name2) {
+  return `${MCP_OVERRIDE_PREFIX}${name2}`;
+}
+var MCP_FILE_NAME = "mcp.json";
+var MCP_FORMAT_VERSION = 1;
+var MCP_FILE_MAX = 1024 * 1024;
+var MCP_BODY_MAX = 128 * 1024;
+var MCP_DESCRIPTION_MAX = 400;
+var MCP_PROBE_LIMITS = {
+  /** Whole-probe budget in milliseconds. */
+  timeoutMs: 2e4,
+  /** Tool-list pages to read. */
+  maxPages: 10,
+  /** Tool names to report. */
+  maxToolNames: 200
+};
+function mcpToolPrefix(name2) {
+  return `mcp__${name2}__`;
+}
+
+// src/shared/constants.ts
+var API_PREFIX = "/api/dsh-plugin-manager";
+var VERSION = "0.6.0";
+var ROUTES = {
+  list: `${API_PREFIX}/list`,
+  read: `${API_PREFIX}/read`,
+  browse: `${API_PREFIX}/browse`,
+  workspaces: `${API_PREFIX}/workspaces`,
+  setGlobal: `${API_PREFIX}/set-global`,
+  setOverride: `${API_PREFIX}/set-override`,
+  create: `${API_PREFIX}/create`,
+  update: `${API_PREFIX}/update`,
+  delete: `${API_PREFIX}/delete`,
+  install: `${API_PREFIX}/install`,
+  detect: `${API_PREFIX}/detect`,
+  settings: `${API_PREFIX}/settings`,
+  restore: `${API_PREFIX}/restore`,
+  cleanup: `${API_PREFIX}/cleanup`,
+  health: `${API_PREFIX}/health`,
+  // The custom MCP module. It manages only servers this plugin defined itself:
+  // an official connector has no row here, so nothing under `/mcp` can reach one.
+  mcpList: `${API_PREFIX}/mcp/list`,
+  mcpSave: `${API_PREFIX}/mcp/save`,
+  mcpDelete: `${API_PREFIX}/mcp/delete`,
+  mcpSetGlobal: `${API_PREFIX}/mcp/set-global`,
+  mcpSetOverride: `${API_PREFIX}/mcp/set-override`,
+  mcpProbe: `${API_PREFIX}/mcp/probe`,
+  mcpReconnect: `${API_PREFIX}/mcp/reconnect`,
+  // The agent module. Cards are markdown role files on disk; the routes under
+  // `/agent*` only read, write and copy them, never execute them.
+  agents: `${API_PREFIX}/agents`,
+  agentRead: `${API_PREFIX}/agent`,
+  agentSave: `${API_PREFIX}/agent-save`,
+  agentDelete: `${API_PREFIX}/agent-delete`,
+  agentCopy: `${API_PREFIX}/agent-copy`
+};
+var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function isSkillName(value) {
+  return typeof value === "string" && SKILL_NAME_RE.test(value);
+}
+var STATE_DIR_NAME = "dsh-plugin-manager";
+var OVERRIDE_FILE_NAME = "overrides.json";
+var SETTINGS_FILE_NAME = "settings.json";
+var OVERRIDE_PROVIDER_NAME = "skill-manager-overrides";
+var OVERRIDE_RANK = 50;
+var JSON_BODY_MAX = 256 * 1024;
+var INSTALL_BODY_MAX = 96 * 1024 * 1024;
+var CONTENT_MAX = 64 * 1024;
+var DESCRIPTION_MAX = 400;
+var FOLDER_INSTALL_LIMITS = { maxFiles: 512, maxBytes: 32 * 1024 * 1024 };
+var ZIP_LIMITS = { maxEntries: 4096, maxTotalBytes: 200 * 1024 * 1024, maxEntryBytes: 32 * 1024 * 1024 };
+var DETECT_MAX_DEPTH = 4;
+var DETECT_SKIP_DIRS = [
+  ".git",
+  ".hg",
+  ".svn",
+  "node_modules",
+  ".trash",
+  "dist",
+  "build",
+  ".next",
+  "target",
+  "vendor"
+];
+
+// src/host/index.ts
+init_frontmatter();
 
 // src/host/catalog.ts
 import { stat as stat3 } from "node:fs/promises";
@@ -446,11 +500,11 @@ function resolveRoots(input) {
 }
 async function resolveProjectRoot(workspaceRoot) {
   if (typeof workspaceRoot !== "string" || workspaceRoot === "") return "";
-  const { stat: stat10 } = await import("node:fs/promises");
+  const { stat: stat11 } = await import("node:fs/promises");
   const start = path.resolve(workspaceRoot);
   const exists = async (candidate) => {
     try {
-      await stat10(candidate);
+      await stat11(candidate);
       return true;
     } catch {
       return false;
@@ -469,6 +523,7 @@ async function resolveProjectRoot(workspaceRoot) {
 // src/host/scan/scan-root.ts
 import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import path2 from "node:path";
+init_frontmatter();
 var SKILL_FILE = "SKILL.md";
 var SCAN_CONCURRENCY = 24;
 function oneLine(value) {
@@ -1312,7 +1367,7 @@ function registerOverrideProvider(ctx, options) {
   };
 }
 async function findInstructionFile(workspaceRoot, name2, homes) {
-  const { stat: stat10 } = await import("node:fs/promises");
+  const { stat: stat11 } = await import("node:fs/promises");
   const roots = [
     path6.join(workspaceRoot, ".dsh", "skills"),
     path6.join(workspaceRoot, ".agents", "skills"),
@@ -1320,7 +1375,7 @@ async function findInstructionFile(workspaceRoot, name2, homes) {
   ];
   for (const root of roots) {
     for (const candidate of [path6.join(root, name2, "SKILL.md"), path6.join(root, `${name2}.md`)]) {
-      const info = await stat10(candidate).catch(() => void 0);
+      const info = await stat11(candidate).catch(() => void 0);
       if (info?.isFile() === true) return candidate;
     }
   }
@@ -1345,6 +1400,12 @@ function optionalService(context, name2, probe) {
   } catch {
   }
   return void 0;
+}
+function getSystemPrompt(context) {
+  return optionalService(context, "systemPrompt", (service) => {
+    const face = service;
+    return typeof face.section === "function" && typeof face.getSectionOrder === "function";
+  });
 }
 function getMcpClientHost(context) {
   return optionalService(context, "mcpClientHost", (service) => {
@@ -2737,10 +2798,879 @@ function visibleOf(record, workspaceRoot, override, paused) {
   return record.enabled;
 }
 
-// src/host/routes/index.ts
-import { existsSync } from "node:fs";
-import { mkdir as mkdir3, readFile as readFile5, readdir as readdir4, rename as rename2, rm as rm2, stat as stat8, writeFile as writeFile2 } from "node:fs/promises";
+// src/host/agents/catalog.ts
 import path10 from "node:path";
+
+// src/host/agents/merge.ts
+function mergeAgentCards(rows) {
+  const ordered = [...rows].sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    const byPath = a.path.localeCompare(b.path);
+    return byPath === 0 ? a.name.localeCompare(b.name) : byPath;
+  });
+  const winner = /* @__PURE__ */ new Map();
+  const cards = [];
+  let shadowedCount = 0;
+  for (const row of ordered) {
+    const held = winner.get(row.name);
+    if (held === void 0) {
+      winner.set(row.name, row);
+      cards.push(row);
+      continue;
+    }
+    if (held.disabled && !row.disabled) {
+      winner.set(row.name, row);
+      const previous = cards.indexOf(held);
+      if (previous !== -1) {
+        cards[previous] = { ...held, shadowedBy: row.source };
+        shadowedCount += 1;
+      }
+      cards.push(row);
+      continue;
+    }
+    cards.push({ ...row, shadowedBy: held.source });
+    shadowedCount += 1;
+  }
+  const live = cards.filter((card) => card.shadowedBy === null);
+  const liveNames = new Set(live.map((card) => card.name));
+  const warnings = [];
+  for (const card of live) {
+    if (!card.team) continue;
+    for (const member of card.members) {
+      if (liveNames.has(member)) continue;
+      warnings.push(`Team "${card.name}" names member "${member}", which no visible card defines`);
+    }
+  }
+  cards.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+  return { cards, warnings, shadowedCount };
+}
+
+// src/host/agents/scan.ts
+import { readdir as readdir2, readFile as readFile4, stat as stat6 } from "node:fs/promises";
+import path9 from "node:path";
+
+// src/shared/agent-constants.ts
+var AGENT_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function isAgentName(value) {
+  return typeof value === "string" && AGENT_NAME_RE.test(value);
+}
+var AGENT_FILE = "AGENT.md";
+var AGENT_BODY_MAX = 64 * 1024;
+var AGENTS_PROMPT_MAX_CHARS = 4e3;
+var AGENT_ROUTING_DESCRIPTION_MAX = 160;
+var DELEGATE_TOOL_NAME = "delegate_agent";
+
+// src/host/agents/parse-card.ts
+import path8 from "node:path";
+init_frontmatter();
+init_serialize();
+function oneLine3(value) {
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/g, " ").trim();
+}
+function truncate2(value, limit) {
+  if (value.length <= limit) return value;
+  return `${value.slice(0, Math.max(0, limit - 3))}...`;
+}
+function stringList(value) {
+  if (typeof value === "string") {
+    return value.split(",").map((item) => item.trim()).filter((item) => item !== "");
+  }
+  if (typeof value === "number" || typeof value === "boolean") return [String(value)];
+  if (isNestedBlock(value)) {
+    return value._block.map(([key]) => key.trim()).filter((key) => key !== "");
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter((item) => item !== "");
+  }
+  return [];
+}
+function sequenceLooksLost(text2, field) {
+  const lines = text2.split(/\r?\n/);
+  const keyPattern = new RegExp(`^${field}\\s*:\\s*$`);
+  for (let index = 0; index < lines.length; index += 1) {
+    if (!keyPattern.test(lines[index])) continue;
+    for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
+      const next = lines[cursor];
+      if (next.trim() === "" || next.trim().startsWith("#")) continue;
+      return /^\s*-\s/.test(next);
+    }
+    return false;
+  }
+  return false;
+}
+function parseModelRoute(raw) {
+  const text2 = oneLine3(raw);
+  if (text2 === "") return { route: null, warning: null };
+  const slash = text2.indexOf("/");
+  if (slash === -1) {
+    return {
+      route: null,
+      warning: `model "${text2}" names no provider; write it as provider/model or omit it to follow the delegating agent`
+    };
+  }
+  const provider = text2.slice(0, slash).trim();
+  const model = text2.slice(slash + 1).trim();
+  if (provider === "" || model === "") {
+    return { route: null, warning: `model "${text2}" is missing half of its provider/model pair, so it was ignored` };
+  }
+  return { route: { provider, model }, warning: null };
+}
+function formatModelRoute(route) {
+  return route === null ? "" : `${route.provider}/${route.model}`;
+}
+function isBundleFile(absolutePath) {
+  return path8.basename(absolutePath).toLowerCase() === AGENT_FILE.toLowerCase();
+}
+function deriveName(absolutePath) {
+  if (isBundleFile(absolutePath)) return path8.basename(path8.dirname(absolutePath));
+  return path8.basename(absolutePath).replace(/\.md$/i, "");
+}
+function deriveDir(absolutePath) {
+  return isBundleFile(absolutePath) ? path8.dirname(absolutePath) : null;
+}
+function parseAgentDocument(absolutePath, text2, origin) {
+  const parsed = parseFrontmatter(text2);
+  const declaredName = oneLine3(parsed.data["name"]);
+  if (declaredName !== "" && !isAgentName(declaredName)) {
+    return { skipped: `Skipping ${absolutePath}: "${declaredName}" is not a valid kebab-case agent name` };
+  }
+  const name2 = declaredName === "" ? deriveName(absolutePath) : declaredName;
+  if (!isAgentName(name2)) {
+    return { skipped: `Skipping ${absolutePath}: cannot derive a kebab-case agent name from its path` };
+  }
+  const description = oneLine3(parsed.data["description"]);
+  if (description === "") {
+    return { skipped: `Skipping ${absolutePath}: frontmatter description is missing or empty` };
+  }
+  const body = parsed.body.trim();
+  if (body === "") return { skipped: `Skipping ${absolutePath}: the prompt body is empty` };
+  const warnings = [];
+  const model = parseModelRoute(parsed.data["model"]);
+  if (model.warning !== null) warnings.push(`${absolutePath}: ${model.warning}`);
+  const team = parseBoolean(parsed.data["team"]) === true;
+  const disabled = parseBoolean(parsed.data["disabled"]) === true;
+  const whenToUse = oneLine3(parsed.data["whenToUse"]);
+  const listOf = (field) => {
+    const value = stringList(parsed.data[field]);
+    if (value.length === 0 && sequenceLooksLost(text2, field)) {
+      warnings.push(
+        `${absolutePath}: "${field}" was written as a YAML list, which is not supported; write one comma-separated line`
+      );
+    }
+    return value;
+  };
+  const card = {
+    name: name2,
+    // Only the routing prefix reaches the model; the panel shows the full text
+    // from the document itself.
+    description: truncate2(description, AGENT_ROUTING_DESCRIPTION_MAX),
+    whenToUse: whenToUse === "" ? null : truncate2(whenToUse, AGENT_ROUTING_DESCRIPTION_MAX),
+    model: model.route,
+    tools: listOf("tools"),
+    disallowedTools: listOf("disallowedTools"),
+    mcpServers: listOf("mcpServers"),
+    members: team ? listOf("members") : [],
+    team,
+    disabled,
+    path: absolutePath,
+    dir: deriveDir(absolutePath),
+    source: origin.source,
+    category: origin.category,
+    rank: origin.rank,
+    workspaceRoot: origin.workspaceRoot,
+    shadowedBy: null,
+    bodyWritable: origin.writable,
+    // Counted from the parsed body rather than the file, so the panel's estimate
+    // describes what would actually be injected into a child.
+    bodyBytes: Buffer.byteLength(body, "utf8")
+  };
+  return { card, warnings };
+}
+
+// src/host/agents/scan.ts
+var SCAN_CONCURRENCY2 = 24;
+function describeError2(error) {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+function isMissing4(error) {
+  return typeof error === "object" && error !== null && error.code === "ENOENT";
+}
+async function isDirectory3(absolute) {
+  try {
+    return (await stat6(absolute)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+async function readCard(absolute, spec) {
+  let text2;
+  try {
+    text2 = await readFile4(absolute, "utf8");
+  } catch (error) {
+    return { cards: [], warnings: [`Cannot read ${absolute}: ${describeError2(error)}`] };
+  }
+  const parsed = parseAgentDocument(absolute, text2, {
+    source: spec.source,
+    category: spec.category,
+    rank: spec.rank,
+    workspaceRoot: spec.workspaceRoot,
+    writable: spec.writable
+  });
+  if ("skipped" in parsed) return { cards: [], warnings: [parsed.skipped] };
+  return { cards: [parsed.card], warnings: [...parsed.warnings] };
+}
+async function scanEntry2(spec, entry) {
+  if (entry.name.startsWith(".")) return void 0;
+  const absolute = path9.join(spec.root, entry.name);
+  try {
+    if (entry.isDirectory() || entry.isSymbolicLink()) {
+      if (!await isDirectory3(absolute)) return void 0;
+      const cardPath = path9.join(absolute, AGENT_FILE);
+      const info = await stat6(cardPath).catch(() => void 0);
+      if (info === void 0 || !info.isFile()) return void 0;
+      return await readCard(cardPath, spec);
+    }
+    if (entry.isFile() && /\.md$/i.test(entry.name)) {
+      if (entry.name.toLowerCase() === AGENT_FILE.toLowerCase()) return void 0;
+      const bare = entry.name.replace(/\.md$/i, "");
+      if (!isAgentName(bare)) {
+        return { cards: [], warnings: [`Skipping ${absolute}: "${bare}" is not a valid kebab-case agent name`] };
+      }
+      return await readCard(absolute, spec);
+    }
+    return void 0;
+  } catch (error) {
+    return { cards: [], warnings: [`Cannot scan ${absolute}: ${describeError2(error)}`] };
+  }
+}
+async function scanAgentRoot(spec) {
+  const cards = [];
+  const warnings = [];
+  let entries;
+  try {
+    entries = await readdir2(spec.root, { withFileTypes: true });
+  } catch (error) {
+    if (!isMissing4(error)) warnings.push(`Cannot read agent root ${spec.root}: ${describeError2(error)}`);
+    return { cards, warnings };
+  }
+  const results = new Array(entries.length);
+  let cursor = 0;
+  const worker = async () => {
+    for (; ; ) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= entries.length) return;
+      const entry = entries[index];
+      if (entry === void 0) continue;
+      results[index] = await scanEntry2(spec, entry);
+    }
+  };
+  const workers = Math.min(SCAN_CONCURRENCY2, entries.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  for (const result of results) {
+    if (result === void 0) continue;
+    cards.push(...result.cards);
+    warnings.push(...result.warnings);
+  }
+  return { cards, warnings };
+}
+
+// src/host/agents/catalog.ts
+var EMPTY = { cards: [], warnings: [], shadowedCount: 0, loaded: false };
+function cacheKey(workspaceRoot) {
+  if (workspaceRoot === null || workspaceRoot === "") return "\0none";
+  return path10.resolve(workspaceRoot);
+}
+function createAgentCatalog(deps) {
+  const entries = /* @__PURE__ */ new Map();
+  const inFlight = /* @__PURE__ */ new Map();
+  const scan = async (workspaceRoot) => {
+    const specs = deps.roots(workspaceRoot);
+    const cards = [];
+    const warnings = [];
+    for (const spec of specs) {
+      const result = await scanAgentRoot(spec);
+      cards.push(...result.cards);
+      warnings.push(...result.warnings);
+    }
+    const merged = mergeAgentCards(cards);
+    entries.set(cacheKey(workspaceRoot), {
+      cards: merged.cards,
+      warnings: [...warnings, ...merged.warnings],
+      shadowedCount: merged.shadowedCount,
+      loaded: true
+    });
+    return merged;
+  };
+  const refresh = (workspaceRoot) => {
+    const key = cacheKey(workspaceRoot);
+    const running = inFlight.get(key);
+    if (running !== void 0) return running;
+    const started = scan(workspaceRoot).catch((error) => {
+      deps.warn(`skill-manager: agent scan failed: ${error instanceof Error ? error.message : String(error)}`);
+      const empty = { cards: [], warnings: [], shadowedCount: 0 };
+      entries.set(key, { ...EMPTY, loaded: true });
+      return empty;
+    }).finally(() => {
+      inFlight.delete(key);
+    });
+    inFlight.set(key, started);
+    return started;
+  };
+  const cardsFor = async (workspaceRoot) => {
+    const entry = entries.get(cacheKey(workspaceRoot));
+    if (entry?.loaded === true) return entry.cards;
+    const merged = await refresh(workspaceRoot);
+    return merged.cards;
+  };
+  return {
+    cachedFor(workspaceRoot) {
+      const key = cacheKey(workspaceRoot);
+      const entry = entries.get(key);
+      if (entry !== void 0) return entry.cards;
+      void refresh(workspaceRoot);
+      return [];
+    },
+    cardsFor,
+    async inspectFor(workspaceRoot) {
+      const entry = entries.get(cacheKey(workspaceRoot));
+      if (entry?.loaded === true) {
+        return { cards: entry.cards, warnings: entry.warnings, shadowedCount: entry.shadowedCount };
+      }
+      return refresh(workspaceRoot);
+    },
+    async bodyOf(workspaceRoot, name2) {
+      const cards = await cardsFor(workspaceRoot);
+      const card = cards.find((candidate) => candidate.name === name2 && candidate.shadowedBy === null);
+      if (card === void 0) return void 0;
+      const { readFile: readFile9 } = await import("node:fs/promises");
+      const { parseFrontmatter: parseFrontmatter2 } = await Promise.resolve().then(() => (init_frontmatter(), frontmatter_exports));
+      try {
+        return parseFrontmatter2(await readFile9(card.path, "utf8")).body;
+      } catch (error) {
+        deps.warn(
+          `skill-manager: cannot read agent body ${card.path}: ${error instanceof Error ? error.message : String(error)}`
+        );
+        return void 0;
+      }
+    },
+    invalidate() {
+      entries.clear();
+    }
+  };
+}
+
+// src/host/agents/prompt.ts
+var AGENT_CATALOG_SECTION = "plugin-manager:agent-catalog";
+function routeLabel(route) {
+  return `${route.provider}/${route.model}`;
+}
+function trimStop(value) {
+  return value.replace(/[。．.]+$/u, "").trim();
+}
+function renderLine(card, options) {
+  const parts = [trimStop(card.description)];
+  const whenToUse = card.whenToUse === null ? "" : trimStop(card.whenToUse);
+  if (whenToUse !== "") parts.push(whenToUse);
+  if (card.team) {
+    const members = card.members.length === 0 ? "\uFF08\u672A\u58F0\u660E\u6210\u5458\uFF09" : `\u6210\u5458\uFF1A${card.members.join("\u3001")}`;
+    parts.push(`\u56E2\u961F\uFF0C${members}`);
+  }
+  const recommended = card.model;
+  const current = options.currentRoute ?? null;
+  const sameRoute = recommended !== null && current !== null && recommended.provider === current.provider && recommended.model === current.model;
+  if (recommended !== null && !sameRoute) parts.push(`\u63A8\u8350\u6A21\u578B\uFF1A${routeLabel(recommended)}`);
+  return `- \`${card.name}\` \u2014 ${parts.join("\u3002")}`;
+}
+function renderCatalog(cards, options = {}) {
+  const maxChars = options.maxChars ?? AGENTS_PROMPT_MAX_CHARS;
+  const usable = cards.filter((card) => card.shadowedBy === null && !card.disabled).slice().sort((left, right) => left.name.localeCompare(right.name));
+  if (usable.length === 0) return "";
+  const header = `\u53EF\u7528\u5B50\u667A\u80FD\u4F53\uFF08\u7528 \`${DELEGATE_TOOL_NAME}\` \u7684 \`agent\` \u53C2\u6570\u6307\u5B9A\u4E0B\u5217\u540D\u5B57\uFF09\uFF1A`;
+  const lines = [header];
+  let budget = maxChars - header.length;
+  let omitted = 0;
+  for (let index = 0; index < usable.length; index += 1) {
+    const line = renderLine(usable[index], options);
+    const reserve = index === usable.length - 1 ? 0 : 40;
+    if (line.length + 1 + reserve > budget) {
+      omitted = usable.length - index;
+      break;
+    }
+    lines.push(line);
+    budget -= line.length + 1;
+  }
+  if (omitted > 0) lines.push(`\uFF08\u53E6\u6709 ${omitted} \u4E2A\u672A\u5217\u51FA\uFF09`);
+  return lines.join("\n");
+}
+function registerAgentCatalogSection(systemPrompt, deps) {
+  return systemPrompt.section({
+    name: AGENT_CATALOG_SECTION,
+    order: systemPrompt.getSectionOrder("TOOL_SUBAGENT"),
+    text: (context) => {
+      const agent = context?.agent;
+      const depth = agent?.session.header.delegationDepth ?? 0;
+      if (deps.maxDepth !== void 0 && depth >= deps.maxDepth) return "";
+      const workspace = agent === void 0 ? null : deps.workspaceOf(context);
+      const cards = deps.cachedFor(workspace ?? deps.fallbackWorkspace());
+      const current = agent?.model.current() ?? null;
+      return renderCatalog(cards, {
+        maxChars: deps.maxChars,
+        currentRoute: current === null ? null : { provider: current.provider, model: current.model }
+      });
+    }
+  });
+}
+
+// src/host/agents/roots.ts
+import { homedir } from "node:os";
+import path11 from "node:path";
+
+// src/shared/agent-types.ts
+var AGENT_SOURCE_RANK = {
+  "workspace-dsh": 100,
+  "workspace-agents": 200,
+  "workspace-claude": 220,
+  custom: 300,
+  "global-dsh": 400,
+  "global-agents": 500,
+  "global-claude": 520
+};
+var AGENT_SOURCE_CATEGORY = {
+  "workspace-dsh": "workspace",
+  "workspace-agents": "workspace",
+  "workspace-claude": "workspace",
+  custom: "global",
+  "global-dsh": "global",
+  "global-agents": "global",
+  "global-claude": "global"
+};
+
+// src/host/agents/roots.ts
+function makeSpec2(source, root, workspaceRoot, writable) {
+  return {
+    source,
+    category: AGENT_SOURCE_CATEGORY[source],
+    rank: AGENT_SOURCE_RANK[source],
+    root: path11.resolve(root),
+    workspaceRoot,
+    writable
+  };
+}
+function resolveAgentRoots(input) {
+  const specs = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (spec) => {
+    const key = `${spec.source}\0${spec.root}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    specs.push(spec);
+  };
+  const claudeHome = input.claudeHome === void 0 ? path11.join(homedir(), ".claude") : input.claudeHome;
+  if (input.workspaceRoot !== null && input.workspaceRoot !== "") {
+    push(makeSpec2("workspace-dsh", path11.join(input.workspaceRoot, ".dsh", "agents"), input.workspaceRoot, true));
+    push(makeSpec2("workspace-agents", path11.join(input.workspaceRoot, ".agents", "agents"), input.workspaceRoot, true));
+    push(makeSpec2("workspace-claude", path11.join(input.workspaceRoot, ".claude", "agents"), input.workspaceRoot, false));
+  }
+  for (const dir of input.customAgentDirs) {
+    if (typeof dir !== "string" || dir.trim() === "") continue;
+    push(makeSpec2("custom", dir.trim(), null, false));
+  }
+  if (input.dshHome !== null && input.dshHome !== "") {
+    push(makeSpec2("global-dsh", path11.join(input.dshHome, "agents"), null, true));
+  }
+  if (input.agentsHome !== null && input.agentsHome !== "") {
+    push(makeSpec2("global-agents", path11.join(input.agentsHome, "agents"), null, true));
+  }
+  if (claudeHome !== null && claudeHome !== "") {
+    push(makeSpec2("global-claude", path11.join(claudeHome, "agents"), null, false));
+  }
+  specs.sort((a, b) => a.rank - b.rank || a.root.localeCompare(b.root));
+  return specs;
+}
+function writableRootFor(scope, input) {
+  if (scope === "workspace") {
+    if (input.workspaceRoot === null || input.workspaceRoot === "") return null;
+    return path11.join(input.workspaceRoot, ".dsh", "agents");
+  }
+  if (input.dshHome === null || input.dshHome === "") return null;
+  return path11.join(input.dshHome, "agents");
+}
+
+// src/host/agents/tool.ts
+function stringProperty(description) {
+  return { type: "string", description };
+}
+function delegateParametersSchema() {
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      agent: stringProperty("\u9884\u7F6E\u89D2\u8272\u7684\u540D\u5B57\uFF0C\u53D6\u81EA\u7CFB\u7EDF\u63D0\u793A\u91CC\u5217\u51FA\u7684\u53EF\u7528\u5B50\u667A\u80FD\u4F53\u3002"),
+      task: stringProperty("\u4EA4\u7ED9\u8FD9\u4E2A\u89D2\u8272\u7684\u5B8C\u6574\u4EFB\u52A1\u3002\u5B83\u770B\u4E0D\u5230\u672C\u4F1A\u8BDD\uFF0C\u6240\u4EE5\u8981\u5199\u5168\u3002"),
+      description: stringProperty("\u7528\u4E8E\u754C\u9762\u663E\u793A\u7684\u7B80\u77ED\u6807\u9898\uFF0C\u7528\u6237\u5F53\u524D\u8BF7\u6C42\u7684\u8BED\u8A00\uFF0C3\u20135 \u4E2A\u8BCD\u3002")
+    },
+    required: ["agent", "task"]
+  };
+}
+function delegateOutputSchema() {
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      kind: { type: "string", const: "activation" },
+      name: { type: "string" }
+    },
+    required: ["kind", "name"]
+  };
+}
+function readArgs(raw) {
+  if (typeof raw !== "object" || raw === null) return {};
+  const record = raw;
+  return {
+    ...typeof record["agent"] === "string" ? { agent: record["agent"] } : {},
+    ...typeof record["task"] === "string" ? { task: record["task"] } : {},
+    ...typeof record["description"] === "string" ? { description: record["description"] } : {}
+  };
+}
+function renderRoleGuidance(card, body, canDelegate) {
+  const lines = [
+    `\u4F60\u73B0\u5728\u626E\u6F14\u9884\u7F6E\u5B50\u667A\u80FD\u4F53\u89D2\u8272\u300C${card.name}\u300D\u3002`,
+    "\u4F60\u62E5\u6709\u4E0E\u4E3B\u4F1A\u8BDD\u76F8\u540C\u7684\u5DE5\u5177\u96C6\uFF1B\u6309\u89D2\u8272\u804C\u8D23\u4F7F\u7528\u5B83\u4EEC\u3002",
+    "\u4F60\u4E0D\u80FD\u5411\u7528\u6237\u76F4\u63A5\u63D0\u95EE\u2014\u2014\u628A\u9700\u8981\u6F84\u6E05\u7684\u70B9\u5199\u8FDB\u6700\u7EC8\u56DE\u7B54\u3002"
+  ];
+  if (card.team) {
+    const members = card.members.length === 0 ? "\uFF08\u672A\u58F0\u660E\u6210\u5458\uFF09" : card.members.join("\u3001");
+    lines.push(
+      canDelegate ? `\u8FD9\u662F\u4E00\u4E2A\u56E2\u961F\u89D2\u8272\uFF0C\u6210\u5458\uFF1A${members}\u3002\u4F60\u53EF\u4EE5\u7528 \`${DELEGATE_TOOL_NAME}\` \u628A\u5DE5\u4F5C\u5206\u6D3E\u7ED9\u6210\u5458\u3002` : `\u8FD9\u662F\u4E00\u4E2A\u56E2\u961F\u89D2\u8272\uFF0C\u6210\u5458\uFF1A${members}\u3002\u4F46\u5F53\u524D\u59D4\u6D3E\u6DF1\u5EA6\u5DF2\u5230\u4E0A\u9650\uFF0C\u65E0\u6CD5\u518D\u5206\u6D3E\u6210\u5458\u2014\u2014\u8BF7\u81EA\u5DF1\u5B8C\u6210\u5168\u90E8\u5DE5\u4F5C\uFF0C\u5E76\u5728\u7ED3\u8BBA\u91CC\u8BF4\u660E\u672C\u5E94\u7531\u8C01\u627F\u62C5\u3002`
+    );
+  }
+  lines.push(
+    "",
+    "---",
+    card.description,
+    ...card.whenToUse === null ? [] : ["", `\u9002\u7528\u573A\u666F\uFF1A${card.whenToUse}`],
+    "",
+    body,
+    "---",
+    "",
+    "\u4EE5\u4E0A\u662F\u672C\u89D2\u8272\u7684\u804C\u8D23\u8BF4\u660E\u3002\u4E0B\u9762\u662F\u88AB\u5206\u914D\u7684\u4EFB\u52A1\u3002",
+    "",
+    "\u7ED3\u675F\u65F6\u8BF7\u7528\u4E0D\u8D85\u8FC7 300 \u5B57\u7ED9\u51FA\uFF1A\u7ED3\u8BBA / \u5173\u952E\u8BC1\u636E / \u672A\u5B8C\u6210\u9879\u3002",
+    "\u4E3B\u4F1A\u8BDD\u53EA\u4F1A\u770B\u5230\u8FD9\u6BB5\u6587\u5B57\uFF0C\u770B\u4E0D\u5230\u4F60\u7684\u5DE5\u5177\u8F93\u51FA\u548C\u63A8\u7406\u8FC7\u7A0B\u3002"
+  );
+  return lines.join("\n");
+}
+function isDuplicateName(error) {
+  if (typeof error !== "object" || error === null) return false;
+  const code = error.code;
+  return code === "DUPLICATE_AGENT_NAME";
+}
+function createDelegateTool(deps) {
+  const provider = deps.providerName ?? "spawn";
+  const definition = {
+    name: DELEGATE_TOOL_NAME,
+    host: "independent",
+    isConcurrencySafe: () => true,
+    description: "\u628A\u4E00\u4E2A\u4EFB\u52A1\u59D4\u6D3E\u7ED9\u4E00\u4E2A\u9884\u7F6E\u5B50\u667A\u80FD\u4F53\u89D2\u8272\u3002\u5B50\u667A\u80FD\u4F53\u770B\u4E0D\u5230\u672C\u4F1A\u8BDD\uFF0C\u56E0\u6B64 task \u5FC5\u987B\u81EA\u5305\u542B\u3002\u6BCF\u4E2A\u89D2\u8272\u7684\u4E13\u957F\u5199\u5728\u5B83\u7684\u63CF\u8FF0\u91CC\uFF1B\u89D2\u8272\u7684\u4E13\u5C5E\u6307\u4EE4\u4F1A\u81EA\u52A8\u6CE8\u5165\u5B50\u667A\u80FD\u4F53\u7684\u4E0A\u4E0B\u6587\uFF0C\u4F60\u4E0D\u9700\u8981\u4E5F\u4E0D\u5E94\u8BE5\u590D\u8FF0\u5B83\u4EEC\u3002\u8C03\u7528\u7ACB\u5373\u8FD4\u56DE\uFF0C\u5B50\u667A\u80FD\u4F53\u5728\u540E\u53F0\u5DE5\u4F5C\uFF0C\u7ED3\u675F\u65F6\u4F60\u4F1A\u6536\u5230\u5305\u542B\u5176\u6700\u7EC8\u56DE\u7B54\u7684\u5B8C\u6210\u901A\u77E5\u3002",
+    parameters: delegateParametersSchema(),
+    output: {
+      schema: delegateOutputSchema(),
+      render: (_args, value) => {
+        const name2 = value.name;
+        return [{ type: "text", text: `started subagent ${name2}` }];
+      },
+      presentationMeta: (_args, value) => ({
+        kind: value.kind,
+        name: value.name
+      })
+    },
+    async execute(rawArgs, exec) {
+      const args = readArgs(rawArgs);
+      const parent = exec.agent;
+      if (parent === void 0) throw new Error(`\`${DELEGATE_TOOL_NAME}\` \u9700\u8981\u4E00\u4E2A\u8C03\u7528\u5B83\u7684 Agent`);
+      const requested = args.agent?.trim() ?? "";
+      if (requested === "") throw new Error(`\`${DELEGATE_TOOL_NAME}\` \u9700\u8981\u4E00\u4E2A \`agent\` \u540D\u5B57`);
+      if (!isAgentName(requested)) throw new Error(`"${requested}" \u4E0D\u662F\u5408\u6CD5\u7684\u5B50\u667A\u80FD\u4F53\u540D\u5B57`);
+      const task = args.task?.trim() ?? "";
+      if (task === "") throw new Error(`\`${DELEGATE_TOOL_NAME}\` \u9700\u8981\u4E00\u4E2A \`task\` \u4EFB\u52A1\u63CF\u8FF0`);
+      const workspace = deps.workspaceFor(exec) ?? deps.fallbackWorkspace();
+      const cards = await deps.cardsFor(workspace);
+      const available = cards.filter((card2) => card2.shadowedBy === null && !card2.disabled);
+      const card = available.find((candidate) => candidate.name === requested);
+      if (card === void 0) {
+        const names = available.map((candidate) => candidate.name).sort();
+        throw new Error(
+          `\u672A\u77E5\u7684\u5B50\u667A\u80FD\u4F53\u89D2\u8272 "${requested}"\u3002\u53EF\u7528\uFF1A${names.length === 0 ? "\uFF08\u5F53\u524D\u5DE5\u4F5C\u533A\u6CA1\u6709\u53EF\u7528\u7684\u5B50\u667A\u80FD\u4F53\uFF09" : names.join("\u3001")}`
+        );
+      }
+      const body = (await deps.bodyOf(workspace, card.name))?.trim() ?? "";
+      if (body === "") throw new Error(`\u89D2\u8272 "${card.name}" \u7684\u63D0\u793A\u8BCD\u6B63\u6587\u4E3A\u7A7A\uFF0C\u65E0\u6CD5\u59D4\u6D3E`);
+      const childDepth = (parent.session.header.delegationDepth ?? 0) + 1;
+      const canDelegate = deps.maxDepth === void 0 || childDepth < deps.maxDepth;
+      const prompt = [
+        { type: "text", text: renderRoleGuidance(card, body, canDelegate) },
+        { type: "text", text: `# \u4EFB\u52A1
+
+${task}` }
+      ];
+      const route = card.model;
+      const base = {
+        provider,
+        label: args.description?.trim() || card.name,
+        prompt,
+        parent,
+        signal: exec.signal,
+        delivery: "parent",
+        ...route === null ? {} : { agentOptions: { provider: route.provider, model: route.model } },
+        ...deps.maxDepth === void 0 ? {} : { maxDepth: deps.maxDepth }
+      };
+      let started;
+      try {
+        started = await deps.subagents.startActivation({ ...base, name: card.name });
+      } catch (error) {
+        if (!isDuplicateName(error)) throw error;
+        started = await deps.subagents.startActivation(base);
+      }
+      return { kind: "activation", name: started.name };
+    }
+  };
+  return deps.define === void 0 ? definition : deps.define(definition);
+}
+
+// src/host/agents/store.ts
+import { existsSync } from "node:fs";
+import { mkdir as mkdir2, readFile as readFile5, rename as rename2, rm, writeFile } from "node:fs/promises";
+import path12 from "node:path";
+init_frontmatter();
+function draftFrontmatter(draft) {
+  const data = {
+    name: draft.name,
+    description: draft.description
+  };
+  const whenToUse = draft.whenToUse?.trim() ?? "";
+  if (whenToUse !== "") data["whenToUse"] = whenToUse;
+  const model = formatModelRoute(parseModelRoute(draft.model).route);
+  if (model !== "") data["model"] = model;
+  if (draft.team === true) {
+    data["team"] = true;
+    const members = (draft.members ?? "").split(",").map((member) => member.trim()).filter((member) => member !== "");
+    if (members.length > 0) data["members"] = members.join(", ");
+  }
+  return data;
+}
+function assertDraft(draft) {
+  if (!isAgentName(draft.name)) throw new Error("\u5B50\u667A\u80FD\u4F53\u540D\u5B57\u5FC5\u987B\u662F kebab-case\uFF08\u5C0F\u5199\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u8FDE\u5B57\u7B26\uFF09");
+  if (draft.description.trim() === "") throw new Error("\u63CF\u8FF0\u4E0D\u80FD\u4E3A\u7A7A\u2014\u2014\u5B83\u662F\u4E3B\u6A21\u578B\u9009\u62E9\u89D2\u8272\u65F6\u552F\u4E00\u80FD\u770B\u5230\u7684\u6587\u5B57");
+  if (draft.body.trim() === "") throw new Error("\u63D0\u793A\u8BCD\u6B63\u6587\u4E0D\u80FD\u4E3A\u7A7A");
+  if (Buffer.byteLength(draft.body, "utf8") > AGENT_BODY_MAX) {
+    throw new Error(`\u63D0\u793A\u8BCD\u6B63\u6587\u8D85\u8FC7 ${AGENT_BODY_MAX} \u5B57\u8282\u4E0A\u9650`);
+  }
+  const route = parseModelRoute(draft.model);
+  if (route.warning !== null) throw new Error(route.warning);
+}
+function requireCard(cards, name2) {
+  const card = cards.find((candidate) => candidate.name === name2 && candidate.shadowedBy === null);
+  if (card === void 0) throw new Error(`\u672A\u627E\u5230\u5B50\u667A\u80FD\u4F53 "${name2}"`);
+  return card;
+}
+function createAgentStore(deps) {
+  const targetOf = (root, name2) => path12.join(root, `${name2}.md`);
+  return {
+    async save(scope, workspaceRoot, draft) {
+      assertDraft(draft);
+      const root = deps.rootFor(scope, workspaceRoot);
+      if (root === null) {
+        throw new Error(scope === "workspace" ? "\u6CA1\u6709\u53EF\u7528\u5DE5\u4F5C\u533A\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5230\u5DE5\u4F5C\u533A" : "\u6CA1\u6709\u914D\u7F6E DSH \u4E3B\u76EE\u5F55\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5230\u5168\u5C40");
+      }
+      await mkdir2(root, { recursive: true });
+      const target = targetOf(root, draft.name);
+      const text2 = serializeFrontmatter({
+        data: draftFrontmatter(draft),
+        body: `
+${draft.body.trim()}
+`,
+        hasFrontmatter: true
+      });
+      await writeFile(target, text2, "utf8");
+      deps.catalog.invalidate();
+      return { name: draft.name, path: target, root };
+    },
+    async remove(workspaceRoot, name2, scope) {
+      const cards = await deps.catalog.cardsFor(workspaceRoot);
+      const card = requireCard(cards, name2);
+      if (!card.bodyWritable) {
+        throw new Error(`"${card.name}" \u6765\u81EA\u5916\u90E8\u76EE\u5F55\uFF08${card.source}\uFF09\uFF0C\u8FD9\u91CC\u4E0D\u80FD\u5220\u9664\uFF1B\u8BF7\u6539\u7528\u300C\u590D\u5236\u5230\u6211\u7684\u76EE\u5F55\u300D`);
+      }
+      const target = card.dir ?? card.path;
+      const source = card.dir === null ? card.path : target;
+      const trash = path12.join(path12.dirname(source), ".trash");
+      await mkdir2(trash, { recursive: true });
+      const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
+      const base = card.dir === null ? card.name : path12.basename(source);
+      const moved = path12.join(trash, `${base}-${stamp}`);
+      await rename2(source, moved);
+      if (card.dir !== null) {
+        await rm(card.dir, { recursive: false, force: true }).catch(() => void 0);
+      }
+      deps.catalog.invalidate();
+      return { name: card.name, trashed: moved, unlinked: false };
+    },
+    async copy(workspaceRoot, name2, scope) {
+      const cards = await deps.catalog.cardsFor(workspaceRoot);
+      const card = requireCard(cards, name2);
+      const root = deps.rootFor(scope, workspaceRoot);
+      if (root === null) {
+        throw new Error(scope === "workspace" ? "\u6CA1\u6709\u53EF\u7528\u5DE5\u4F5C\u533A\uFF0C\u65E0\u6CD5\u590D\u5236\u5230\u5DE5\u4F5C\u533A" : "\u6CA1\u6709\u914D\u7F6E DSH \u4E3B\u76EE\u5F55\uFF0C\u65E0\u6CD5\u590D\u5236\u5230\u5168\u5C40");
+      }
+      const raw = await readFile5(card.path, "utf8");
+      const { parseFrontmatter: parseFrontmatter2 } = await Promise.resolve().then(() => (init_frontmatter(), frontmatter_exports));
+      const parsed = parseFrontmatter2(raw);
+      await mkdir2(root, { recursive: true });
+      const target = targetOf(root, card.name);
+      if (existsSync(target)) throw new Error(`"${card.name}" already exists in the destination; delete it or rename first`);
+      const data = { ...parsed.data, name: card.name };
+      const text2 = serializeFrontmatter({ data, body: parsed.body, hasFrontmatter: true });
+      await writeFile(target, text2, "utf8");
+      deps.catalog.invalidate();
+      return { name: card.name, path: target };
+    }
+  };
+}
+
+// src/host/agents/routes.ts
+import path13 from "node:path";
+function asWorkspace2(raw) {
+  if (typeof raw !== "string" || raw.trim() === "") return void 0;
+  const value = raw.trim();
+  if (!path13.isAbsolute(value)) return void 0;
+  return path13.resolve(value);
+}
+async function resolveWorkspace2(deps, raw) {
+  const explicit = asWorkspace2(raw);
+  if (explicit !== void 0) return explicit;
+  return deps.defaultWorkspace();
+}
+function optionalField(body, key) {
+  const value = body[key];
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : void 0;
+}
+function createAgentRoutes(deps) {
+  const wrap = (handler) => async (request, response) => {
+    try {
+      await handler(request, response, new URL(request.url ?? "/", "http://localhost"));
+    } catch (error) {
+      if (error instanceof RouteError) {
+        writeJson(response, error.status, { error: error.message });
+        return;
+      }
+      deps.warn(error);
+      writeJson(response, 500, { error: messageOf3(error) });
+    }
+  };
+  const list = wrap(async (_request, response, url) => {
+    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
+    deps.catalog.invalidate();
+    const merged = await deps.catalog.inspectFor(workspace);
+    const payload = {
+      workspace,
+      cards: merged.cards,
+      warnings: merged.warnings,
+      shadowedCount: merged.shadowedCount,
+      delegationReady: deps.delegationReady(),
+      ...deps.delegationNotes === void 0 ? {} : { delegationNotes: deps.delegationNotes() }
+    };
+    writeJson(response, 200, payload);
+  });
+  const read = wrap(async (_request, response, url) => {
+    const name2 = queryParam(url.searchParams, "name");
+    if (name2 === void 0 || !isAgentName(name2)) throw new RouteError(400, "name must be kebab-case");
+    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
+    const merged = await deps.catalog.inspectFor(workspace);
+    const card = merged.cards.find((candidate) => candidate.name === name2 && candidate.shadowedBy === null);
+    if (card === void 0) throw new RouteError(404, `no agent named "${name2}"`);
+    const body = await deps.catalog.bodyOf(workspace, name2);
+    if (body === void 0) throw new RouteError(404, `cannot read the body of "${name2}"`);
+    const detail = { ...card, body };
+    writeJson(response, 200, detail);
+  });
+  const save = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = String(body["name"] ?? "");
+    if (!isAgentName(name2)) throw new RouteError(400, "name must be kebab-case");
+    const scope = body["scope"] === "global" ? "global" : "workspace";
+    const description = String(body["description"] ?? "").trim();
+    if (description === "") throw new RouteError(400, "description is required");
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    try {
+      const result = await deps.store.save(scope, workspace, {
+        name: name2,
+        description,
+        whenToUse: optionalField(body, "whenToUse"),
+        model: optionalField(body, "model"),
+        team: body["team"] === true,
+        members: optionalField(body, "members"),
+        body: String(body["body"] ?? "")
+      });
+      deps.invalidate();
+      writeJson(response, 200, result);
+    } catch (error) {
+      throw new RouteError(400, messageOf3(error));
+    }
+  });
+  const remove = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = String(body["name"] ?? "");
+    if (!isAgentName(name2)) throw new RouteError(400, "name must be kebab-case");
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    try {
+      const result = await deps.store.remove(workspace, name2);
+      deps.invalidate();
+      writeJson(response, 200, result);
+    } catch (error) {
+      const message = messageOf3(error);
+      throw new RouteError(message.includes("\u672A\u627E\u5230") ? 404 : 400, message);
+    }
+  });
+  const copy = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = String(body["name"] ?? "");
+    if (!isAgentName(name2)) throw new RouteError(400, "name must be kebab-case");
+    const scope = body["scope"] === "global" ? "global" : "workspace";
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    try {
+      const result = await deps.store.copy(workspace, name2, scope);
+      deps.invalidate();
+      writeJson(response, 200, result);
+    } catch (error) {
+      const message = messageOf3(error);
+      throw new RouteError(message.includes("\u672A\u627E\u5230") ? 404 : 400, message);
+    }
+  });
+  const table = [
+    { path: ROUTES.agents, handler: list },
+    { path: ROUTES.agentRead, handler: read },
+    { path: ROUTES.agentSave, handler: save },
+    { path: ROUTES.agentDelete, handler: remove },
+    { path: ROUTES.agentCopy, handler: copy }
+  ];
+  return table.map((route) => ({
+    kind: "exact",
+    path: route.path,
+    auth: "anonymous",
+    handler: route.handler
+  }));
+}
+
+// src/host/routes/index.ts
+import { existsSync as existsSync2 } from "node:fs";
+import { mkdir as mkdir4, readFile as readFile7, readdir as readdir5, rename as rename3, rm as rm3, stat as stat9, writeFile as writeFile3 } from "node:fs/promises";
+import path16 from "node:path";
 
 // src/shared/settings.ts
 var WORKSPACE_RULES = ["registry-first", "latest-session"];
@@ -2913,9 +3843,12 @@ function parseSettingsPatch(raw) {
   return { ok: true, patch };
 }
 
+// src/host/routes/index.ts
+init_frontmatter();
+
 // src/host/install/sources.ts
-import { readdir as readdir2, readFile as readFile4, stat as stat6 } from "node:fs/promises";
-import path8 from "node:path";
+import { readdir as readdir3, readFile as readFile6, stat as stat7 } from "node:fs/promises";
+import path14 from "node:path";
 
 // src/host/archive/zip.ts
 import { inflateRawSync } from "node:zlib";
@@ -3023,6 +3956,7 @@ function inflateEntry(buffer, localOffset, method, compressedSize, uncompressedS
 }
 
 // src/host/install/sources.ts
+init_frontmatter();
 var SKILL_FILE2 = "SKILL.md";
 function isSkippedDir(name2) {
   if (name2.startsWith(".")) return true;
@@ -3048,20 +3982,20 @@ function messageOf6(error) {
 async function readTreeFile(file) {
   if (file.data !== null) return file.data;
   if (file.absolute === null) throw new Error(`install: no readable source for ${file.path}`);
-  return readFile4(file.absolute);
+  return readFile6(file.absolute);
 }
 async function walkFolder(folderPath) {
   const files = [];
   const visited = /* @__PURE__ */ new Set();
   let total = 0;
   const walk = async (absolute, prefix, depth) => {
-    const resolved = path8.resolve(absolute).toLowerCase();
+    const resolved = path14.resolve(absolute).toLowerCase();
     if (visited.has(resolved)) return;
     visited.add(resolved);
-    const entries = await readdir2(absolute, { withFileTypes: true }).catch(() => void 0);
+    const entries = await readdir3(absolute, { withFileTypes: true }).catch(() => void 0);
     if (entries === void 0) return;
     for (const entry of entries) {
-      const childAbsolute = path8.join(absolute, entry.name);
+      const childAbsolute = path14.join(absolute, entry.name);
       const childPrefix = joinPosix(prefix, entry.name);
       const descend = async () => {
         if (depth >= DETECT_MAX_DEPTH) return;
@@ -3073,7 +4007,7 @@ async function walkFolder(folderPath) {
         continue;
       }
       if (entry.isSymbolicLink()) {
-        const info2 = await stat6(childAbsolute).catch(() => void 0);
+        const info2 = await stat7(childAbsolute).catch(() => void 0);
         if (info2?.isDirectory() === true) {
           await descend();
           continue;
@@ -3082,7 +4016,7 @@ async function walkFolder(folderPath) {
       } else if (!entry.isFile()) {
         continue;
       }
-      const info = await stat6(childAbsolute).catch(() => void 0);
+      const info = await stat7(childAbsolute).catch(() => void 0);
       if (info === void 0 || !info.isFile()) continue;
       total += info.size;
       if (files.length >= FOLDER_INSTALL_LIMITS.maxFiles) {
@@ -3094,13 +4028,13 @@ async function walkFolder(folderPath) {
       files.push({ path: childPrefix, size: info.size, data: null, absolute: childAbsolute });
     }
   };
-  await walk(path8.resolve(folderPath), "", 0);
+  await walk(path14.resolve(folderPath), "", 0);
   return files;
 }
 function bundleRoots(files) {
   const roots = /* @__PURE__ */ new Set();
   for (const file of files) {
-    if (path8.posix.basename(file.path) !== SKILL_FILE2) continue;
+    if (path14.posix.basename(file.path) !== SKILL_FILE2) continue;
     roots.add(parentOf(file.path));
   }
   return [...roots].sort((a, b) => {
@@ -3120,7 +4054,7 @@ function filesOfRoot(files, root, roots) {
 }
 async function describeRoot(root, owned, fallbackName) {
   const warnings = [];
-  const folder = root === "" ? fallbackName : path8.posix.basename(root);
+  const folder = root === "" ? fallbackName : path14.posix.basename(root);
   const directory = toSkillName(folder);
   const instruction = owned.find((file) => file.path === joinPosix(root, SKILL_FILE2));
   let declared = null;
@@ -3193,24 +4127,24 @@ function sourceOf(root, filesPromise, fallbackName) {
       );
       return {
         files: prepared,
-        source: wanted === "" ? root : path8.posix.join(root, wanted),
+        source: wanted === "" ? root : path14.posix.join(root, wanted),
         warnings: []
       };
     }
   };
 }
 async function openFolderSource(folderPath, hintName) {
-  const info = await stat6(folderPath).catch(() => void 0);
+  const info = await stat7(folderPath).catch(() => void 0);
   if (info === void 0 || !info.isDirectory()) {
     throw new Error(`install: cannot read folder ${folderPath}`);
   }
-  const root = path8.resolve(folderPath);
+  const root = path14.resolve(folderPath);
   let cached;
   const files = () => {
     cached ??= walkFolder(root);
     return cached;
   };
-  return sourceOf(root, files, hintName ?? path8.basename(root));
+  return sourceOf(root, files, hintName ?? path14.basename(root));
 }
 function openZipSource(buffer, hintName) {
   let cached;
@@ -3253,7 +4187,7 @@ function parseGithubUrl(url) {
       throw new Error("install: raw URL must look like raw.githubusercontent.com/owner/repo/ref/path");
     }
     const filePath2 = rest2.join("/");
-    return { owner: owner2, repo: repo2, ref: ref2, skillDir: path8.posix.dirname(filePath2) };
+    return { owner: owner2, repo: repo2, ref: ref2, skillDir: path14.posix.dirname(filePath2) };
   }
   if (host !== "github.com" && host !== "www.github.com") {
     throw new Error(`install: unsupported host "${host}": only github.com and raw.githubusercontent.com are accepted`);
@@ -3265,7 +4199,7 @@ function parseGithubUrl(url) {
   }
   if (ref === void 0 || rest.length === 0) throw new Error("install: URL must name a branch and a path");
   const filePath = rest.join("/");
-  const skillDir = filePath.toLowerCase().endsWith("/skill.md") ? path8.posix.dirname(filePath) : filePath;
+  const skillDir = filePath.toLowerCase().endsWith("/skill.md") ? path14.posix.dirname(filePath) : filePath;
   return { owner, repo: repo.replace(/\.git$/i, ""), ref, skillDir };
 }
 var GITHUB_HEADERS = { "user-agent": "dsh-plugin-manager", accept: "application/vnd.github+json" };
@@ -3276,7 +4210,7 @@ async function detectInGithub(url) {
   const parsed = parseFrontmatter(bundle.files[0]?.data.toString("utf8") ?? "");
   const rawName = parsed.data["name"];
   const candidate = typeof rawName === "string" ? toSkillName(rawName) : "";
-  const folder = path8.posix.basename(location.skillDir);
+  const folder = path14.posix.basename(location.skillDir);
   const name2 = isSkillName(candidate) ? candidate : toSkillName(folder);
   const rawDescription = parsed.data["description"];
   const description = typeof rawDescription === "string" ? rawDescription.replace(/\s+/g, " ").trim() : "";
@@ -3334,18 +4268,19 @@ async function prepareFromGithub(url) {
 }
 
 // src/host/install/writer.ts
-import { lstat as lstat3, mkdir as mkdir2, readdir as readdir3, rm, stat as stat7, symlink, writeFile } from "node:fs/promises";
-import path9 from "node:path";
+import { lstat as lstat3, mkdir as mkdir3, readdir as readdir4, rm as rm2, stat as stat8, symlink, writeFile as writeFile2 } from "node:fs/promises";
+import path15 from "node:path";
+init_frontmatter();
 function destinationRoot(request) {
   const home = request.home ?? "dsh";
   if (request.target === "global") {
     const base = home === "agents" ? request.agentsHome : request.dshHome;
-    return path9.join(base, "skills");
+    return path15.join(base, "skills");
   }
   if (request.workspaceRoot === null || request.workspaceRoot === "") {
     throw new Error("install: a workspace install needs a workspace");
   }
-  return path9.join(request.workspaceRoot, home === "agents" ? ".agents" : ".dsh", "skills");
+  return path15.join(request.workspaceRoot, home === "agents" ? ".agents" : ".dsh", "skills");
 }
 function normalizeSkillFile(files, name2) {
   const index = files.findIndex((file) => file.relativePath === "SKILL.md");
@@ -3364,13 +4299,13 @@ function normalizeSkillFile(files, name2) {
   return { files: next, note };
 }
 async function isEmptyElsewhere(directory) {
-  const entries = await readdir3(directory).catch(() => void 0);
+  const entries = await readdir4(directory).catch(() => void 0);
   if (entries === void 0) return true;
   return entries.every((entry) => entry.startsWith("."));
 }
 async function resolveDestination(request) {
   const root = destinationRoot(request);
-  const directory = path9.join(root, request.name);
+  const directory = path15.join(root, request.name);
   const wanted = request.mode ?? "copy";
   const linkSource = request.linkSource ?? null;
   const warnings = [];
@@ -3379,12 +4314,12 @@ async function resolveDestination(request) {
     warnings.push("install: this source has no lasting folder to link to, so it was copied instead");
     return { root, directory, linked: false, warnings };
   }
-  const source = path9.resolve(linkSource);
-  if (source === path9.resolve(directory)) {
+  const source = path15.resolve(linkSource);
+  if (source === path15.resolve(directory)) {
     warnings.push("install: the source is already the destination, so it was left as it is");
     return { root, directory, linked: false, warnings };
   }
-  const info = await stat7(source).catch(() => void 0);
+  const info = await stat8(source).catch(() => void 0);
   if (info === void 0 || !info.isDirectory()) {
     warnings.push("install: the source folder is gone, so the skill was copied instead");
     return { root, directory, linked: false, warnings };
@@ -3392,9 +4327,9 @@ async function resolveDestination(request) {
   return { root, directory, linked: true, warnings };
 }
 async function linkDirectory(directory, source) {
-  await mkdir2(path9.dirname(directory), { recursive: true });
+  await mkdir3(path15.dirname(directory), { recursive: true });
   const type = process.platform === "win32" ? "junction" : "dir";
-  await symlink(path9.resolve(source), directory, type);
+  await symlink(path15.resolve(source), directory, type);
 }
 async function writeBundle(request) {
   if (!isSkillName(request.name)) {
@@ -3403,58 +4338,58 @@ async function writeBundle(request) {
   const destination = await resolveDestination(request);
   const warnings = [...request.bundle.warnings, ...destination.warnings];
   const link = await lstat3(destination.directory).catch(() => void 0);
-  const existing = await stat7(destination.directory).catch(() => void 0);
+  const existing = await stat8(destination.directory).catch(() => void 0);
   if (link !== void 0 && existing === void 0) {
-    await rm(destination.directory, { force: true });
+    await rm2(destination.directory, { force: true });
   } else if (existing !== void 0) {
     if (!(existing.isDirectory() && await isEmptyElsewhere(destination.directory))) {
       return { installed: [], skipped: [{ name: request.name, reason: "exists" }], warnings: [] };
     }
-    await rm(destination.directory, { recursive: true, force: true });
+    await rm2(destination.directory, { recursive: true, force: true });
   }
   if (destination.linked) {
     const source = request.linkSource;
     if (source === void 0 || source === null) throw new Error("install: a link install needs a source folder");
     await linkDirectory(destination.directory, source);
-    const sourceName = path9.basename(path9.resolve(source));
+    const sourceName = path15.basename(path15.resolve(source));
     if (sourceName !== request.name) {
       warnings.push(
         `install: linked as "${request.name}" but SKILL.md still lives in "${sourceName}"; the link was not rewritten`
       );
     }
     return {
-      installed: [{ name: request.name, path: path9.join(destination.directory, "SKILL.md") }],
+      installed: [{ name: request.name, path: path15.join(destination.directory, "SKILL.md") }],
       skipped: [],
       warnings
     };
   }
   const { files, note } = normalizeSkillFile(request.bundle.files, request.name);
   if (note !== null) warnings.push(note);
-  await mkdir2(destination.directory, { recursive: true });
+  await mkdir3(destination.directory, { recursive: true });
   for (const file of files) {
-    const target = path9.resolve(destination.directory, file.relativePath);
-    if (!target.startsWith(path9.resolve(destination.directory) + path9.sep) && target !== path9.resolve(destination.directory)) {
+    const target = path15.resolve(destination.directory, file.relativePath);
+    if (!target.startsWith(path15.resolve(destination.directory) + path15.sep) && target !== path15.resolve(destination.directory)) {
       throw new Error(`install: refusing to write outside the bundle: ${file.relativePath}`);
     }
-    await mkdir2(path9.dirname(target), { recursive: true });
-    await writeFile(target, file.data);
+    await mkdir3(path15.dirname(target), { recursive: true });
+    await writeFile2(target, file.data);
   }
   return {
-    installed: [{ name: request.name, path: path9.join(destination.directory, "SKILL.md") }],
+    installed: [{ name: request.name, path: path15.join(destination.directory, "SKILL.md") }],
     skipped: [],
     warnings
   };
 }
 
 // src/host/routes/index.ts
-function asWorkspace2(raw) {
+function asWorkspace3(raw) {
   if (typeof raw !== "string" || raw.trim() === "") return void 0;
   const value = raw.trim();
-  if (!path10.isAbsolute(value)) return void 0;
-  return path10.resolve(value);
+  if (!path16.isAbsolute(value)) return void 0;
+  return path16.resolve(value);
 }
-async function resolveWorkspace2(deps, raw) {
-  const explicit = asWorkspace2(raw);
+async function resolveWorkspace3(deps, raw) {
+  const explicit = asWorkspace3(raw);
   if (explicit !== void 0) return explicit;
   return deps.defaultWorkspace();
 }
@@ -3475,14 +4410,14 @@ function createRoutes(deps) {
     await deps.settingsReady;
     deps.invalidate();
     await deps.lifecycle.run();
-    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
+    const workspace = await resolveWorkspace3(deps, queryParam(url.searchParams, "workspace"));
     await deps.storeReady;
     writeJson(response, 200, await deps.catalog.build(workspace));
   });
   const workspaces = wrap(async (_request, response, url) => {
     await deps.settingsReady;
     deps.invalidate();
-    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
+    const workspace = await resolveWorkspace3(deps, queryParam(url.searchParams, "workspace"));
     writeJson(response, 200, {
       workspace,
       workspaces: await deps.catalog.workspaces(workspace)
@@ -3505,16 +4440,16 @@ function createRoutes(deps) {
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const rawRoot = body["root"];
-    if (typeof rawRoot !== "string" || !path10.isAbsolute(rawRoot)) {
+    if (typeof rawRoot !== "string" || !path16.isAbsolute(rawRoot)) {
       throw new RouteError(400, "root must be an absolute path");
     }
     const decision = body["restore"];
     if (typeof decision !== "boolean") throw new RouteError(400, "restore must be a boolean");
     await deps.storeReady;
     await deps.settingsReady;
-    await deps.lifecycle.decide(path10.resolve(rawRoot), decision);
+    await deps.lifecycle.decide(path16.resolve(rawRoot), decision);
     deps.invalidate();
-    writeJson(response, 200, { root: path10.resolve(rawRoot), restored: decision });
+    writeJson(response, 200, { root: path16.resolve(rawRoot), restored: decision });
   });
   const cleanup = wrap(async (request, response) => {
     await deps.storeReady;
@@ -3540,11 +4475,11 @@ function createRoutes(deps) {
     if (name2 === void 0 || !isSkillName(name2) || skillPath === void 0) {
       throw new RouteError(400, "expected ?name=&path=");
     }
-    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
+    const workspace = await resolveWorkspace3(deps, queryParam(url.searchParams, "workspace"));
     const skill = await deps.catalog.find(workspace, name2, skillPath);
     if (skill === void 0) throw new RouteError(404, "skill not found at that path");
     if (skill.path === null) throw new RouteError(400, "this skill has no editable file");
-    const parsed = parseFrontmatter(await readFile5(skill.path, "utf8"));
+    const parsed = parseFrontmatter(await readFile7(skill.path, "utf8"));
     const payload = {
       name: skill.name,
       path: skill.path,
@@ -3558,34 +4493,34 @@ function createRoutes(deps) {
   });
   const browse = wrap(async (_request, response, url) => {
     const requested = queryParam(url.searchParams, "path");
-    const target = requested === void 0 ? process.env["USERPROFILE"] ?? process.env["HOME"] ?? process.cwd() : asWorkspace2(requested);
+    const target = requested === void 0 ? process.env["USERPROFILE"] ?? process.env["HOME"] ?? process.cwd() : asWorkspace3(requested);
     if (target === void 0) throw new RouteError(400, "path must be absolute");
-    const info = await stat8(target).catch(() => void 0);
+    const info = await stat9(target).catch(() => void 0);
     if (info === void 0 || !info.isDirectory()) throw new RouteError(404, "not a directory");
     const entries = [];
-    for (const entry of await readdir4(target, { withFileTypes: true })) {
+    for (const entry of await readdir5(target, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        entries.push({ name: entry.name, path: path10.join(target, entry.name) });
+        entries.push({ name: entry.name, path: path16.join(target, entry.name) });
         continue;
       }
       if (!entry.isSymbolicLink()) continue;
-      const real = await stat8(path10.join(target, entry.name)).catch(() => void 0);
-      if (real?.isDirectory() === true) entries.push({ name: entry.name, path: path10.join(target, entry.name) });
+      const real = await stat9(path16.join(target, entry.name)).catch(() => void 0);
+      if (real?.isDirectory() === true) entries.push({ name: entry.name, path: path16.join(target, entry.name) });
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     const crumbs = [];
-    let cursor = path10.resolve(target);
+    let cursor = path16.resolve(target);
     for (; ; ) {
-      crumbs.unshift({ name: path10.basename(cursor) || cursor, path: cursor });
-      const parent = path10.dirname(cursor);
+      crumbs.unshift({ name: path16.basename(cursor) || cursor, path: cursor });
+      const parent = path16.dirname(cursor);
       if (parent === cursor) break;
       cursor = parent;
     }
     const payload = {
-      path: path10.resolve(target),
+      path: path16.resolve(target),
       crumbs,
       entries,
-      hasSkill: existsSync(path10.join(target, "SKILL.md"))
+      hasSkill: existsSync2(path16.join(target, "SKILL.md"))
     };
     writeJson(response, 200, payload);
   });
@@ -3603,11 +4538,11 @@ function createRoutes(deps) {
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const { name: name2, path: skillPath, enabled } = body;
     if (typeof enabled !== "boolean") throw new RouteError(400, "expected { name, path, enabled }");
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), skillPath);
     if (!skill.fileWritable || skill.path === null) throw new RouteError(400, "this skill has no writable file");
-    const text2 = await readFile5(skill.path, "utf8");
-    await writeFile2(skill.path, withModelInvocation(text2, enabled), "utf8");
+    const text2 = await readFile7(skill.path, "utf8");
+    await writeFile3(skill.path, withModelInvocation(text2, enabled), "utf8");
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: skill.name, path: skill.path, enabled });
   });
@@ -3619,7 +4554,7 @@ function createRoutes(deps) {
     if (override !== "enabled" && override !== "disabled" && override !== "default") {
       throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'");
     }
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const scope = await canonicalWorkspaceRoot(workspace);
     if (deps.lifecycle.isPaused(scope)) {
       throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
@@ -3663,7 +4598,7 @@ function createRoutes(deps) {
     if (bodyText.length > CONTENT_MAX) throw new RouteError(400, `content exceeds ${CONTENT_MAX} bytes`);
     const home = body["home"] === void 0 ? "dsh" : body["home"];
     if (!isInstallHome(home)) throw new RouteError(400, "home must be 'dsh' or 'agents'");
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const root = destinationRoot({
       target,
       workspaceRoot: workspace,
@@ -3671,9 +4606,9 @@ function createRoutes(deps) {
       agentsHome: deps.agentsHome,
       home
     });
-    const directory = path10.join(root, String(name2));
-    if (existsSync(directory)) throw new RouteError(409, `skill '${String(name2)}' already exists`);
-    await mkdir3(directory, { recursive: true });
+    const directory = path16.join(root, String(name2));
+    if (existsSync2(directory)) throw new RouteError(409, `skill '${String(name2)}' already exists`);
+    await mkdir4(directory, { recursive: true });
     const data = { name: name2, description: description.trim() };
     if (typeof whenToUse === "string" && whenToUse.trim() !== "") data["whenToUse"] = whenToUse.trim();
     const text2 = serializeFrontmatter({
@@ -3684,8 +4619,8 @@ ${description.trim()}
 ` : bodyText,
       hasFrontmatter: true
     });
-    const filePath = path10.join(directory, "SKILL.md");
-    await writeFile2(filePath, text2, "utf8");
+    const filePath = path16.join(directory, "SKILL.md");
+    await writeFile3(filePath, text2, "utf8");
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: name2, path: filePath, root });
   });
@@ -3696,14 +4631,14 @@ ${description.trim()}
     if (typeof description !== "string" || description.trim() === "") throw new RouteError(400, "description is required");
     const bodyText = typeof content === "string" ? content : "";
     if (bodyText.length > CONTENT_MAX) throw new RouteError(400, `content exceeds ${CONTENT_MAX} bytes`);
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), body["path"]);
     if (!skill.fileWritable || skill.path === null) throw new RouteError(400, "this skill file cannot be edited");
-    const parsed = parseFrontmatter(await readFile5(skill.path, "utf8"));
+    const parsed = parseFrontmatter(await readFile7(skill.path, "utf8"));
     const data = { ...parsed.data, name: skill.name, description: description.trim() };
     if (typeof whenToUse === "string" && whenToUse.trim() !== "") data["whenToUse"] = whenToUse.trim();
     else delete data["whenToUse"];
-    await writeFile2(skill.path, serializeFrontmatter({ data, body: bodyText, hasFrontmatter: true }), "utf8");
+    await writeFile3(skill.path, serializeFrontmatter({ data, body: bodyText, hasFrontmatter: true }), "utf8");
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: skill.name, path: skill.path });
   });
@@ -3711,22 +4646,22 @@ ${description.trim()}
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const { name: name2 } = body;
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), body["path"]);
     if (!skill.hasFile) throw new RouteError(400, "provider-backed skills cannot be deleted here");
     const target = skill.dir ?? skill.path;
     if (target === null) throw new RouteError(400, "this skill has no file to delete");
     if (skill.linked) {
-      await rm2(target, { recursive: true, force: true });
+      await rm3(target, { recursive: true, force: true });
       deps.invalidate();
       writeJson(response, 200, { ok: true, name: skill.name, trashed: target, unlinked: true });
       return;
     }
-    const trash = path10.join(path10.dirname(target), ".trash");
-    await mkdir3(trash, { recursive: true });
+    const trash = path16.join(path16.dirname(target), ".trash");
+    await mkdir4(trash, { recursive: true });
     const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-    const moved = path10.join(trash, `${skill.name}-${stamp}`);
-    await rename2(target, moved);
+    const moved = path16.join(trash, `${skill.name}-${stamp}`);
+    await rename3(target, moved);
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: skill.name, trashed: moved });
   });
@@ -3797,7 +4732,7 @@ ${description.trim()}
     if (sourceType !== "github" && sourceType !== "folder" && sourceType !== "zip") {
       throw new RouteError(400, "sourceType must be 'github', 'folder' or 'zip'");
     }
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const policy = installPolicy(target, body["home"], body["mode"]);
     let source = null;
     let githubBundle = null;
@@ -3842,9 +4777,9 @@ ${description.trim()}
       const items = installItems(body["items"]);
       const linkTargetOf = (sourcePath) => {
         if (sourceType !== "folder" || folderPath === "") return null;
-        const root = path10.resolve(folderPath);
+        const root = path16.resolve(folderPath);
         const relative = sourcePath === "" || sourcePath === "." ? "" : sourcePath;
-        return relative === "" ? root : path10.join(root, relative);
+        return relative === "" ? root : path16.join(root, relative);
       };
       try {
         if (items.length > 0) {
@@ -3893,7 +4828,7 @@ ${description.trim()}
 }
 
 // src/host/store/settings-store.ts
-import { readFile as readFile6, stat as stat9 } from "node:fs/promises";
+import { readFile as readFile8, stat as stat10 } from "node:fs/promises";
 var MAX_FILE_BYTES2 = 256 * 1024;
 var SettingsStore = class {
   filePath;
@@ -3927,14 +4862,14 @@ var SettingsStore = class {
     if (this.filePath === null) return;
     let text2;
     try {
-      const info = await stat9(this.filePath);
+      const info = await stat10(this.filePath);
       if (info.size > MAX_FILE_BYTES2) {
         this.lastError = `settings file is too large (${info.size} bytes)`;
         return;
       }
-      text2 = await readFile6(this.filePath, "utf8");
+      text2 = await readFile8(this.filePath, "utf8");
     } catch (error) {
-      if (isMissing4(error)) return;
+      if (isMissing5(error)) return;
       this.lastError = messageOf7(error);
       return;
     }
@@ -3973,7 +4908,7 @@ var SettingsStore = class {
     return this.current;
   }
 };
-function isMissing4(error) {
+function isMissing5(error) {
   return typeof error === "object" && error !== null && error.code === "ENOENT";
 }
 function messageOf7(error) {
@@ -3981,13 +4916,13 @@ function messageOf7(error) {
 }
 
 // src/host/workspace-choice.ts
-import path11 from "node:path";
+import path17 from "node:path";
 function chooseDefaultWorkspace(input) {
   const roots = input.registry.filter((root) => typeof root === "string" && root !== "");
   const first = roots[0] ?? null;
   if (input.rule !== "latest-session") return first;
   const cwd = input.sessionCwd;
-  if (cwd === null || cwd === "" || !path11.isAbsolute(cwd)) return first;
+  if (cwd === null || cwd === "" || !path17.isAbsolute(cwd)) return first;
   const wanted = normalizeWorkspaceRoot(cwd);
   for (const root of roots) {
     if (normalizeWorkspaceRoot(root) === wanted) return root;
@@ -4002,7 +4937,7 @@ function resolveHome(explicit, envName, folder) {
   if (typeof explicit === "string" && explicit !== "") return explicit;
   const fromEnv = process.env[envName];
   if (typeof fromEnv === "string" && fromEnv !== "") return fromEnv;
-  return path12.join(homedir(), folder);
+  return path18.join(homedir2(), folder);
 }
 function messageOf8(error) {
   return error instanceof Error ? error.message : String(error);
@@ -4017,9 +4952,9 @@ function apply(ctx, config = {}) {
     } catch {
     }
   };
-  const store = new OverrideStore({ filePath: path12.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
+  const store = new OverrideStore({ filePath: path18.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
   const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf8(error)}`));
-  const settingsStore = new SettingsStore({ filePath: path12.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
+  const settingsStore = new SettingsStore({ filePath: path18.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
   const settingsReady = settingsStore.load().catch(
     (error) => warn(`skill-manager: cannot load settings: ${messageOf8(error)}`)
   );
@@ -4044,7 +4979,7 @@ function apply(ctx, config = {}) {
         if (typeof workspace.path !== "string" || workspace.path === "") continue;
         rows.push({
           root: workspace.path,
-          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path12.basename(workspace.path),
+          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path18.basename(workspace.path),
           ...typeof workspace.id === "string" && workspace.id !== "" ? { id: workspace.id } : {}
         });
       }
@@ -4061,7 +4996,7 @@ function apply(ctx, config = {}) {
       const key = root.replace(/[\\/]+$/, "").toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
-      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path12.basename(root), registered });
+      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path18.basename(root), registered });
     };
     for (const entry of registryEntries()) push(entry.root, entry.name, true);
     try {
@@ -4113,7 +5048,7 @@ function apply(ctx, config = {}) {
       registry: registryEntries().map((entry) => entry.root),
       sessionCwd: newestSessionCwd()
     });
-    return chosen === null ? process.cwd() : path12.resolve(chosen);
+    return chosen === null ? process.cwd() : path18.resolve(chosen);
   };
   const providedRows = async (workspaceRoot) => {
     try {
@@ -4183,7 +5118,7 @@ function apply(ctx, config = {}) {
     isLive,
     warn
   });
-  const mcpStore = new McpStore({ filePath: path12.join(dshHome, STATE_DIR_NAME, MCP_FILE_NAME) });
+  const mcpStore = new McpStore({ filePath: path18.join(dshHome, STATE_DIR_NAME, MCP_FILE_NAME) });
   const mcpReady = mcpStore.load().catch((error) => warn(`skill-manager: cannot load MCP definitions: ${messageOf8(error)}`));
   const mcpOverrideIn = (workspaceRoot, name2) => {
     return store.get(workspaceRoot, mcpOverrideKey(name2));
@@ -4268,8 +5203,8 @@ function apply(ctx, config = {}) {
   };
   const readSkill = async (skillName, filePath) => {
     try {
-      const { readFile: readFile7 } = await import("node:fs/promises");
-      const parsed = parseFrontmatter(await readFile7(filePath, "utf8"));
+      const { readFile: readFile9 } = await import("node:fs/promises");
+      const parsed = parseFrontmatter(await readFile9(filePath, "utf8"));
       const rawDescription = parsed.data["description"];
       const description = typeof rawDescription === "string" && rawDescription.trim() !== "" ? rawDescription.trim() : skillName;
       const rawWhenToUse = parsed.data["whenToUse"] ?? parsed.data["when-to-use"];
@@ -4316,6 +5251,96 @@ function apply(ctx, config = {}) {
       if (typeof off === "function") off();
     };
   }, "skill-manager: workspace registry changes");
+  const agentRoots = (workspaceRoot) => resolveAgentRoots({
+    dshHome,
+    agentsHome,
+    customAgentDirs: config.customAgentDirs ?? [],
+    ...config.claudeHome === void 0 ? {} : { claudeHome: config.claudeHome },
+    workspaceRoot
+  });
+  const agentCatalog = createAgentCatalog({ roots: agentRoots, warn });
+  const agentStore = createAgentStore({
+    dshHome,
+    catalog: agentCatalog,
+    rootFor: (scope, workspaceRoot) => writableRootFor(scope, { dshHome, workspaceRoot }),
+    warn
+  });
+  let delegationReady = false;
+  const delegationNotes = [];
+  const workspaceOfSession = (session) => {
+    const workingDirectory = getWorkingDirectory(ctx);
+    if (workingDirectory === void 0) return null;
+    try {
+      return workingDirectory.get(session);
+    } catch {
+      return null;
+    }
+  };
+  const workspaceOfAgent = (context) => context.agent === void 0 ? null : workspaceOfSession(context.agent.session);
+  const systemPrompt = getSystemPrompt(ctx);
+  if (systemPrompt !== void 0) {
+    ctx.effect(
+      () => registerAgentCatalogSection(systemPrompt, {
+        cachedFor: (workspaceRoot) => agentCatalog.cachedFor(workspaceRoot),
+        workspaceOf: workspaceOfAgent,
+        fallbackWorkspace: defaultWorkspace,
+        maxChars: config.agentsPromptMaxChars,
+        ...config.delegateMaxDepth === void 0 ? {} : { maxDepth: config.delegateMaxDepth }
+      }),
+      "skill-manager: agent catalog"
+    );
+  }
+  const inject2 = ctx.inject;
+  if (inject2 === void 0) {
+    delegationNotes.push("this host context has no `inject`, so the delegate tool cannot wait for its services");
+  } else {
+    try {
+      inject2.call(ctx, ["tools", "subagents"], (child) => {
+        const tools = optionalService(
+          child,
+          "tools",
+          (service) => typeof service.register === "function"
+        );
+        const subagents = optionalService(
+          child,
+          "subagents",
+          (service) => typeof service.startActivation === "function"
+        );
+        if (tools === void 0) delegationNotes.push("no `tools` service is mounted");
+        if (subagents === void 0) delegationNotes.push("no `subagents` service is mounted");
+        if (tools === void 0 || subagents === void 0) return;
+        child.effect(
+          () => {
+            const definition = createDelegateTool({
+              cardsFor: (workspaceRoot) => agentCatalog.cardsFor(workspaceRoot),
+              bodyOf: (workspaceRoot, cardName) => agentCatalog.bodyOf(workspaceRoot, cardName),
+              subagents,
+              workspaceFor: (exec) => exec.agent === void 0 ? null : workspaceOfSession(exec.agent.session),
+              fallbackWorkspace: defaultWorkspace,
+              ...config.subagentProvider === void 0 ? {} : { providerName: config.subagentProvider },
+              ...config.delegateMaxDepth === void 0 ? {} : { maxDepth: config.delegateMaxDepth }
+            });
+            try {
+              const dispose = tools.register(definition);
+              delegationReady = true;
+              return () => {
+                delegationReady = false;
+                dispose();
+              };
+            } catch (error) {
+              delegationNotes.push(`the delegate tool failed to register: ${messageOf8(error)}`);
+              warn(`skill-manager: delegate tool registration failed: ${messageOf8(error)}`);
+              return () => void 0;
+            }
+          },
+          "skill-manager: delegate tool"
+        );
+      });
+    } catch (error) {
+      delegationNotes.push(`the delegate tool could not be wired: ${messageOf8(error)}`);
+      warn(`skill-manager: delegation unavailable: ${messageOf8(error)}`);
+    }
+  }
   ctx.effect(() => {
     const routes = createRoutes({
       catalog,
@@ -4345,7 +5370,16 @@ function apply(ctx, config = {}) {
       },
       warn
     });
-    const disposers = [...routes, ...mcpRoutes].map((route) => ctx.webServer.register(route));
+    const agentRoutes = createAgentRoutes({
+      catalog: agentCatalog,
+      store: agentStore,
+      delegationReady: () => delegationReady,
+      delegationNotes: () => delegationNotes,
+      defaultWorkspace,
+      invalidate: () => agentCatalog.invalidate(),
+      warn
+    });
+    const disposers = [...routes, ...mcpRoutes, ...agentRoutes].map((route) => ctx.webServer.register(route));
     return () => {
       for (const dispose of disposers.splice(0)) dispose();
     };

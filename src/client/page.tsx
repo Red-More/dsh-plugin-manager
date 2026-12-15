@@ -14,6 +14,7 @@ import type { McpListPayload, McpRow } from '../shared/mcp-types.js'
 import type { ListPayload } from '../shared/types.js'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings, type SettingsPatch } from '../shared/settings.js'
 import type { Api } from './api.js'
+import { AgentsPane } from './components/agents-pane.js'
 import { CreateDialog, ConfirmDeleteDialog, EditDialog } from './components/form-dialogs.js'
 import { McpDeleteDialog, McpFormDialog } from './components/mcp-form-dialog.js'
 import { SettingsDialog } from './components/settings-dialog.js'
@@ -152,6 +153,21 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
     />
   )
 
+  /**
+   * The agents tab body.
+   *
+   * Built from the shared picker's workspace so all three tabs always read the
+   * same directory, even before the skills catalog has loaded.
+   */
+  const agentContent = (workspaceRoot: string): ReactNode => (
+    <AgentsPane
+      api={api}
+      tt={tt}
+      workspace={workspaceRoot === '' ? undefined : workspaceRoot}
+      revision={revision}
+    />
+  )
+
   /** The names already in use, so the MCP form can refuse a duplicate before the host does. */
   const mcpTaken = (mcpPayload?.groups ?? []).flatMap((group) => group.servers.map((row) => row.name))
 
@@ -173,6 +189,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
         onRestore={answerRestore}
         previewLayering={settings?.preview.layering ?? DEFAULT_SETTINGS.preview.layering}
         mcpContent={mcpContent}
+        agentContent={agentContent}
         onTabChange={setTopTab}
       />
 

@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Skill manager",
-    "description": "Browse every harness skill by source, install one from GitHub, a local folder, or a ZIP archive, and override enablement per workspace."
+    "title": "Skill and agent manager",
+    "description": "Browse every harness skill by source, install from GitHub, a local folder or a ZIP archive, manage custom MCP servers, and manage preset subagents whose prompts are injected only on delegation."
   },
   "entry": {
     "label": "Skill manager"

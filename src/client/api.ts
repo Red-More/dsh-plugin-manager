@@ -24,6 +24,7 @@ import type {
   OverrideValue,
   ReadPayload,
 } from '../shared/types.js'
+import type { AgentCategory, AgentDetail, AgentsPayload } from '../shared/agent-types.js'
 
 /** An error carrying the host's message. */
 export class ApiError extends Error {
@@ -115,6 +116,20 @@ export interface InstallItem {
   name: string
 }
 
+/** The body `/agent-save` accepts. */
+export interface AgentSaveRequest {
+  workspace?: string
+  name: string
+  scope: AgentCategory
+  description: string
+  whenToUse?: string
+  /** `provider/model`, or empty to follow the delegating agent. */
+  model?: string
+  team?: boolean
+  members?: string
+  body: string
+}
+
 /** The client surface the components use. */
 export interface Api {
   list(workspace?: string): Promise<ListPayload>
@@ -137,6 +152,13 @@ export interface Api {
   cleanup(): Promise<CleanupReport>
   /** Remove one category of dead records. */
   cleanupRemove(kind: CleanupKind): Promise<CleanupResult>
+  /** Every agent card visible from one workspace, metadata only. */
+  agents(workspace?: string): Promise<AgentsPayload>
+  /** One card plus its prompt body, for preview and editing. */
+  agentRead(name: string, workspace?: string): Promise<AgentDetail>
+  agentSave(body: AgentSaveRequest): Promise<{ name: string; path: string; root: string }>
+  agentDelete(name: string, workspace?: string): Promise<{ name: string; trashed: string }>
+  agentCopy(name: string, scope: AgentCategory, workspace?: string): Promise<{ name: string; path: string }>
 }
 
 /**
@@ -236,6 +258,38 @@ export function createApi(): Api {
 
     async saveSettings(patch) {
       return (await request(ROUTES.settings, { method: 'POST', body: JSON.stringify(patch) })) as Settings
+    },
+
+    async agents(workspace) {
+      return (await request(withWorkspace(ROUTES.agents, workspace))) as AgentsPayload
+    },
+
+    async agentRead(name, workspace) {
+      const query = new URLSearchParams({ name })
+      if (workspace !== undefined) query.set('workspace', workspace)
+      return (await request(`${ROUTES.agentRead}?${query.toString()}`)) as AgentDetail
+    },
+
+    async agentSave(body) {
+      return (await request(ROUTES.agentSave, { method: 'POST', body: JSON.stringify(body) })) as {
+        name: string
+        path: string
+        root: string
+      }
+    },
+
+    async agentDelete(name, workspace) {
+      return (await request(ROUTES.agentDelete, {
+        method: 'POST',
+        body: JSON.stringify({ name, workspace }),
+      })) as { name: string; trashed: string }
+    },
+
+    async agentCopy(name, scope, workspace) {
+      return (await request(ROUTES.agentCopy, {
+        method: 'POST',
+        body: JSON.stringify({ name, scope, workspace }),
+      })) as { name: string; path: string }
     },
   }
 }
