@@ -10,7 +10,7 @@
 
 import path from 'node:path'
 import type { WorkspaceRule } from '../shared/settings.js'
-import { normalizeWorkspaceRoot } from './store/override-store.js'
+import { canonicalWorkspaceRootSync } from './store/override-store.js'
 
 /** Inputs for {@link chooseDefaultWorkspace}. */
 export interface WorkspaceChoiceInput {
@@ -43,9 +43,9 @@ export function chooseDefaultWorkspace(input: WorkspaceChoiceInput): string | nu
   const cwd = input.sessionCwd
   if (cwd === null || cwd === '' || !path.isAbsolute(cwd)) return first
 
-  const wanted = normalizeWorkspaceRoot(cwd)
+  const wanted = canonicalWorkspaceRootSync(cwd)
   for (const root of roots) {
-    if (normalizeWorkspaceRoot(root) === wanted) return root
+    if (canonicalWorkspaceRootSync(root) === wanted) return root
   }
   return cwd
 }

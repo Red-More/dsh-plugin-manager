@@ -13,6 +13,7 @@
  */
 
 import { readFile, realpath, stat } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { isSkillSource, type OverrideMemory, type OverrideRecord, type OverrideValue } from '../../shared/types.js'
 import { writeDocumentAtomic } from './atomic.js'
@@ -130,6 +131,31 @@ export function normalizeWorkspaceRoot(workspaceRoot: unknown): string {
 export async function canonicalWorkspaceRoot(workspaceRoot: string): Promise<string> {
   try {
     return normalizeWorkspaceRoot(await realpath(path.resolve(workspaceRoot)))
+  } catch {
+    return normalizeWorkspaceRoot(workspaceRoot)
+  }
+}
+
+/**
+ * Synchronous canonical root, for comparison paths that cannot await.
+ *
+ * The runtime's visibility computation is synchronous, so it cannot call
+ * {@link canonicalWorkspaceRoot}; this resolves the same canonical spelling with
+ * the native `realpathSync`. `realpathSync.native` is required rather than the
+ * JavaScript implementation: on Windows the JS version leaves a junction's own
+ * path untouched while the async `realpath` (and the native sync call) resolves
+ * it to the target directory, which would make store keys and visibility
+ * comparisons disagree for the same workspace. Without it a workspace spelling
+ * through a symlink/junction would compare unequal on the runtime side while
+ * equal on the store side, hiding a definition from its own workspace or
+ * exposing it in another.
+ *
+ * @param workspaceRoot - a user-supplied or registry-provided path.
+ * @returns the comparison key shared by every spelling of that directory.
+ */
+export function canonicalWorkspaceRootSync(workspaceRoot: string): string {
+  try {
+    return normalizeWorkspaceRoot(realpathSync.native(path.resolve(workspaceRoot)))
   } catch {
     return normalizeWorkspaceRoot(workspaceRoot)
   }
@@ -259,10 +285,21 @@ export class OverrideStore {
     return this.records.get(recordKey(this.keyFor(workspaceRoot), name))?.value
   }
 
-  /** Canonical key for a spelling, when one has already been resolved. */
+  /**
+   * Canonical key for a spelling, when one has already been resolved.
+   *
+   * Falls back to the synchronous canonical (symlink-resolving) form so a lookup
+   * through a junction or symlink spelling that has not been seen before still
+   * matches a record written under the canonical spelling. Remembering the answer
+   * keeps later synchronous lookups cheap.
+   */
   private keyFor(workspaceRoot: string): string {
     const base = normalizeWorkspaceRoot(workspaceRoot)
-    return this.aliases.get(base) ?? base
+    const known = this.aliases.get(base)
+    if (known !== undefined) return known
+    const canonical = canonicalWorkspaceRootSync(workspaceRoot)
+    this.aliases.set(base, canonical)
+    return canonical
   }
 
   /**
@@ -277,6 +314,29 @@ export class OverrideStore {
     const canonical = await canonicalWorkspaceRoot(workspaceRoot)
     this.aliases.set(base, canonical)
     return canonical
+  }
+
+  /**
+   * Remove one override record without touching the workspace's root bookkeeping.
+   *
+   * `set(..., 'default')` drops the root record when the last override goes, which
+   * is right for an explicit user clear but wrong for a cleanup that is only
+   * removing one module's record: deleting an MCP definition must not erase a
+   * workspace's retirement clock or a pending restore question for its skills.
+   *
+   * @param workspaceRoot - the workspace the override belongs to.
+   * @param name - the override record name to remove.
+   * @returns whether a record was removed.
+   */
+  async removeRecord(workspaceRoot: string, name: string): Promise<boolean> {
+    let removed = false
+    await this.runQueued(async () => {
+      const key = await this.canonicalKey(workspaceRoot)
+      if (!this.records.delete(recordKey(key, name))) return
+      removed = true
+      await this.flush()
+    })
+    return removed
   }
 
   /**
@@ -348,6 +408,33 @@ export class OverrideStore {
    */
   all(): readonly OverrideRecord[] {
     return [...this.records.values()]
+  }
+
+  /**
+   * Move one override from an old name to a new name in the same workspace.
+   *
+   * Used when a definition is renamed: its workspace switch belongs to the
+   * definition, not to the spelling of its name, so the new name must inherit it
+   * and the old key must not linger for a later server that reuses the old name.
+   * An absent old record is a no-op; a record already present at the new key is
+   * kept untouched.
+   *
+   * @param workspaceRoot - the workspace the override belongs to.
+   * @param from - the old override record name.
+   * @param to - the new override record name.
+   */
+  async renameKey(workspaceRoot: string, from: string, to: string): Promise<void> {
+    await this.runQueued(async () => {
+      if (from === to) return
+      const key = await this.canonicalKey(workspaceRoot)
+      const fromKey = recordKey(key, from)
+      const toKey = recordKey(key, to)
+      const record = this.records.get(fromKey)
+      if (record === undefined) return
+      if (!this.records.has(toKey)) this.records.set(toKey, { ...record, name: to })
+      this.records.delete(fromKey)
+      await this.flush()
+    })
   }
 
   /** Every root with recorded bookkeeping. */

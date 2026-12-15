@@ -27,7 +27,7 @@ import { decorateRow, resolveEnablement } from './enablement/resolve.js'
 import { mergeRows, type ProvidedRow } from './scan/merge.js'
 import { resolveProjectRoot, resolveRoots, scanRoot } from './scan/index.js'
 import type { OverrideStore } from './store/override-store.js'
-import { canonicalWorkspaceRoot } from './store/override-store.js'
+import { canonicalWorkspaceRoot, canonicalWorkspaceRootSync } from './store/override-store.js'
 
 /** Source labels for the group headers. */
 const SOURCE_LABELS: Readonly<Record<SkillSource, { zh: string; en: string }>> = {
@@ -101,14 +101,15 @@ export function createCatalog(deps: CatalogDeps): Catalog {
     for (const entry of deps.listWorkspaces()) {
       if (!entry.registered) continue
       const root = path.resolve(entry.root)
-      const key = root.toLowerCase()
+      const key = canonicalWorkspaceRootSync(entry.root)
       if (seen.has(key)) continue
       seen.add(key)
       const exists = await stat(root).then((info) => info.isDirectory()).catch(() => false)
+      const activeKey = canonicalWorkspaceRootSync(activeRoot)
       rows.push({
         root,
         name: entry.name !== '' ? entry.name : path.basename(root) || root,
-        active: key === activeRoot.toLowerCase(),
+        active: key === activeKey,
         missing: !exists,
       })
     }
@@ -117,7 +118,7 @@ export function createCatalog(deps: CatalogDeps): Catalog {
     // there. Re-adding it unconditionally is what kept a workspace the user had
     // just deleted looking selected and locked: the picker could not tell "still
     // registered" from "we are still pointed at a root that no longer exists".
-    if (!seen.has(activeRoot.toLowerCase()) && deps.isLive(activeRoot)) {
+    if (!seen.has(canonicalWorkspaceRootSync(activeRoot)) && deps.isLive(activeRoot)) {
       const exists = await stat(activeRoot).then((info) => info.isDirectory()).catch(() => false)
       rows.unshift({
         root: activeRoot,

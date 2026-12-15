@@ -56,6 +56,26 @@ export function mcpNameFromOverrideKey(value: string): string {
   return value.startsWith(MCP_OVERRIDE_PREFIX) ? value.slice(MCP_OVERRIDE_PREFIX.length) : value
 }
 
+/**
+ * The credential reference name derived from a key/value row's key or a token name.
+ *
+ * The harness template grammar is `${credential:REF}` with REF matching
+ * `[A-Za-z_][A-Za-z0-9_]*` (the same POSIX-identifier grammar the credentials
+ * store uses for its refs), so a header name such as `x-api-key` or a name that
+ * starts with a digit is not a legal reference name. Characters outside the
+ * grammar become `_`, and a leading digit is prefixed with `MCP_`. This mirrors
+ * what the official connectors do. Two different keys can normalize to the same
+ * reference name, and credentials must be stored under the normalized name.
+ *
+ * @param key - the row key or token credential name.
+ * @returns a reference name matching the harness grammar.
+ */
+export function credentialRefOf(key: string): string {
+  let ref = key.replace(/[^A-Za-z0-9_]/g, '_')
+  if (!/^[A-Za-z_]/.test(ref)) ref = `MCP_${ref}`
+  return ref
+}
+
 /** File name of the durable MCP document, beside `overrides.json`. */
 export const MCP_FILE_NAME = 'mcp.json'
 

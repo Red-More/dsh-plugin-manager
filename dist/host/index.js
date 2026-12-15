@@ -12,6 +12,11 @@ var MCP_OVERRIDE_PREFIX = "mcp:";
 function mcpOverrideKey(name2) {
   return `${MCP_OVERRIDE_PREFIX}${name2}`;
 }
+function credentialRefOf(key) {
+  let ref = key.replace(/[^A-Za-z0-9_]/g, "_");
+  if (!/^[A-Za-z_]/.test(ref)) ref = `MCP_${ref}`;
+  return ref;
+}
 var MCP_FILE_NAME = "mcp.json";
 var MCP_FORMAT_VERSION = 1;
 var MCP_FILE_MAX = 1024 * 1024;
@@ -31,7 +36,7 @@ function mcpToolPrefix(name2) {
 
 // src/shared/constants.ts
 var API_PREFIX = "/api/dsh-plugin-manager";
-var VERSION = "0.5.0";
+var VERSION = "0.5.1";
 var ROUTES = {
   list: `${API_PREFIX}/list`,
   read: `${API_PREFIX}/read`,
@@ -614,6 +619,7 @@ function describeError(error) {
 
 // src/host/store/override-store.ts
 import { readFile as readFile2, realpath, stat as stat2 } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import path4 from "node:path";
 
 // src/host/store/atomic.ts
@@ -666,6 +672,13 @@ function normalizeWorkspaceRoot(workspaceRoot) {
 async function canonicalWorkspaceRoot(workspaceRoot) {
   try {
     return normalizeWorkspaceRoot(await realpath(path4.resolve(workspaceRoot)));
+  } catch {
+    return normalizeWorkspaceRoot(workspaceRoot);
+  }
+}
+function canonicalWorkspaceRootSync(workspaceRoot) {
+  try {
+    return normalizeWorkspaceRoot(realpathSync.native(path4.resolve(workspaceRoot)));
   } catch {
     return normalizeWorkspaceRoot(workspaceRoot);
   }
@@ -769,10 +782,21 @@ var OverrideStore = class {
   get(workspaceRoot, name2) {
     return this.records.get(recordKey(this.keyFor(workspaceRoot), name2))?.value;
   }
-  /** Canonical key for a spelling, when one has already been resolved. */
+  /**
+   * Canonical key for a spelling, when one has already been resolved.
+   *
+   * Falls back to the synchronous canonical (symlink-resolving) form so a lookup
+   * through a junction or symlink spelling that has not been seen before still
+   * matches a record written under the canonical spelling. Remembering the answer
+   * keeps later synchronous lookups cheap.
+   */
   keyFor(workspaceRoot) {
     const base = normalizeWorkspaceRoot(workspaceRoot);
-    return this.aliases.get(base) ?? base;
+    const known = this.aliases.get(base);
+    if (known !== void 0) return known;
+    const canonical = canonicalWorkspaceRootSync(workspaceRoot);
+    this.aliases.set(base, canonical);
+    return canonical;
   }
   /**
    * Resolve a spelling to its canonical key and remember the mapping.
@@ -786,6 +810,28 @@ var OverrideStore = class {
     const canonical = await canonicalWorkspaceRoot(workspaceRoot);
     this.aliases.set(base, canonical);
     return canonical;
+  }
+  /**
+   * Remove one override record without touching the workspace's root bookkeeping.
+   *
+   * `set(..., 'default')` drops the root record when the last override goes, which
+   * is right for an explicit user clear but wrong for a cleanup that is only
+   * removing one module's record: deleting an MCP definition must not erase a
+   * workspace's retirement clock or a pending restore question for its skills.
+   *
+   * @param workspaceRoot - the workspace the override belongs to.
+   * @param name - the override record name to remove.
+   * @returns whether a record was removed.
+   */
+  async removeRecord(workspaceRoot, name2) {
+    let removed = false;
+    await this.runQueued(async () => {
+      const key = await this.canonicalKey(workspaceRoot);
+      if (!this.records.delete(recordKey(key, name2))) return;
+      removed = true;
+      await this.flush();
+    });
+    return removed;
   }
   /**
    * Record, change or clear one override.
@@ -847,6 +893,32 @@ var OverrideStore = class {
    */
   all() {
     return [...this.records.values()];
+  }
+  /**
+   * Move one override from an old name to a new name in the same workspace.
+   *
+   * Used when a definition is renamed: its workspace switch belongs to the
+   * definition, not to the spelling of its name, so the new name must inherit it
+   * and the old key must not linger for a later server that reuses the old name.
+   * An absent old record is a no-op; a record already present at the new key is
+   * kept untouched.
+   *
+   * @param workspaceRoot - the workspace the override belongs to.
+   * @param from - the old override record name.
+   * @param to - the new override record name.
+   */
+  async renameKey(workspaceRoot, from, to) {
+    await this.runQueued(async () => {
+      if (from === to) return;
+      const key = await this.canonicalKey(workspaceRoot);
+      const fromKey = recordKey(key, from);
+      const toKey = recordKey(key, to);
+      const record = this.records.get(fromKey);
+      if (record === void 0) return;
+      if (!this.records.has(toKey)) this.records.set(toKey, { ...record, name: to });
+      this.records.delete(fromKey);
+      await this.flush();
+    });
   }
   /** Every root with recorded bookkeeping. */
   roots() {
@@ -1059,18 +1131,19 @@ function createCatalog(deps) {
     for (const entry of deps.listWorkspaces()) {
       if (!entry.registered) continue;
       const root = path5.resolve(entry.root);
-      const key = root.toLowerCase();
+      const key = canonicalWorkspaceRootSync(entry.root);
       if (seen.has(key)) continue;
       seen.add(key);
       const exists = await stat3(root).then((info) => info.isDirectory()).catch(() => false);
+      const activeKey = canonicalWorkspaceRootSync(activeRoot);
       rows.push({
         root,
         name: entry.name !== "" ? entry.name : path5.basename(root) || root,
-        active: key === activeRoot.toLowerCase(),
+        active: key === activeKey,
         missing: !exists
       });
     }
-    if (!seen.has(activeRoot.toLowerCase()) && deps.isLive(activeRoot)) {
+    if (!seen.has(canonicalWorkspaceRootSync(activeRoot)) && deps.isLive(activeRoot)) {
       const exists = await stat3(activeRoot).then((info) => info.isDirectory()).catch(() => false);
       rows.unshift({
         root: activeRoot,
@@ -1499,13 +1572,18 @@ function createLifecycle(deps) {
     const now = deps.now();
     const retaining = retainMs();
     const known = /* @__PURE__ */ new Map();
-    for (const record of deps.store.roots()) known.set(await canonicalWorkspaceRoot(record.root), record);
+    for (const record of deps.store.roots()) known.set(canonicalWorkspaceRootSync(record.root), record);
     for (const record of deps.store.all()) {
-      const key = await canonicalWorkspaceRoot(record.workspaceRoot);
+      const key = canonicalWorkspaceRootSync(record.workspaceRoot);
       if (!known.has(key)) known.set(key, { root: record.workspaceRoot });
     }
+    for (const root of deps.definitionRoots?.() ?? []) {
+      const key = canonicalWorkspaceRootSync(root);
+      if (known.has(key)) continue;
+      known.set(key, { root });
+    }
     for (const record of known.values()) {
-      const key = normalizeWorkspaceRoot(record.root);
+      const key = canonicalWorkspaceRootSync(record.root);
       const live = registry.get(key);
       if (live !== void 0) {
         const patch = {};
@@ -1546,12 +1624,12 @@ function createLifecycle(deps) {
     isPaused(workspaceRoot) {
       const record = deps.store.rootOf(workspaceRoot);
       if (record === void 0 || record.retiredAt === void 0) return false;
-      return registrySnapshot.has(normalizeWorkspaceRoot(workspaceRoot));
+      return registrySnapshot.has(canonicalWorkspaceRootSync(workspaceRoot));
     },
     restorable(workspaceRoot) {
       const record = deps.store.rootOf(workspaceRoot);
       if (record === void 0 || record.retiredAt === void 0) return null;
-      if (!registrySnapshot.has(normalizeWorkspaceRoot(workspaceRoot))) return null;
+      if (!registrySnapshot.has(canonicalWorkspaceRootSync(workspaceRoot))) return null;
       const { retention } = deps.settings.get();
       if (!retention.enabled) return null;
       const expiresAt = record.retiredAt + Math.max(1, retention.days) * DAY_MS2;
@@ -1730,6 +1808,56 @@ function createMcpCatalog(deps) {
 import path7 from "node:path";
 
 // src/host/routes/http.ts
+function isIPv4Loopback(value) {
+  const parts = value.split(".");
+  return parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+}
+function isLoopbackAddress(address) {
+  if (address === void 0) return false;
+  const normalized = address.toLowerCase();
+  if (normalized === "::1") return true;
+  if (normalized.startsWith("::ffff:")) return isIPv4Loopback(normalized.slice(7));
+  return isIPv4Loopback(normalized);
+}
+function isLoopbackHostname(hostname) {
+  return hostname === "localhost" || hostname === "[::1]" || isIPv4Loopback(hostname);
+}
+function hasJsonContentType(request) {
+  const header = request.headers["content-type"];
+  if (typeof header !== "string") return false;
+  const mediaType = header.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return mediaType === "application/json" || mediaType.endsWith("+json");
+}
+function isLoopbackRequest(request) {
+  if (!isLoopbackAddress(request.socket?.remoteAddress)) return false;
+  if (request.headers["cf-connecting-ip"] !== void 0) return false;
+  if (request.headers["x-forwarded-for"] !== void 0) return false;
+  const host = request.headers.host;
+  if (typeof host !== "string") return false;
+  let hostUrl;
+  try {
+    hostUrl = new URL(`http://${host}`);
+  } catch {
+    return false;
+  }
+  if (!isLoopbackHostname(hostUrl.hostname)) return false;
+  if (request.headers["sec-fetch-site"] === "cross-site") return false;
+  const origin = request.headers.origin;
+  if (origin !== void 0) {
+    try {
+      const originUrl = new URL(origin);
+      if (originUrl.protocol !== "http:" && originUrl.protocol !== "https:") return false;
+      if (originUrl.host !== hostUrl.host) return false;
+    } catch {
+      return false;
+    }
+  }
+  const method = (request.method ?? "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD") {
+    if (!hasJsonContentType(request)) return false;
+  }
+  return true;
+}
 function writeJson(response, status, body) {
   const payload = JSON.stringify(body);
   response.writeHead(status, {
@@ -1796,7 +1924,7 @@ function keyValueOf(raw) {
   const secret = record["secret"] === true;
   return {
     key,
-    value: typeof record["value"] === "string" ? record["value"] : "",
+    value: secret ? "" : typeof record["value"] === "string" ? record["value"] : "",
     ...secret ? { secret: true } : {}
   };
 }
@@ -1852,8 +1980,16 @@ function normalizeDefinition(raw) {
   }
   const url = text(record["url"]);
   if (url === "") return null;
+  if (!/^https?:\/\//i.test(url)) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  } catch {
+    return null;
+  }
   const auth = isAuthMode(record["auth"]) ? record["auth"] : "none";
   const tokenRef = text(record["tokenRef"]);
+  if (auth === "token" && tokenRef === "") return null;
   const clientId = text(record["clientId"]);
   const scope = text(record["scope"]);
   return {
@@ -1918,38 +2054,50 @@ var McpStore = class {
   get error() {
     return this.lastError;
   }
-  /** Read the durable document into memory. Idempotent. */
+  /**
+   * Read the durable document into memory. Idempotent.
+   *
+   * The read runs inside the same serialized chain as writes, and the in-memory
+   * view is only cleared once the document has actually been parsed. A purge
+   * racing startup therefore cannot see a half-loaded map and flush it back to
+   * disk; it waits its turn behind the load.
+   */
   async load() {
     if (this.loaded) return;
     this.loaded = true;
-    if (this.filePath === null) return;
-    let text_;
-    try {
-      const info = await stat5(this.filePath);
-      if (info.size > MCP_FILE_MAX) {
-        this.lastError = `mcp file is too large (${info.size} bytes)`;
+    const filePath = this.filePath;
+    if (filePath === null) return;
+    await this.runQueued(async () => {
+      let text_;
+      try {
+        const info = await stat5(filePath);
+        if (info.size > MCP_FILE_MAX) {
+          this.lastError = `mcp file is too large (${info.size} bytes)`;
+          return;
+        }
+        text_ = await readFile3(filePath, "utf8");
+      } catch (error) {
+        if (isMissing3(error)) return;
+        this.lastError = messageOf4(error);
         return;
       }
-      text_ = await readFile3(this.filePath, "utf8");
-    } catch (error) {
-      if (isMissing3(error)) return;
-      this.lastError = messageOf4(error);
-      return;
-    }
-    let parsed;
-    try {
-      parsed = JSON.parse(text_);
-    } catch (error) {
-      this.lastError = messageOf4(error);
-      return;
-    }
-    this.records.clear();
-    this.workspaceKeys.clear();
-    for (const record of parseDocument2(parsed)) {
-      const scopeRoot = record.workspaceRoot === null ? null : await canonicalWorkspaceRoot(record.workspaceRoot);
-      this.records.set(record.name, scopeRoot === record.workspaceRoot ? record : { ...record, workspaceRoot: scopeRoot });
-      if (scopeRoot !== null) this.workspaceKeys.set(normalizeWorkspaceRoot(record.workspaceRoot ?? ""), scopeRoot);
-    }
+      let parsed;
+      try {
+        parsed = JSON.parse(text_);
+      } catch (error) {
+        this.lastError = messageOf4(error);
+        return;
+      }
+      const records = /* @__PURE__ */ new Map();
+      const keys = /* @__PURE__ */ new Map();
+      for (const record of parseDocument2(parsed)) {
+        const scopeRoot = record.workspaceRoot === null ? null : await canonicalWorkspaceRoot(record.workspaceRoot);
+        records.set(record.name, scopeRoot === record.workspaceRoot ? record : { ...record, workspaceRoot: scopeRoot });
+        if (scopeRoot !== null) keys.set(normalizeWorkspaceRoot(record.workspaceRoot ?? ""), scopeRoot);
+      }
+      this.records = records;
+      this.workspaceKeys = keys;
+    });
   }
   /** Every definition, in insertion order. */
   all() {
@@ -1969,7 +2117,7 @@ var McpStore = class {
     const result = [];
     for (const record of this.records.values()) {
       if (record.workspaceRoot === null) continue;
-      if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue;
+      if (canonicalWorkspaceRootSync(record.workspaceRoot) !== wanted) continue;
       result.push(record);
     }
     return result;
@@ -1983,10 +2131,24 @@ var McpStore = class {
     }
     return result;
   }
-  /** Remember a spelling that already resolved to a canonical root. */
+  /**
+   * The canonical key for a workspace spelling.
+   *
+   * Falls back to the synchronous canonical (symlink-resolving) form when the
+   * spelling has not been seen before, so a lookup through a junction or symlink
+   * matches a definition stored under the canonical root.
+   */
   canonicalOf(workspaceRoot) {
     const base = normalizeWorkspaceRoot(workspaceRoot);
-    return this.workspaceKeys.get(base) ?? base;
+    const known = this.workspaceKeys.get(base);
+    if (known !== void 0) return known;
+    const canonical = canonicalWorkspaceRootSync(workspaceRoot);
+    this.workspaceKeys.set(base, canonical);
+    return canonical;
+  }
+  /** Every recorded name except one, for the uniqueness check. */
+  namesOtherThan(original) {
+    return [...this.records.keys()].filter((name2) => name2 !== original);
   }
   /**
    * Create or replace one definition.
@@ -2006,7 +2168,7 @@ var McpStore = class {
       const definition = normalizeDefinition(request.definition);
       if (definition === null) return;
       const original = typeof request.original === "string" ? request.original.trim() : "";
-      if (name2 !== original && this.records.has(name2)) {
+      if (this.namesOtherThan(original).some((taken) => taken.toLowerCase() === name2.toLowerCase())) {
         outcome = { ok: false, error: `an MCP server named '${name2}' already exists` };
         return;
       }
@@ -2089,7 +2251,7 @@ var McpStore = class {
       const wanted = this.canonicalOf(workspaceRoot);
       for (const [name2, record] of [...this.records]) {
         if (record.workspaceRoot === null) continue;
-        if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue;
+        if (canonicalWorkspaceRootSync(record.workspaceRoot) !== wanted) continue;
         this.records.delete(name2);
         removed += 1;
       }
@@ -2143,8 +2305,21 @@ function scopeOf(raw) {
   if (raw === "global" || raw === "workspace") return raw;
   throw new RouteError(400, "scope must be 'global' or 'workspace'");
 }
+async function migrateOverrideKey(overrides, from, to) {
+  const fromKey = mcpOverrideKey(from);
+  const toKey = mcpOverrideKey(to);
+  const roots = /* @__PURE__ */ new Set();
+  for (const record of overrides.all()) {
+    if (record.name === fromKey) roots.add(record.workspaceRoot);
+  }
+  for (const root of roots) await overrides.renameKey(root, fromKey, toKey);
+}
 function createMcpRoutes(deps) {
   const wrap = (handler) => async (request, response) => {
+    if (!isLoopbackRequest(request)) {
+      writeJson(response, 403, { error: "forbidden: this route only accepts local same-origin requests" });
+      return;
+    }
     try {
       await handler(request, response, new URL(request.url ?? "/", "http://localhost"));
     } catch (error) {
@@ -2189,8 +2364,10 @@ function createMcpRoutes(deps) {
       }
     }
     await deps.storeReady;
+    const originalRaw = typeof body["original"] === "string" ? body["original"].trim() : "";
+    const original = originalRaw === "" ? void 0 : originalRaw;
     const result = await deps.store.save({
-      ...typeof body["original"] === "string" && body["original"] !== "" ? { original: body["original"] } : {},
+      ...original !== void 0 ? { original } : {},
       name: name2,
       description: typeof body["description"] === "string" ? body["description"] : "",
       definition,
@@ -2198,9 +2375,13 @@ function createMcpRoutes(deps) {
       ...workspace !== void 0 ? { workspaceRoot: workspace } : {}
     });
     if (!result.ok) throw new RouteError(409, result.error);
-    if (typeof body["original"] === "string" && body["original"] !== "" && body["original"] !== name2) {
-      await deps.runtime.restart(String(body["original"]));
+    if (original !== void 0 && original !== name2) {
+      await migrateOverrideKey(deps.overrides, original, name2);
     }
+    if (original !== void 0 && original !== name2) {
+      await deps.runtime.restart(original);
+    }
+    await deps.runtime.restart(name2);
     await settle();
     writeJson(response, 200, { name: result.record.name });
   });
@@ -2212,12 +2393,13 @@ function createMcpRoutes(deps) {
     await deps.storeReady;
     if (!deps.store.has(name2)) throw new RouteError(404, "no such MCP server");
     const record = deps.store.get(name2);
-    if (record !== void 0 && record.workspaceRoot !== null) {
-      await deps.overrides.set(record.workspaceRoot, mcpOverrideKey(name2), "default");
+    const rootsWithOverride = /* @__PURE__ */ new Set();
+    for (const override of deps.overrides.all()) {
+      if (override.name === mcpOverrideKey(name2)) rootsWithOverride.add(override.workspaceRoot);
     }
-    for (const root of deps.overrides.all()) {
-      if (root.name !== mcpOverrideKey(name2)) continue;
-      await deps.overrides.set(root.workspaceRoot, mcpOverrideKey(name2), "default");
+    if (record !== void 0 && record.workspaceRoot !== null) rootsWithOverride.add(record.workspaceRoot);
+    for (const root of rootsWithOverride) {
+      await deps.overrides.removeRecord(root, mcpOverrideKey(name2));
     }
     await deps.store.remove(name2);
     await deps.runtime.reconcile();
@@ -2232,11 +2414,15 @@ function createMcpRoutes(deps) {
     const enabled = body["enabled"];
     if (typeof enabled !== "boolean") throw new RouteError(400, "expected { name, enabled }");
     await deps.storeReady;
-    if (!deps.store.has(name2)) throw new RouteError(404, "no such MCP server");
+    const record = deps.store.get(name2);
+    if (record === void 0) throw new RouteError(404, "no such MCP server");
     const workspace = await resolveWorkspace(deps, body["workspace"]);
     const scope = await canonicalWorkspaceRoot(workspace);
     if (deps.lifecycle.isPaused(scope)) {
       throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
+    }
+    if (record.scope === "workspace" && record.workspaceRoot !== null && canonicalWorkspaceRootSync(record.workspaceRoot) !== scope) {
+      throw new RouteError(400, "this server belongs to another workspace");
     }
     await deps.overrides.set(scope, mcpOverrideKey(name2), "default");
     await deps.store.setEnabled(name2, enabled);
@@ -2316,7 +2502,7 @@ function sameSet(a, b) {
   return true;
 }
 function valueOf(row) {
-  if (row.secret === true) return row.value === "" ? `\${credential:${row.key}}` : row.value;
+  if (row.secret === true) return `\${credential:${credentialRefOf(row.key)}}`;
   return row.value;
 }
 function mapOf(rows) {
@@ -2333,7 +2519,12 @@ function configOf(name2, definition) {
     toolLoading: definition.toolLoading ?? "eager",
     // A managed server that fails to start must not take down the composition:
     // it reports `failed` and the panel shows why.
-    failOnStartupError: false
+    failOnStartupError: false,
+    // The harness expands `${credential:REF}` only when this is on. A secret row
+    // and a token reference are template tokens by construction, so without this
+    // the raw placeholder would be sent to the server instead of the resolved
+    // credential. The official manager sets it for the same reason.
+    expandTemplates: true
   };
   if (definition.transport === "stdio") {
     return {
@@ -2347,7 +2538,7 @@ function configOf(name2, definition) {
   }
   const headers = mapOf(definition.headers);
   if (definition.auth === "token" && typeof definition.tokenRef === "string" && definition.tokenRef !== "") {
-    headers["Authorization"] = `Bearer \${credential:${definition.tokenRef}}`;
+    headers["Authorization"] = `Bearer \${credential:${credentialRefOf(definition.tokenRef)}}`;
   }
   if (definition.auth === "oauth") {
     return {
@@ -2623,26 +2814,34 @@ function createMcpRuntime(deps) {
     }
     for (const agent of [...live]) syncAgent(agent);
   };
+  const runQueued = async (task) => {
+    const next = queue.then(task, task);
+    queue = next.then(
+      () => void 0,
+      () => void 0
+    );
+    await next;
+  };
+  const restartNow = async (name2) => {
+    if (disposed) return;
+    installGuard();
+    await unmount(name2);
+    const record = deps.definitions().find((entry) => entry.name === name2);
+    if (record === void 0 || !mountSet().some((entry) => entry.name === name2)) {
+      refreshVisibility();
+      return;
+    }
+    await mountOne(record);
+    refreshVisibility();
+  };
   return {
     available,
     info,
     async reconcile() {
-      const next = queue.then(reconcileOnce, reconcileOnce);
-      queue = next.then(
-        () => void 0,
-        () => void 0
-      );
-      await next;
+      await runQueued(reconcileOnce);
     },
     async restart(name2) {
-      await unmount(name2);
-      const record = deps.definitions().find((entry) => entry.name === name2);
-      if (record === void 0) {
-        refreshVisibility();
-        return;
-      }
-      await mountOne(record);
-      refreshVisibility();
+      await runQueued(() => restartNow(name2));
     },
     async probe(name2, definition) {
       const clientHost = deps.clientHost;
@@ -2729,7 +2928,7 @@ function createMcpRuntime(deps) {
 function visibleOf(record, workspaceRoot, override, paused) {
   if (record.scope === "workspace") {
     if (record.workspaceRoot === null) return false;
-    if (normalizeWorkspaceRoot(record.workspaceRoot) !== normalizeWorkspaceRoot(workspaceRoot)) return false;
+    if (canonicalWorkspaceRootSync(record.workspaceRoot) !== canonicalWorkspaceRootSync(workspaceRoot)) return false;
   }
   if (paused) return false;
   if (override === "disabled") return false;
@@ -3460,6 +3659,10 @@ async function resolveWorkspace2(deps, raw) {
 }
 function createRoutes(deps) {
   const wrap = (handler) => async (request, response) => {
+    if (!isLoopbackRequest(request)) {
+      writeJson(response, 403, { error: "forbidden: this route only accepts local same-origin requests" });
+      return;
+    }
     try {
       await handler(request, response, new URL(request.url ?? "/", "http://localhost"));
     } catch (error) {
@@ -3988,9 +4191,9 @@ function chooseDefaultWorkspace(input) {
   if (input.rule !== "latest-session") return first;
   const cwd = input.sessionCwd;
   if (cwd === null || cwd === "" || !path11.isAbsolute(cwd)) return first;
-  const wanted = normalizeWorkspaceRoot(cwd);
+  const wanted = canonicalWorkspaceRootSync(cwd);
   for (const root of roots) {
-    if (normalizeWorkspaceRoot(root) === wanted) return root;
+    if (canonicalWorkspaceRootSync(root) === wanted) return root;
   }
   return cwd;
 }
@@ -4058,7 +4261,7 @@ function apply(ctx, config = {}) {
     const seen = /* @__PURE__ */ new Set();
     const push = (root, name2, registered) => {
       if (typeof root !== "string" || root === "") return;
-      const key = root.replace(/[\\/]+$/, "").toLowerCase();
+      const key = normalizeWorkspaceRoot(root);
       if (seen.has(key)) return;
       seen.add(key);
       rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path12.basename(root), registered });
@@ -4071,12 +4274,12 @@ function apply(ctx, config = {}) {
     return rows;
   };
   const isLive = (workspaceRoot) => {
-    const wanted = normalizeWorkspaceRoot(workspaceRoot);
+    const wanted = canonicalWorkspaceRootSync(workspaceRoot);
     try {
       for (const session of ctx.sessions?.list() ?? []) {
         const cwd = session.header?.cwd;
         if (typeof cwd !== "string" || cwd === "") continue;
-        if (normalizeWorkspaceRoot(cwd) === wanted) return true;
+        if (canonicalWorkspaceRootSync(cwd) === wanted) return true;
       }
     } catch {
     }
@@ -4145,6 +4348,19 @@ function apply(ctx, config = {}) {
     customSkillDirs: customSkillDirs(),
     workspaceRoot: null
   }).map((spec) => spec.root);
+  const mcpStore = new McpStore({ filePath: path12.join(dshHome, STATE_DIR_NAME, MCP_FILE_NAME) });
+  const mcpReady = mcpStore.load().catch((error) => warn(`skill-manager: cannot load MCP definitions: ${messageOf8(error)}`));
+  const mcpOverrideIn = (workspaceRoot, name2) => {
+    return store.get(workspaceRoot, mcpOverrideKey(name2));
+  };
+  const mcpDefinitionRoots = () => {
+    const roots = /* @__PURE__ */ new Set();
+    for (const record of mcpStore.all()) {
+      if (record.scope !== "workspace" || record.workspaceRoot === null) continue;
+      roots.add(record.workspaceRoot);
+    }
+    return [...roots];
+  };
   const lifecycle = createLifecycle({
     store,
     settings: settingsStore,
@@ -4156,6 +4372,7 @@ function apply(ctx, config = {}) {
     sessionCwds,
     now: () => Date.now(),
     warn,
+    definitionRoots: mcpDefinitionRoots,
     // The lifecycle purges a retired configuration by dropping its overrides. MCP
     // definitions belong to the same configuration, so they are dropped with it:
     // a purged workspace must not leave an orphaned server definition behind that
@@ -4169,7 +4386,7 @@ function apply(ctx, config = {}) {
       }
     }
   });
-  const lifecycleReady = Promise.all([storeReady, settingsReady]).then(() => lifecycle.run()).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf8(error)}`));
+  const lifecycleReady = Promise.all([storeReady, settingsReady, mcpReady]).then(() => lifecycle.run()).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf8(error)}`));
   const cleanup = createCleanup({ store, settings: settingsStore, now: () => Date.now() });
   const catalog = createCatalog({
     dshHome,
@@ -4183,25 +4400,19 @@ function apply(ctx, config = {}) {
     isLive,
     warn
   });
-  const mcpStore = new McpStore({ filePath: path12.join(dshHome, STATE_DIR_NAME, MCP_FILE_NAME) });
-  const mcpReady = mcpStore.load().catch((error) => warn(`skill-manager: cannot load MCP definitions: ${messageOf8(error)}`));
-  const mcpOverrideIn = (workspaceRoot, name2) => {
-    return store.get(workspaceRoot, mcpOverrideKey(name2));
-  };
   const mcpVisibleIn = (record, workspaceRoot) => {
-    const scope = normalizeWorkspaceRoot(workspaceRoot);
+    const scope = canonicalWorkspaceRootSync(workspaceRoot);
     const paused = lifecycle.isPaused(scope);
-    return visibleOf(record, workspaceRoot, mcpOverrideIn(scope, record.name), paused);
+    return visibleOf(record, scope, mcpOverrideIn(scope, record.name), paused);
   };
   const mcpForcedAnywhere = (record) => {
     if (record.enabled) return true;
-    for (const entry of mcpStore.all()) {
-      if (entry.name !== record.name) continue;
-      for (const root of store.roots()) {
-        if (store.get(root.root, mcpOverrideKey(record.name)) !== "enabled") continue;
-        if (!mcpVisibleIn(record, root.root)) continue;
-        return true;
-      }
+    const key = mcpOverrideKey(record.name);
+    for (const override of store.all()) {
+      if (override.name !== key) continue;
+      if (override.value !== "enabled") continue;
+      if (!mcpVisibleIn(record, override.workspaceRoot)) continue;
+      return true;
     }
     return false;
   };
@@ -4265,6 +4476,7 @@ function apply(ctx, config = {}) {
       ctx.emit("skills/change");
     } catch {
     }
+    void Promise.resolve().then(() => mcpRuntime.reconcile()).catch(() => void 0);
   };
   const readSkill = async (skillName, filePath) => {
     try {
@@ -4339,10 +4551,10 @@ function apply(ctx, config = {}) {
       runtime: mcpRuntime,
       lifecycle,
       defaultWorkspace,
-      invalidate: () => {
-        invalidate();
-        mcpRuntime.refreshVisibility();
-      },
+      // `invalidate` already reconciles the MCP runtime after refreshing the skill
+      // caches, so the MCP routes share the same single hook rather than repeating
+      // the refresh.
+      invalidate,
       warn
     });
     const disposers = [...routes, ...mcpRoutes].map((route) => ctx.webServer.register(route));

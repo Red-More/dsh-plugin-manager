@@ -13,7 +13,7 @@ import { mergeRows } from '../src/host/scan/merge.js'
 import { resolveEnablement } from '../src/host/enablement/resolve.js'
 import { parseGithubUrl } from '../src/host/install/sources.js'
 import { filterGroups, countRows } from '../src/client/catalog-view.js'
-import { format, zh } from '../src/client/i18n.js'
+import { en, format, zh } from '../src/client/i18n.js'
 import { isSkillName } from '../src/shared/constants.js'
 
 /** Build a scan row with sensible defaults. */
@@ -161,6 +161,19 @@ test('name hits outrank description hits', () => {
 
 test('placeholder substitution', () => {
   assert.equal(format('stats.line', { total: 3, enabled: 2, disabled: 1 }, zh), '技能总数 3 · 已启用 2 · 已禁用 1')
+})
+
+test('the zh and en dictionaries carry exactly the same keys', () => {
+  // A missing key used to surface as `undefined` in the browser without a build
+  // failure because the client components were outside typecheck. The type check
+  // now covers .tsx; this pins the invariant at runtime too.
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
+  for (const key of Object.keys(zh)) {
+    assert.equal(typeof zh[key], 'string')
+    assert.equal(typeof en[key], 'string')
+    assert.notEqual(zh[key].length, 0)
+    assert.notEqual(en[key].length, 0)
+  }
 })
 test('every override candidate satisfies the registry contract', async () => {
   const { registerOverrideProvider } = await import('../src/host/enablement/provider.js')
@@ -684,7 +697,12 @@ test('the settings route reads and writes preferences', async () => {
   /** Call the handler with a fake request/response pair. */
   const call = async (method, body) => {
     const payload = body === undefined ? [] : [Buffer.from(JSON.stringify(body))]
-    const request = Object.assign(Readable.from(payload), { method, url: ROUTES.settings })
+    const request = Object.assign(Readable.from(payload), {
+      method,
+      url: ROUTES.settings,
+      headers: { host: '127.0.0.1:9617', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      socket: { remoteAddress: '127.0.0.1' },
+    })
     const response = {
       status: 0,
       payload: '',
@@ -1494,7 +1512,12 @@ test('deleting, re-selecting and re-creating a workspace through the routes', as
   const call = async (path, query = '') => {
     const route = routes.find((entry) => entry.path === path)
     assert.ok(route, `route ${path} is registered`)
-    const request = Object.assign(Readable.from([]), { method: 'GET', url: `${path}${query}` })
+    const request = Object.assign(Readable.from([]), {
+      method: 'GET',
+      url: `${path}${query}`,
+      headers: { host: '127.0.0.1:9617' },
+      socket: { remoteAddress: '127.0.0.1' },
+    })
     const response = {
       status: 0,
       payload: '',
@@ -1584,7 +1607,12 @@ test('a read route drops the cache so an outside edit becomes visible', async ()
 
   const listNames = async () => {
     const route = routes.find((entry) => entry.path === ROUTES.list)
-    const request = Object.assign(Readable.from([]), { method: 'GET', url: `${ROUTES.list}?workspace=${encodeURIComponent('/work/app')}` })
+    const request = Object.assign(Readable.from([]), {
+      method: 'GET',
+      url: `${ROUTES.list}?workspace=${encodeURIComponent('/work/app')}`,
+      headers: { host: '127.0.0.1:9617' },
+      socket: { remoteAddress: '127.0.0.1' },
+    })
     const response = { status: 0, payload: '', writeHead(s) { this.status = s }, end(t) { this.payload = t ?? '' } }
     await route.handler(request, response)
     return JSON.parse(response.payload).groups.flatMap((group) => group.skills).map((row) => row.name)
@@ -1960,6 +1988,8 @@ test('a GitHub URL is detected through the same route as a folder', async () => 
     Object.assign(Readable.from([Buffer.from(JSON.stringify({ sourceType: 'github', githubUrl: 'https://example.com/x' }))]), {
       method: 'POST',
       url: ROUTES.detect,
+      headers: { host: '127.0.0.1:9617', 'content-type': 'application/json' },
+      socket: { remoteAddress: '127.0.0.1' },
     }),
     response,
   )
@@ -1971,6 +2001,8 @@ test('a GitHub URL is detected through the same route as a folder', async () => 
     Object.assign(Readable.from([Buffer.from(JSON.stringify({ sourceType: 'github', githubUrl: '' }))]), {
       method: 'POST',
       url: ROUTES.detect,
+      headers: { host: '127.0.0.1:9617', 'content-type': 'application/json' },
+      socket: { remoteAddress: '127.0.0.1' },
     }),
     { status: 0, payload: '', writeHead(s) { this.status = s }, end(t) { this.payload = t ?? '' } },
   )
@@ -2080,7 +2112,12 @@ test('the install route takes the policy from the settings when unset', async ()
 
   const call = async (path, body) => {
     const route = routes.find((entry) => entry.path === path)
-    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: path })
+    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      method: 'POST',
+      url: path,
+      headers: { host: '127.0.0.1:9617', 'content-type': 'application/json' },
+      socket: { remoteAddress: '127.0.0.1' },
+    })
     const response = { status: 0, payload: '', writeHead(s) { this.status = s }, end(t) { this.payload = t ?? '' } }
     await route.handler(request, response)
     return { status: response.status, body: JSON.parse(response.payload) }

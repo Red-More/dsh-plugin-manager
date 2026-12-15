@@ -301,6 +301,7 @@ export type MessageKey =
   | 'mcp.form.env'
   | 'mcp.form.envAdd'
   | 'mcp.form.envHint'
+  | 'mcp.form.templateHint'
   | 'mcp.form.cwd'
   | 'mcp.form.cwdHint'
   | 'mcp.form.url'
@@ -313,6 +314,7 @@ export type MessageKey =
   | 'mcp.form.authOAuth'
   | 'mcp.form.token'
   | 'mcp.form.tokenHint'
+  | 'mcp.form.tokenRefPreview'
   | 'mcp.form.clientId'
   | 'mcp.form.oauthScope'
   | 'mcp.form.toolLoading'
@@ -322,6 +324,7 @@ export type MessageKey =
   | 'mcp.form.rowKey'
   | 'mcp.form.rowValue'
   | 'mcp.form.rowSecret'
+  | 'mcp.form.rowSecretPlaceholder'
   | 'mcp.form.rowRemove'
   | 'mcp.form.scope'
   | 'mcp.form.scopeGlobal'
@@ -703,19 +706,21 @@ export const zh: Dictionary = {
   'mcp.form.argsHint': '每行一个参数，按顺序传递。',
   'mcp.form.env': '环境变量',
   'mcp.form.envAdd': '添加环境变量',
-  'mcp.form.envHint': '勾选「密钥」后，值会写成凭据引用而不是明文。',
+  'mcp.form.envHint': '勾选「密钥」后，值会写成凭据引用 ${credential:引用名} 而不是明文；引用名由行名规范化得到（非字母、数字或下划线的字符变为 _，数字开头会加上 MCP_ 前缀），不同行名可能归一为同一引用，请按规范化后的名称保存凭据。',
+  'mcp.form.templateHint': '环境变量、请求头、命令、参数、工作目录和 URL 中的 ${...} 都会按凭据模板校验并展开：只接受完整的 ${credential:引用名}，其他 ${...} 写法会被拒绝，且没有转义写法。',
   'mcp.form.cwd': '工作目录',
   'mcp.form.cwdHint': '可选；留空则使用 DSH 的工作目录。',
   'mcp.form.url': 'URL',
   'mcp.form.headers': '请求头',
   'mcp.form.headersAdd': '添加请求头',
-  'mcp.form.headersHint': '勾选「密钥」后，值会写成凭据引用而不是明文。',
+  'mcp.form.headersHint': '勾选「密钥」后，值会写成凭据引用 ${credential:引用名} 而不是明文；引用名由行名规范化得到（例如 X-Api-Key → X_Api_Key），不同行名可能归一为同一引用，请按规范化后的名称保存凭据。',
   'mcp.form.auth': '认证方式',
   'mcp.form.authNone': '无',
   'mcp.form.authToken': 'Bearer 令牌',
   'mcp.form.authOAuth': 'OAuth',
   'mcp.form.token': '令牌凭据名',
-  'mcp.form.tokenHint': '填写已保存的凭据名，请求会带上 Bearer 引用而不是明文。',
+  'mcp.form.tokenHint': '填写已保存的凭据名，请求会带上 Bearer 引用而不是明文；名称中的 - 等字符会按凭据引用规则规范化（如 x-api-key → x_api_key），请按规范化后的名称保存凭据。',
+  'mcp.form.tokenRefPreview': '将使用凭据引用 ${credential:{ref}}',
   'mcp.form.clientId': 'Client ID',
   'mcp.form.oauthScope': 'Scope',
   'mcp.form.toolLoading': '工具加载',
@@ -725,6 +730,7 @@ export const zh: Dictionary = {
   'mcp.form.rowKey': '名称',
   'mcp.form.rowValue': '值',
   'mcp.form.rowSecret': '密钥',
+  'mcp.form.rowSecretPlaceholder': '凭据引用：${credential:{ref}}',
   'mcp.form.rowRemove': '删除这一行',
   'mcp.form.scope': '保存到',
   'mcp.form.scopeGlobal': '全局',
@@ -1102,19 +1108,21 @@ export const en: Dictionary = {
   'mcp.form.argsHint': 'One argument per line, passed in order.',
   'mcp.form.env': 'Environment',
   'mcp.form.envAdd': 'Add variable',
-  'mcp.form.envHint': 'A row marked as a secret is stored as a credential reference, not as plain text.',
+  'mcp.form.envHint': 'A row marked as a secret is stored as the credential reference ${credential:REF}, not as plain text. REF is normalized from the row name: other characters become _, and a leading digit gets an MCP_ prefix. Different names can normalize to the same REF, so store the credential under the normalized name.',
+  'mcp.form.templateHint': 'Every ${...} in environment variables, headers, command, arguments, working directory and URL is validated and expanded as a credential template: only a complete ${credential:REF} is accepted, any other ${...} is refused, and there is no escape syntax.',
   'mcp.form.cwd': 'Working directory',
   'mcp.form.cwdHint': 'Optional; empty uses the DSH working directory.',
   'mcp.form.url': 'URL',
   'mcp.form.headers': 'Headers',
   'mcp.form.headersAdd': 'Add header',
-  'mcp.form.headersHint': 'A row marked as a secret is stored as a credential reference, not as plain text.',
+  'mcp.form.headersHint': 'A row marked as a secret is stored as the credential reference ${credential:REF}, not as plain text. REF is normalized from the row name (e.g. X-Api-Key → X_Api_Key). Different names can normalize to the same REF, so store the credential under the normalized name.',
   'mcp.form.auth': 'Authentication',
   'mcp.form.authNone': 'None',
   'mcp.form.authToken': 'Bearer token',
   'mcp.form.authOAuth': 'OAuth',
   'mcp.form.token': 'Credential name',
-  'mcp.form.tokenHint': 'Name an existing credential; the request carries a Bearer reference, not the secret.',
+  'mcp.form.tokenHint': 'Name an existing credential; the request carries a Bearer reference, not the secret. Characters such as - are normalized to the credential reference grammar (e.g. x-api-key → x_api_key), so store the credential under the normalized name.',
+  'mcp.form.tokenRefPreview': 'Uses credential reference ${credential:{ref}}',
   'mcp.form.clientId': 'Client ID',
   'mcp.form.oauthScope': 'Scope',
   'mcp.form.toolLoading': 'Tool loading',
@@ -1124,6 +1132,7 @@ export const en: Dictionary = {
   'mcp.form.rowKey': 'Name',
   'mcp.form.rowValue': 'Value',
   'mcp.form.rowSecret': 'Secret',
+  'mcp.form.rowSecretPlaceholder': 'Credential reference: ${credential:{ref}}',
   'mcp.form.rowRemove': 'Remove this row',
   'mcp.form.scope': 'Save to',
   'mcp.form.scopeGlobal': 'Global',

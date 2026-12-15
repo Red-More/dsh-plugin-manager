@@ -51,6 +51,7 @@
 
 import {
   MCP_PROBE_LIMITS,
+  credentialRefOf,
   mcpToolPrefix,
 } from '../../shared/mcp-constants.js'
 import type {
@@ -61,7 +62,7 @@ import type {
   McpServerRecord,
 } from '../../shared/mcp-types.js'
 import { emptyRuntime, runtimeInfoOf, runtimeStateOf } from './resolve.js'
-import { normalizeWorkspaceRoot } from '../store/override-store.js'
+import { canonicalWorkspaceRootSync } from '../store/override-store.js'
 
 /** One mounted server instance, as this module uses it. */
 interface MountedInstance {
@@ -197,18 +198,21 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true
 }
 
+export { credentialRefOf }
+
 /**
  * Build the credential reference for one field.
  *
- * The harness spells a reference `${credential:REF}`; a literal value is used
- * as-is. This is the same convention the official connectors use, so a credential
- * saved there can be referenced here.
+ * A secret row is a **reference**, never a literal value: the harness resolves
+ * `${credential:REF}` itself, and storing a value would both contradict the form's
+ * promise and leave a plain-text secret in `mcp.json`. So a secret row always
+ * becomes the reference; if it somehow carried a value, that value is not used.
  *
  * @param row - one key/value row.
- * @returns the value the config carries.
+ * @returns the config value: a credential reference for a secret, else the literal.
  */
 function valueOf(row: McpKeyValue): string {
-  if (row.secret === true) return row.value === '' ? `\${credential:${row.key}}` : row.value
+  if (row.secret === true) return `\${credential:${credentialRefOf(row.key)}}`
   return row.value
 }
 
@@ -239,6 +243,11 @@ export function configOf(name: string, definition: McpDefinition): Record<string
     // A managed server that fails to start must not take down the composition:
     // it reports `failed` and the panel shows why.
     failOnStartupError: false,
+    // The harness expands `${credential:REF}` only when this is on. A secret row
+    // and a token reference are template tokens by construction, so without this
+    // the raw placeholder would be sent to the server instead of the resolved
+    // credential. The official manager sets it for the same reason.
+    expandTemplates: true,
   }
 
   if (definition.transport === 'stdio') {
@@ -254,7 +263,9 @@ export function configOf(name: string, definition: McpDefinition): Record<string
 
   const headers = mapOf(definition.headers)
   if (definition.auth === 'token' && typeof definition.tokenRef === 'string' && definition.tokenRef !== '') {
-    headers['Authorization'] = `Bearer \${credential:${definition.tokenRef}}`
+    // Same reference grammar as a secret row; the credential name is normalized so
+    // the token is always expandable.
+    headers['Authorization'] = `Bearer \${credential:${credentialRefOf(definition.tokenRef)}}`
   }
   if (definition.auth === 'oauth') {
     return {
@@ -683,29 +694,47 @@ export function createMcpRuntime(deps: McpRuntimeDeps): McpRuntime {
     for (const agent of [...live]) syncAgent(agent)
   }
 
+  /** Run one async task inside the serialized reconcile chain. */
+  const runQueued = async (task: () => Promise<void>): Promise<void> => {
+    const next = queue.then(task, task)
+    queue = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    await next
+  }
+
+  /** One restart, invoked inside {@link runQueued}. */
+  const restartNow = async (name: string): Promise<void> => {
+    if (disposed) return
+    installGuard()
+    await unmount(name)
+    const record = deps.definitions().find((entry) => entry.name === name)
+    // Only a definition that belongs in the mount set gets remounted: restarting a
+    // switched-off server (or a workspace definition from another workspace) must
+    // not start it just because its row was reconnected.
+    if (record === undefined || !mountSet().some((entry) => entry.name === name)) {
+      refreshVisibility()
+      return
+    }
+    await mountOne(record)
+    refreshVisibility()
+  }
+
   return {
     available,
 
     info,
 
     async reconcile(): Promise<void> {
-      const next = queue.then(reconcileOnce, reconcileOnce)
-      queue = next.then(
-        () => undefined,
-        () => undefined,
-      )
-      await next
+      await runQueued(reconcileOnce)
     },
 
     async restart(name: string): Promise<void> {
-      await unmount(name)
-      const record = deps.definitions().find((entry) => entry.name === name)
-      if (record === undefined) {
-        refreshVisibility()
-        return
-      }
-      await mountOne(record)
-      refreshVisibility()
+      // Restart shares the reconcile queue: an unmount followed by a mount must
+      // never interleave with a full pass, or a concurrent reconnect/list could
+      // double-mount, leak an instance, or leave the server unmounted at the end.
+      await runQueued(() => restartNow(name))
     },
 
     async probe(name, definition) {
@@ -831,10 +860,12 @@ export function visibleOf(
   paused: boolean,
 ): boolean {
   // Ownership first: no override or global flag can make another workspace's
-  // definition visible.
+  // definition visible. Both sides are canonicalized the same way, so a symlink
+  // or junction spelling of the owning directory is recognized as its own
+  // workspace rather than read as a different one.
   if (record.scope === 'workspace') {
     if (record.workspaceRoot === null) return false
-    if (normalizeWorkspaceRoot(record.workspaceRoot) !== normalizeWorkspaceRoot(workspaceRoot)) return false
+    if (canonicalWorkspaceRootSync(record.workspaceRoot) !== canonicalWorkspaceRootSync(workspaceRoot)) return false
   }
   if (paused) return false
   if (override === 'disabled') return false

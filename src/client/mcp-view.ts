@@ -10,6 +10,7 @@
  */
 
 import { MCP_NAME_MAX, isMcpName, mcpToolPrefix } from '../shared/mcp-constants.js'
+import type { MessageKey } from './i18n.js'
 import type {
   McpDefinition,
   McpGroup,
@@ -140,7 +141,7 @@ export interface McpActions {
 }
 
 /** A translate function, narrowed to what this module calls. */
-type Translate = (key: string) => string
+type Translate = (key: MessageKey) => string
 
 /**
  * Derive the main action and the caret menu for one server row.
@@ -201,6 +202,18 @@ export function mcpRowActions(row: McpRow, tt: Translate): McpActions {
     : { ...enableGlobal, key: 'main' }
 
   return { state, main, choices }
+}
+
+/**
+ * The scope chips the MCP tab can show: only the buckets that have rows.
+ *
+ * @param scope - the current scope filter, which may still be a remembered
+ *   skills-tab value such as `builtin`; anything outside the MCP buckets is
+ *   treated as `all`.
+ * @returns the scale filter in MCP terms.
+ */
+export function mcpScopeOf(scope: import('../shared/types.js').ScopeFilter): 'all' | McpScope {
+  return scope === 'global' || scope === 'workspace' ? scope : 'all'
 }
 
 /** The arguments a rename has to preserve: everything but the name. */
@@ -414,7 +427,7 @@ export function toolSummaryOf(row: McpRow): string[] {
 }
 
 /** The state label a connection capsule shows. */
-export function runtimeLabelKey(state: McpRuntimeState): string {
+export function runtimeLabelKey(state: McpRuntimeState): MessageKey {
   switch (state) {
     case 'connected':
       return 'mcp.runtime.connected'

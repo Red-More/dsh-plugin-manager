@@ -25,7 +25,7 @@
 
 import type { RestorableInfo } from '../shared/types.js'
 import type { OverrideStore, RootRecord } from './store/override-store.js'
-import { canonicalWorkspaceRoot, normalizeWorkspaceRoot } from './store/override-store.js'
+import { canonicalWorkspaceRoot, canonicalWorkspaceRootSync } from './store/override-store.js'
 import type { SettingsStore } from './store/settings-store.js'
 
 /** One day, the unit retention is expressed in. */
@@ -58,6 +58,15 @@ export interface LifecycleDeps {
    * An error here must not stop the purge, so it is caught by the caller.
    */
   readonly onPurge?: (workspaceRoot: string) => Promise<void> | void
+  /**
+   * Workspace roots that own configuration state outside the override store.
+   *
+   * Today the workspace-scoped MCP definitions. The lifecycle must track them so a
+   * workspace whose only configuration is a workspace-scoped MCP server is still
+   * retired, asked about, and purged; without it such a workspace would keep its
+   * definition across a removal with no clock and no restore question.
+   */
+  readonly definitionRoots?: () => readonly string[]
 }
 
 /** The surface the catalog, the provider and the routes share. */
@@ -148,14 +157,24 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     // it still counts, so a v1 document (or a direct API write) is adopted
     // instead of being invisible to retention forever.
     const known = new Map<string, RootRecord>()
-    for (const record of deps.store.roots()) known.set(await canonicalWorkspaceRoot(record.root), record)
+    for (const record of deps.store.roots()) known.set(canonicalWorkspaceRootSync(record.root), record)
     for (const record of deps.store.all()) {
-      const key = await canonicalWorkspaceRoot(record.workspaceRoot)
+      const key = canonicalWorkspaceRootSync(record.workspaceRoot)
       if (!known.has(key)) known.set(key, { root: record.workspaceRoot })
+    }
+    // Definitions owned by a workspace are part of that workspace's
+    // configuration: a workspace whose only configuration is a workspace-scoped
+    // MCP server must still be retired, asked about, and purged. Only roots that
+    // already have lifecycle bookkeeping are tracked for retirement; a root that
+    // never was a registered workspace stays in the explicit-cleanup bucket.
+    for (const root of deps.definitionRoots?.() ?? []) {
+      const key = canonicalWorkspaceRootSync(root)
+      if (known.has(key)) continue
+      known.set(key, { root })
     }
 
     for (const record of known.values()) {
-      const key = normalizeWorkspaceRoot(record.root)
+      const key = canonicalWorkspaceRootSync(record.root)
       const live = registry.get(key)
 
       if (live !== undefined) {
@@ -222,13 +241,16 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     isPaused(workspaceRoot: string): boolean {
       const record = deps.store.rootOf(workspaceRoot)
       if (record === undefined || record.retiredAt === undefined) return false
-      return registrySnapshot.has(normalizeWorkspaceRoot(workspaceRoot))
+      // Both sides go through the same canonicalization the registry snapshot
+      // uses, so a symlink/junction spelling of a paused workspace is still seen
+      // as paused instead of silently un-pausing its configuration.
+      return registrySnapshot.has(canonicalWorkspaceRootSync(workspaceRoot))
     },
 
     restorable(workspaceRoot: string): RestorableInfo | null {
       const record = deps.store.rootOf(workspaceRoot)
       if (record === undefined || record.retiredAt === undefined) return null
-      if (!registrySnapshot.has(normalizeWorkspaceRoot(workspaceRoot))) return null
+      if (!registrySnapshot.has(canonicalWorkspaceRootSync(workspaceRoot))) return null
       const { retention } = deps.settings.get()
       // With retention off there is nothing to restore.
       if (!retention.enabled) return null
