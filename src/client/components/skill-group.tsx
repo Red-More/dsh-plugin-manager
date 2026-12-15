@@ -23,6 +23,10 @@ export interface SkillGroupSectionProps {
   readonly onEdit: (skill: SkillRow) => void
   readonly onDuplicate: (skill: SkillRow) => void
   readonly onDelete: (skill: SkillRow) => void
+  /** The row the side preview shows, if any, keyed like a card. */
+  readonly openKey: string | null
+  /** Open the side preview; absent when the shell cannot host one. */
+  readonly onPreview: ((skill: SkillRow) => void) | undefined
 }
 
 /** Stable key for one row. */
@@ -69,6 +73,8 @@ export function SkillGroupSection(props: SkillGroupSectionProps): ReactNode {
                 onEdit={props.onEdit}
                 onDuplicate={props.onDuplicate}
                 onDelete={props.onDelete}
+                open={props.openKey === key}
+                onPreview={props.onPreview}
               />
             )
           })}

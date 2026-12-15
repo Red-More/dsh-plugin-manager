@@ -286,4 +286,122 @@ export const CSS = `
 /* Form problems: a list inside the error banner, which is where the official
    connectors dialog puts them too. */
 .dsm-problemList{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px;font-size:11.5px;line-height:1.6}
+/* ================================================================ preview
+   The preview always lives inside the workspace body, in all three modes and
+   both layerings: that is the one rule that keeps the shell's global header
+   uncovered, because nothing here can position against the page. A fixed box
+   could; an absolutely positioned one cannot leave its positioned body.
+
+   The body is therefore the positioning context, and the mode decides the
+   geometry:
+   - side + squeeze: a flex sibling, so the list gives up width and stays usable;
+   - side + overlay: absolutely placed, so the list keeps its full width behind it;
+   - modal: centred over the body, above a scrim that dims only the workspace;
+   - full: the body's whole area, with the list hidden instead of squeezed. */
+.dsm-btnSm{height:26px;padding:0 10px;font-size:12px;border-radius:7px}
+.dsm-tag[data-tone="scoped"]{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-interactive-bg-hover)}
+.dsm-card[data-open="true"]{border-color:var(--dsw-alias-label-tertiary)}
+.dsm-body[data-detail-mode]{position:relative}
+.dsm-detail{display:flex;flex-direction:column;gap:14px;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 20px 24px;box-sizing:border-box;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
+/* side, squeezed: a flex sibling of the list column */
+.dsm-body[data-detail-mode="side"][data-detail-layering="squeeze"] .dsm-detail{flex:none;width:clamp(320px,52%,640px);border-left:1px solid var(--dsw-alias-border-l1)}
+/* side, covering: the list keeps its width and the preview floats over it.
+   The min() against 100% matters here in a way it does not for the squeezed
+   sibling: an absolute box is out of flow, so a fixed width would simply run
+   past the right edge of a narrow body instead of being capped by the layout. */
+.dsm-body[data-detail-mode="side"][data-detail-layering="overlay"] .dsm-detail{position:absolute;top:0;right:0;bottom:0;z-index:2;width:min(100%,clamp(320px,52%,640px));border-left:1px solid var(--dsm-stroke-strong);box-shadow:var(--dsw-alias-shadow-lv2,-9px 0 28px rgba(0,0,0,.12))}
+/* modal: centred, with a scrim that covers the workspace body only */
+.dsm-body[data-detail-mode="modal"] .dsm-detail{position:absolute;z-index:3;top:50%;left:50%;transform:translate(-50%,-50%);width:min(760px,calc(100% - 48px));max-height:calc(100% - 48px);border:1px solid var(--dsm-stroke-strong);border-radius:12px;box-shadow:var(--dsw-alias-shadow-lv2,0 18px 48px rgba(0,0,0,.28))}
+.dsm-detailScrim{position:absolute;inset:0;z-index:2;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.32))}
+/* full: the preview replaces the list rather than squeezing it */
+.dsm-body[data-detail-mode="full"] .dsm-main{display:none}
+.dsm-body[data-detail-mode="full"] .dsm-detail{flex:1;width:auto;border:0}
+/* The bar stays put while the body scrolls under it, which is what keeps the
+   three view controls reachable at any scroll offset. Sticky, not fixed: it
+   scrolls out of the way with its own column instead of floating over the app. */
+.dsm-detailBar{position:sticky;top:-12px;z-index:1;flex:none;display:flex;align-items:center;gap:4px;margin:-12px -20px 0;padding:8px 20px;background:var(--dsw-alias-bg-base)}
+.dsm-detailBar .dsm-iconBtn{width:28px;height:28px;border-radius:7px}
+.dsm-detailHead{flex:none;display:flex;align-items:flex-start;gap:12px;min-width:0;padding-top:2px}
+.dsm-detailTile{flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-interactive-bg-hover)}
+.dsm-detailMain{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.dsm-detailNameRow{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.dsm-detailName{flex:0 1 auto;min-width:0;margin:0;font-size:20px;font-weight:700;line-height:26px;letter-spacing:-.01em;overflow-wrap:anywhere}
+/* The tags hold their place beside the name and give up text only when the pane
+   is narrower than the pair, which is what keeps the title readable. */
+.dsm-detailNameRow .dsm-detailTags{flex:none;padding-top:4px}
+.dsm-detailTags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.dsm-detailTags .dsm-tag{font-size:11px;line-height:18px;padding:0 9px}
+/* tabs */
+.dsm-detailTabs{flex:none;display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsm-detailTab{appearance:none;position:relative;font:inherit;font-size:13px;padding:8px 12px;border:0;border-radius:7px 7px 0 0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap}
+.dsm-detailTab:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.dsm-detailTab[data-active="true"]{color:var(--dsw-alias-label-primary);font-weight:600}
+.dsm-detailTab[data-active="true"]::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;border-radius:2px;background:var(--dsw-alias-label-primary)}
+/* property list: one label column, one value column, values wrap rather than
+   truncate so a long path is readable without hovering for the tooltip */
+.dsm-detailProps{flex:none;display:flex;flex-direction:column;gap:0;margin:0}
+.dsm-detailProp{display:grid;grid-template-columns:minmax(88px,132px) minmax(0,1fr);gap:4px 16px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsm-detailProp:last-of-type{border-bottom:0}
+.dsm-detailPropLabel{margin:0;font-size:12.5px;color:var(--dsw-alias-label-tertiary)}
+.dsm-detailPropValue{margin:0;font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;user-select:text}
+.dsm-detailPropValue[data-mono="true"]{font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+.dsm-detailHint{flex:none;margin:0;padding:9px 11px;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover);font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
+/* body region: heading bar plus either rendered Markdown or the editor */
+.dsm-detailBody{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.dsm-detailBodyBar{flex:none;display:flex;align-items:center;gap:8px;min-width:0}
+.dsm-detailBodyTitle{margin:0;font-size:13.5px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.dsm-detailBodyState{padding:16px 0;font-size:12.5px;color:var(--dsw-alias-label-tertiary)}
+.dsm-detailBodyState[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}
+.dsm-detailMarkdown{flex:none;min-width:0}
+.dsm-detailEditor{font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.7;min-height:320px;resize:vertical;width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);outline:none;box-sizing:border-box;tab-size:2}
+.dsm-detailEditor:focus{border-color:var(--dsw-alias-label-secondary)}
+.dsm-detailError{margin:0;font-size:11.5px;color:var(--dsw-alias-state-error-primary)}
+
+/* the view-mode popover: an icon, the label, and a tick on the current choice.
+   The tick's column exists on every row so the labels never shift between a
+   checked and an unchecked item. */
+.dsm-modeItem{display:flex;align-items:center;gap:9px;min-width:176px;padding:7px 9px}
+.dsm-modeGlyph{flex:none;display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;color:var(--dsw-alias-label-secondary)}
+.dsm-modeItem[data-active="true"] .dsm-modeGlyph{color:var(--dsw-alias-label-primary)}
+.dsm-modeLabel{flex:1;min-width:0;text-align:left}
+.dsm-modeTick{flex:none;display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;color:var(--dsw-alias-label-primary)}
+
+/* ================================================================ markdown
+   Rendering follows the host's prose rhythm rather than a reset: headings keep
+   the panel's own scale, code keeps the mono face, and every surface is a theme
+   token so both themes work without a per-theme rule. */
+.dsm-md{display:flex;flex-direction:column;gap:10px;min-width:0;font-size:13px;line-height:1.7;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;user-select:text}
+.dsm-md > :first-child{margin-top:0}
+.dsm-md > :last-child{margin-bottom:0}
+.dsm-mdH1,.dsm-mdH2,.dsm-mdH3,.dsm-mdH4,.dsm-mdH5,.dsm-mdH6{margin:6px 0 0;font-weight:650;line-height:1.35;letter-spacing:-.005em}
+.dsm-mdH1{font-size:20px}
+.dsm-mdH2{font-size:17px}
+.dsm-mdH3{font-size:15px}
+.dsm-mdH4{font-size:13.5px}
+.dsm-mdH5{font-size:13px}
+.dsm-mdH6{font-size:12.5px;color:var(--dsw-alias-label-secondary)}
+.dsm-mdP{margin:0}
+.dsm-mdList{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+.dsm-mdList .dsm-mdList{padding-left:20px;margin-top:4px}
+.dsm-mdLi{min-width:0}
+.dsm-mdLi > .dsm-mdP{display:inline}
+.dsm-mdCheck{width:12px;height:12px;margin:0 6px 0 0;vertical-align:-1px;accent-color:var(--dsw-alias-label-secondary);pointer-events:none}
+.dsm-mdPre{margin:0;padding:10px 12px;border-radius:9px;border:1px solid var(--dsm-stroke);background:var(--dsw-alias-interactive-bg-hover);overflow-x:auto;max-width:100%}
+.dsm-mdCode{font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11.5px;line-height:1.6;white-space:pre;color:var(--dsw-alias-label-primary);display:block}
+.dsm-mdInlineCode{font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11.5px;padding:1px 5px;border-radius:5px;background:var(--dsw-alias-interactive-bg-hover);border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary);white-space:pre-wrap}
+.dsm-mdQuote{margin:0;padding:2px 0 2px 12px;border-left:2px solid var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));display:flex;flex-direction:column;gap:8px;color:var(--dsw-alias-label-secondary)}
+.dsm-mdRule{border:0;height:1px;margin:4px 0;background:var(--dsw-alias-border-l1)}
+.dsm-mdTableWrap{max-width:100%;overflow-x:auto;border:1px solid var(--dsm-stroke);border-radius:9px}
+.dsm-mdTable{border-collapse:collapse;width:100%;font-size:12px}
+.dsm-mdTable th,.dsm-mdTable td{padding:6px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.dsm-mdTable th{font-weight:600;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-interactive-bg-hover);white-space:nowrap}
+.dsm-mdTable tr:last-child td{border-bottom:0}
+.dsm-mdTable [data-align="center"]{text-align:center}
+.dsm-mdTable [data-align="right"]{text-align:right}
+.dsm-mdLink{color:var(--dsw-alias-label-primary);text-decoration:underline;text-underline-offset:2px;text-decoration-color:var(--dsw-alias-border-l3,var(--dsw-alias-border-l2))}
+.dsm-mdLink:hover{text-decoration-color:currentColor}
+.dsm-mdLinkBlocked{text-decoration:none;color:var(--dsw-alias-label-secondary);cursor:default}
+.dsm-md strong{font-weight:650}
+.dsm-md em{font-style:italic}
+.dsm-md del{text-decoration:line-through;color:var(--dsw-alias-label-tertiary)}
 `

@@ -18,6 +18,15 @@ disagree with the global configuration without touching anyone else's.
 
 > The MCP tab: custom MCP servers with their connection state and tool count, and per-workspace visibility overrides.
 
+**Double-click any skill card** to open the side preview: the same workspace
+keeps the list on the left and shows that skill's detail on the right — two tags
+for its source and enablement state, three sections (description, model,
+extension bundle), and the rendered body.
+
+![The skill preview](docs/skill-preview.png)
+
+![The view-mode popover](docs/skill-preview-menu.png)
+
 ## Install
 
 The plugin is a DSH bundle, so it is installed into your profile rather than
@@ -38,7 +47,7 @@ The **Skill manager** row sits in the sidebar. Selecting it opens a page in the
 center column:
 
 - **Tabs across the top** separate 拓展 (extensions), MCP, 技能 (skills) and
-  智能体 (agents). Only 技能 is implemented today; the others are placeholders
+  智能体 (agents). 技能 and MCP are implemented; 拓展 and 智能体 are placeholders
   that say so instead of doing nothing.
 - **A workspace picker** on the right scopes the page to exactly one workspace.
   There is no "all workspaces" entry: an override belongs to one workspace, and
@@ -61,6 +70,63 @@ filters, workspace, collapsed groups, the open tab and the list offset — so
 opening it again, or coming back to it from another page, resumes there instead
 of jumping back to 工作区. The search text is not remembered: it is a transient
 query, and restoring it would hide rows for no visible reason.
+
+## The skill preview
+
+**Double-click a card** — its blank surface, its name or its description; the
+controls on it do not count — and the panel keeps the list on the left while the
+right of the same workspace shows that skill. It never covers the shell's global
+header, so navigation stays visible and clickable.
+
+Two controls sit at the preview's top left: **back** (close the preview) and
+**switch view**, which opens a popover below the button with three mutually
+exclusive choices, the current one ticked:
+
+| Mode | Effect |
+| --- | --- |
+| **Side preview** | Opens beside the list, following the layering below |
+| **Dialog** | Floats over the workspace with the background dimmed; Escape or the backdrop closes it |
+| **Full screen** | Takes the whole workspace and hides the list |
+
+**The layering is a setting, not a per-panel toggle**: Settings → “Skill preview”
+offers **Squeeze** (the default: the preview and the list share the width, and
+the list stays usable) and **Cover** (the preview floats over the list, which
+keeps its full width). The preference is stored in `settings.json` and survives
+a plugin reload.
+
+The preview always sits inside the workspace, so none of the four combinations
+(side, dialog, full screen, cover) can cover the shell's global header: it has no
+way to position against the page itself.
+
+Two tags sit beside the title: the source category (global, workspace, built-in,
+extension) and the enablement state. The state tag follows the same precedence
+the card does — a workspace override shows `Enabled in workspace` or `Disabled in
+workspace`, otherwise the skill's own `disable-model-invocation` decides between
+`Enabled` and `Disabled` — so the two can never disagree.
+
+Three sections:
+
+- **Description** — the description, when to use it, `/name`, what can actually
+  invoke it, the source scope, the global state, the workspace override, the
+  scanned root, the provider and the skill file.
+- **Model** — this version has no notion of a skill bound to a model, so the
+  field shows an em dash placeholder with a line explaining why; the invocation
+  row still reads normally.
+- **Extension** — the same placeholder until a third-party bundle can ship its
+  own skills; the provider row reads normally.
+
+Below the properties is the **body**: the skill file's Markdown, rendered
+(headings, lists, task lists, tables, quotes, fenced and inline code, links). It
+uses host theme tokens only, so light and dark both work without a per-theme
+rule. **Edit** is enabled by the body's own writability: a provider-backed skill,
+a link, and a leftover record whose file is gone each report their own reason
+instead of offering a button that would fail. Saving writes the body back to
+`SKILL.md` and keeps the description and when-to-use the file already had; the
+preview then shows the new text without a second read.
+
+Raw HTML in a body always appears as text (it is never parsed into elements), and
+a link is only followed for `http:`, `https:`, `mailto:` and in-page `#anchors`;
+any other destination renders as unclickable words.
 
 ## The two enablement layers
 
@@ -208,7 +274,7 @@ src/shared/     types and constants shared by both halves
 src/host/       scan → merge → enablement → catalog → lifecycle/cleanup → routes,
                 plus the shadow provider
 src/client/     the panel: data flow, filters, cards, dialogs (settings, restore,
-                notice), styles
+                notice), the side preview, the Markdown reader, styles
 tests/          unit tests for the pure logic, render tests for the components
 scripts/        esbuild pipelines (host ESM, client CJS envelope, test bundles)
 docs/           field reference and the lifecycle/design plan
@@ -231,8 +297,9 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 80 assertions: parsing, merging, enablement, provider contract,
-                   # remembered view state, and server-rendered component tests
+npm run test       # 129 assertions: parsing, merging, enablement, provider contract,
+                   # remembered view state, the Markdown reader, the preview and its
+                   # view modes, and server-rendered component tests
 ```
 
 Two build-time guarantees are worth knowing about:
@@ -248,6 +315,12 @@ for visual checks — the preview is generated from the shipped components, so i
 cannot drift from what users see.
 `docs/screenshot.png` is that page captured with Playwright.
 
+`scripts/preview/build-harness.mjs` does the same for the interactive half: it
+bundles the real page with a stubbed `fetch` into `.preview/harness.html`, which
+a browser can drive through the actual path (load, double-click a card, read the
+body, switch tabs, edit and save). A server render proves structure, never
+effects, so this is what checks the interaction.
+
 ## Design notes
 
 - [docs/skill-fields.md](docs/skill-fields.md) — every field of a skill row, the
@@ -259,8 +332,19 @@ cannot drift from what users see.
 
 ## Limitations
 
-- Only the 技能 tab is functional. 拓展, MCP and 智能体 are visible entry slots
-  with no behavior yet.
+- Only the 技能 and MCP tabs are functional. 拓展 and 智能体 are visible entry
+  slots with no behavior yet.
+- The preview's **Model** and **Extension** sections show an em dash placeholder:
+  a skill is not bound to a model and no third-party bundle can ship skills yet.
+  The sections keep their final shape so binding one later is a data change.
+- The preview's body editor owns the body only. It saves the description and
+  when-to-use the file already has, and editing those fields stays in the edit
+  dialog, so one surface owns each field.
+- A Markdown body is rendered by a built-in reader, not a full CommonMark parser:
+  indented code blocks become paragraphs, a `---` under a paragraph is a
+  thematic break rather than a setext heading, and a hard break collapses to a
+  space. All three are shapes a `SKILL.md` hardly uses, and leaving them out
+  removes the places a reader would surprise you.
 - Provider-backed skills cannot be deleted or edited from the panel; the file
   belongs to a package.
 - Symlinked skills can be toggled but not deleted or edited in place.

@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { McpListPayload, McpRow } from '../shared/mcp-types.js'
 import type { ListPayload } from '../shared/types.js'
-import { mergeSettings, type Settings, type SettingsPatch } from '../shared/settings.js'
+import { DEFAULT_SETTINGS, mergeSettings, type Settings, type SettingsPatch } from '../shared/settings.js'
 import type { Api } from './api.js'
 import { CreateDialog, ConfirmDeleteDialog, EditDialog } from './components/form-dialogs.js'
 import { McpDeleteDialog, McpFormDialog } from './components/mcp-form-dialog.js'
@@ -171,6 +171,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
         noticeEnabled={settings === undefined ? true : settings.notices.workspaceDisable}
         onSilenceNotice={() => saveSettings({ notices: { workspaceDisable: false } })}
         onRestore={answerRestore}
+        previewLayering={settings?.preview.layering ?? DEFAULT_SETTINGS.preview.layering}
         mcpContent={mcpContent}
         onTabChange={setTopTab}
       />

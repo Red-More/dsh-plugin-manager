@@ -14,6 +14,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const suites = [
   'unit.test.mjs',
   'render.test.mjs',
+  'markdown.test.mjs',
+  'detail.test.mjs',
   'mcp.unit.test.mjs',
   'mcp.render.test.mjs',
   'mcp.e2e.test.mjs',

@@ -35,13 +35,29 @@ export interface AnchoredMenuProps {
   readonly open: boolean
   readonly onClose: () => void
   readonly label: string
+  /**
+   * Which edge of the trigger the menu lines up with.
+   *
+   * `end` keeps the right edges together, which is what a menu opened from the
+   * right-hand side of a bar wants: it grows leftwards and never runs off the
+   * window. `start` lines up the left edges, for a trigger near the left edge
+   * where growing rightwards is the only direction with room.
+   */
+  readonly align?: 'start' | 'end'
   readonly children: ReactNode
 }
 
-/** Where the menu should sit, in viewport coordinates. */
+/**
+ * Where the menu should sit, in viewport coordinates.
+ *
+ * One of `right` / `left` is set according to the alignment, never both: the
+ * menu is positioned by the edge it shares with its trigger, so its own width
+ * never has to be known to place it.
+ */
 interface Placement {
   readonly top: number
-  readonly right: number
+  readonly right?: number
+  readonly left?: number
 }
 
 /**
@@ -49,12 +65,20 @@ interface Placement {
  *
  * @param props - the trigger, open state, a close handler and the items.
  */
-export function AnchoredMenu({ anchor, open, onClose, label, children }: AnchoredMenuProps): ReactNode {
+export function AnchoredMenu({
+  anchor,
+  open,
+  onClose,
+  label,
+  align = 'end',
+  children,
+}: AnchoredMenuProps): ReactNode {
   const menuRef = useRef<HTMLDivElement | null>(null)
   const [placement, setPlacement] = useState<Placement | undefined>(undefined)
 
   // Measure after mount: the menu's height decides whether it opens downward or
-  // flips above the trigger. Anchoring by `right` avoids needing the width.
+  // flips above the trigger. Anchoring by whichever horizontal edge is shared
+  // avoids needing the width.
   useMeasureEffect(() => {
     if (!open) {
       setPlacement(undefined)
@@ -69,8 +93,15 @@ export function AnchoredMenu({ anchor, open, onClose, label, children }: Anchore
     const below = rect.bottom + GAP
     const fitsBelow = below + height <= window.innerHeight - MARGIN
     const top = fitsBelow ? below : Math.max(MARGIN, rect.top - height - GAP)
-    setPlacement({ top, right: Math.max(MARGIN, window.innerWidth - rect.right) })
-  }, [open, anchor])
+    // A menu aligned to the trigger's start edge must also not run off the right
+    // of the window, so its own width caps how far right the edge may sit.
+    const width = menu.offsetWidth
+    setPlacement(
+      align === 'start'
+        ? { top, left: Math.min(Math.max(MARGIN, rect.left), Math.max(MARGIN, window.innerWidth - width - MARGIN)) }
+        : { top, right: Math.max(MARGIN, window.innerWidth - rect.right) },
+    )
+  }, [open, anchor, align])
 
   useEffect(() => {
     if (!open) return undefined
@@ -113,7 +144,8 @@ export function AnchoredMenu({ anchor, open, onClose, label, children }: Anchore
       aria-label={label}
       style={{
         top: placement?.top ?? 0,
-        right: placement?.right ?? MARGIN,
+        right: placement?.right ?? (placement?.left === undefined ? MARGIN : undefined),
+        left: placement?.left,
         // Hidden for the single frame before measurement, so it never flashes in
         // the wrong place.
         visibility: placement === undefined ? 'hidden' : 'visible',
