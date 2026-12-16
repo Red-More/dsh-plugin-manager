@@ -88,11 +88,20 @@ export function stringList(value: unknown): readonly string[] {
  */
 export function sequenceLooksLost(text: string, field: string): boolean {
   const lines = text.split(/\r?\n/)
+  // Only the frontmatter block can declare a field; a body that happens to
+  // contain `mcpServers:` followed by a dash line is prompt prose, not a lost
+  // YAML sequence.
+  const firstFence = lines.findIndex((line) => line.trim() === '---')
+  if (firstFence === -1) return false
+  // Frontmatter must open the document; a dash line in a body is never a header.
+  if (firstFence !== 0) return false
+  const closingFence = lines.findIndex((line, index) => index > firstFence && line.trim() === '---')
+  const block = lines.slice(firstFence + 1, closingFence === -1 ? undefined : closingFence)
   const keyPattern = new RegExp(`^${field}\\s*:\\s*$`)
-  for (let index = 0; index < lines.length; index += 1) {
-    if (!keyPattern.test(lines[index] as string)) continue
-    for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
-      const next = lines[cursor] as string
+  for (let index = 0; index < block.length; index += 1) {
+    if (!keyPattern.test(block[index] as string)) continue
+    for (let cursor = index + 1; cursor < block.length; cursor += 1) {
+      const next = block[cursor] as string
       if (next.trim() === '' || next.trim().startsWith('#')) continue
       return /^\s*-\s/.test(next)
     }

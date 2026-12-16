@@ -41,7 +41,13 @@ export {
   type ToolDefinitionFace,
   type ToolExecFace,
 } from './tool.js'
-export { createAgentStore, type AgentStore, type AgentStoreDeps } from './store.js'
+export {
+  AgentStoreError,
+  createAgentStore,
+  type AgentStore,
+  type AgentStoreDeps,
+  type AgentStoreErrorCode,
+} from './store.js'
 export {
   createAgentRoutes,
   type AgentRouteDeps,

@@ -3042,11 +3042,16 @@ function stringList(value) {
 }
 function sequenceLooksLost(text2, field) {
   const lines = text2.split(/\r?\n/);
+  const firstFence = lines.findIndex((line) => line.trim() === "---");
+  if (firstFence === -1) return false;
+  if (firstFence !== 0) return false;
+  const closingFence = lines.findIndex((line, index) => index > firstFence && line.trim() === "---");
+  const block = lines.slice(firstFence + 1, closingFence === -1 ? void 0 : closingFence);
   const keyPattern = new RegExp(`^${field}\\s*:\\s*$`);
-  for (let index = 0; index < lines.length; index += 1) {
-    if (!keyPattern.test(lines[index])) continue;
-    for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
-      const next = lines[cursor];
+  for (let index = 0; index < block.length; index += 1) {
+    if (!keyPattern.test(block[index])) continue;
+    for (let cursor = index + 1; cursor < block.length; cursor += 1) {
+      const next = block[cursor];
       if (next.trim() === "" || next.trim().startsWith("#")) continue;
       return /^\s*-\s/.test(next);
     }
@@ -3262,9 +3267,8 @@ function createAgentCatalog(deps) {
     if (running !== void 0) return running;
     const started = scan(workspaceRoot).catch((error) => {
       deps.warn(`skill-manager: agent scan failed: ${error instanceof Error ? error.message : String(error)}`);
-      const empty = { cards: [], warnings: [], shadowedCount: 0 };
-      entries.set(key, { ...EMPTY, loaded: true });
-      return empty;
+      entries.delete(key);
+      return EMPTY;
     }).finally(() => {
       inFlight.delete(key);
     });
@@ -3601,8 +3605,24 @@ ${task}` }
 
 // src/host/agents/store.ts
 import { existsSync } from "node:fs";
-import { mkdir as mkdir2, readFile as readFile6, rename as rename2, rm } from "node:fs/promises";
+import { mkdir as mkdir2, readFile as readFile6, rename as rename2 } from "node:fs/promises";
 import path12 from "node:path";
+var AgentStoreError = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "AgentStoreError";
+    this.code = code;
+  }
+};
+async function io(action, step) {
+  try {
+    return await step();
+  } catch (error) {
+    if (error instanceof AgentStoreError) throw error;
+    throw new AgentStoreError("io", `${action}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 function draftFrontmatter(draft) {
   const data = {
     name: draft.name,
@@ -3626,18 +3646,20 @@ function saveFrontmatter(draft, existing) {
   return { ...data, ...draftFrontmatter(draft) };
 }
 function assertDraft(draft) {
-  if (!isAgentName(draft.name)) throw new Error("\u5B50\u667A\u80FD\u4F53\u540D\u5B57\u5FC5\u987B\u662F kebab-case\uFF08\u5C0F\u5199\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u8FDE\u5B57\u7B26\uFF09");
-  if (draft.description.trim() === "") throw new Error("\u63CF\u8FF0\u4E0D\u80FD\u4E3A\u7A7A\u2014\u2014\u5B83\u662F\u4E3B\u6A21\u578B\u9009\u62E9\u89D2\u8272\u65F6\u552F\u4E00\u80FD\u770B\u5230\u7684\u6587\u5B57");
-  if (draft.body.trim() === "") throw new Error("\u63D0\u793A\u8BCD\u6B63\u6587\u4E0D\u80FD\u4E3A\u7A7A");
+  if (!isAgentName(draft.name)) throw new AgentStoreError("invalid", "\u5B50\u667A\u80FD\u4F53\u540D\u5B57\u5FC5\u987B\u662F kebab-case\uFF08\u5C0F\u5199\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u8FDE\u5B57\u7B26\uFF09");
+  if (draft.description.trim() === "") {
+    throw new AgentStoreError("invalid", "\u63CF\u8FF0\u4E0D\u80FD\u4E3A\u7A7A\u2014\u2014\u5B83\u662F\u4E3B\u6A21\u578B\u9009\u62E9\u89D2\u8272\u65F6\u552F\u4E00\u80FD\u770B\u5230\u7684\u6587\u5B57");
+  }
+  if (draft.body.trim() === "") throw new AgentStoreError("invalid", "\u63D0\u793A\u8BCD\u6B63\u6587\u4E0D\u80FD\u4E3A\u7A7A");
   if (Buffer.byteLength(draft.body, "utf8") > AGENT_BODY_MAX) {
-    throw new Error(`\u63D0\u793A\u8BCD\u6B63\u6587\u8D85\u8FC7 ${AGENT_BODY_MAX} \u5B57\u8282\u4E0A\u9650`);
+    throw new AgentStoreError("invalid", `\u63D0\u793A\u8BCD\u6B63\u6587\u8D85\u8FC7 ${AGENT_BODY_MAX} \u5B57\u8282\u4E0A\u9650`);
   }
   const route = parseModelRoute(draft.model);
-  if (route.warning !== null) throw new Error(route.warning);
+  if (route.warning !== null) throw new AgentStoreError("invalid", route.warning);
 }
 function requireCard(cards, name2) {
   const card = cards.find((candidate) => candidate.name === name2 && candidate.shadowedBy === null);
-  if (card === void 0) throw new Error(`\u672A\u627E\u5230\u5B50\u667A\u80FD\u4F53 "${name2}"`);
+  if (card === void 0) throw new AgentStoreError("not-found", `\u672A\u627E\u5230\u5B50\u667A\u80FD\u4F53 "${name2}"`);
   return card;
 }
 function createAgentStore(deps) {
@@ -3657,32 +3679,45 @@ function createAgentStore(deps) {
       if (draft.existingPath !== void 0 && draft.existingPath !== "") {
         const wanted = path12.resolve(draft.existingPath);
         const existing = (await deps.catalog.cardsFor(workspaceRoot)).find((candidate) => path12.resolve(candidate.path) === wanted);
-        if (existing === void 0) throw new Error(`\u672A\u627E\u5230\u8981\u7F16\u8F91\u7684\u5B50\u667A\u80FD\u4F53 "${draft.name}"`);
-        if (existing.name !== draft.name) throw new Error("\u4E0D\u80FD\u901A\u8FC7\u7F16\u8F91\u4FEE\u6539\u5B50\u667A\u80FD\u4F53\u540D\u5B57\uFF1B\u8BF7\u65B0\u5EFA\u4E00\u4E2A\u518D\u5220\u9664\u65E7\u7684");
+        if (existing === void 0) {
+          throw new AgentStoreError("not-found", `\u672A\u627E\u5230\u8981\u7F16\u8F91\u7684\u5B50\u667A\u80FD\u4F53 "${draft.name}"`);
+        }
+        if (existing.name !== draft.name) {
+          throw new AgentStoreError("invalid", "\u4E0D\u80FD\u901A\u8FC7\u7F16\u8F91\u4FEE\u6539\u5B50\u667A\u80FD\u4F53\u540D\u5B57\uFF1B\u8BF7\u65B0\u5EFA\u4E00\u4E2A\u518D\u5220\u9664\u65E7\u7684");
+        }
         if (!existing.bodyWritable) {
-          throw new Error(`"${existing.name}" \u6765\u81EA\u5916\u90E8\u76EE\u5F55\uFF08${existing.source}\uFF09\uFF0C\u8FD9\u91CC\u4E0D\u80FD\u7F16\u8F91\uFF1B\u8BF7\u6539\u7528\u300C\u590D\u5236\u5230\u6211\u7684\u76EE\u5F55\u300D`);
+          throw new AgentStoreError(
+            "read-only",
+            `"${existing.name}" \u6765\u81EA\u5916\u90E8\u76EE\u5F55\uFF08${existing.source}\uFF09\uFF0C\u8FD9\u91CC\u4E0D\u80FD\u7F16\u8F91\uFF1B\u8BF7\u6539\u7528\u300C\u590D\u5236\u5230\u6211\u7684\u76EE\u5F55\u300D`
+          );
         }
         if (existing.shadowedBy !== null) {
-          throw new Error(`"${existing.name}" \u5DF2\u88AB\u540C\u540D\u5361\u7247\u8986\u76D6\uFF0C\u8BF7\u7F16\u8F91\u80DC\u51FA\u7684\u90A3\u4E00\u5F20`);
+          throw new AgentStoreError("conflict", `"${existing.name}" \u5DF2\u88AB\u540C\u540D\u5361\u7247\u8986\u76D6\uFF0C\u8BF7\u7F16\u8F91\u80DC\u51FA\u7684\u90A3\u4E00\u5F20`);
         }
         target = existing.path;
         root = existing.dir === null ? path12.dirname(existing.path) : path12.dirname(existing.dir);
         category = existing.category;
         existingDir = existing.dir;
-        existingData = parseFrontmatter(await readFile6(existing.path, "utf8")).data;
+        existingData = parseFrontmatter(await io("read the agent card", () => readFile6(existing.path, "utf8"))).data;
       } else {
         const resolved = deps.rootFor(scope, workspaceRoot);
         if (resolved === null) {
-          throw new Error(scope === "workspace" ? "\u6CA1\u6709\u53EF\u7528\u5DE5\u4F5C\u533A\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5230\u5DE5\u4F5C\u533A" : "\u6CA1\u6709\u914D\u7F6E DSH \u4E3B\u76EE\u5F55\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5230\u5168\u5C40");
+          throw new AgentStoreError(
+            "invalid",
+            scope === "workspace" ? "\u6CA1\u6709\u53EF\u7528\u5DE5\u4F5C\u533A\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5230\u5DE5\u4F5C\u533A" : "\u6CA1\u6709\u914D\u7F6E DSH \u4E3B\u76EE\u5F55\uFF0C\u65E0\u6CD5\u4FDD\u5B58\u5230\u5168\u5C40"
+          );
         }
         root = resolved;
         target = targetOf(root, draft.name);
         const bundle = path12.join(root, draft.name, AGENT_FILE);
         if (existsSync(target) || existsSync(bundle)) {
-          throw new Error(`"${draft.name}" \u5DF2\u5B58\u5728\u4E8E\u76EE\u6807\u76EE\u5F55\uFF1B\u8BF7\u6539\u4E3A\u7F16\u8F91\u5DF2\u6709\u5361\u7247\uFF0C\u6216\u5148\u5220\u9664\u518D\u65B0\u5EFA`);
+          throw new AgentStoreError(
+            "conflict",
+            `"${draft.name}" \u5DF2\u5B58\u5728\u4E8E\u76EE\u6807\u76EE\u5F55\uFF1B\u8BF7\u6539\u4E3A\u7F16\u8F91\u5DF2\u6709\u5361\u7247\uFF0C\u6216\u5148\u5220\u9664\u518D\u65B0\u5EFA`
+          );
         }
       }
-      await mkdir2(existingDir ?? root, { recursive: true });
+      await io("create the agent directory", () => mkdir2(existingDir ?? root, { recursive: true }));
       const text2 = serializeFrontmatter({
         data: saveFrontmatter(draft, existingData),
         body: `
@@ -3690,7 +3725,7 @@ ${draft.body.trim()}
 `,
         hasFrontmatter: true
       });
-      await writeDocumentAtomic(target, text2);
+      await io("write the agent card", () => writeDocumentAtomic(target, text2));
       invalidateFor(category, workspaceRoot);
       return { name: draft.name, path: target, root };
     },
@@ -3698,19 +3733,19 @@ ${draft.body.trim()}
       const cards = await deps.catalog.cardsFor(workspaceRoot);
       const card = requireCard(cards, name2);
       if (!card.bodyWritable) {
-        throw new Error(`"${card.name}" \u6765\u81EA\u5916\u90E8\u76EE\u5F55\uFF08${card.source}\uFF09\uFF0C\u8FD9\u91CC\u4E0D\u80FD\u5220\u9664\uFF1B\u8BF7\u6539\u7528\u300C\u590D\u5236\u5230\u6211\u7684\u76EE\u5F55\u300D`);
+        throw new AgentStoreError(
+          "read-only",
+          `"${card.name}" \u6765\u81EA\u5916\u90E8\u76EE\u5F55\uFF08${card.source}\uFF09\uFF0C\u8FD9\u91CC\u4E0D\u80FD\u5220\u9664\uFF1B\u8BF7\u6539\u7528\u300C\u590D\u5236\u5230\u6211\u7684\u76EE\u5F55\u300D`
+        );
       }
       const target = card.dir ?? card.path;
       const source = card.dir === null ? card.path : target;
       const trash = path12.join(path12.dirname(source), ".trash");
-      await mkdir2(trash, { recursive: true });
+      await io("create the trash directory", () => mkdir2(trash, { recursive: true }));
       const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-      const base = card.dir === null ? card.name : path12.basename(source);
+      const base = card.dir === null ? `${card.name}.md` : path12.basename(source);
       const moved = path12.join(trash, `${base}-${stamp}`);
-      await rename2(source, moved);
-      if (card.dir !== null) {
-        await rm(card.dir, { recursive: false, force: true }).catch(() => void 0);
-      }
+      await io("move the agent card to trash", () => rename2(source, moved));
       invalidateFor(card.category, workspaceRoot);
       return { name: card.name, trashed: moved, unlinked: false };
     },
@@ -3719,18 +3754,24 @@ ${draft.body.trim()}
       const card = requireCard(cards, name2);
       const root = deps.rootFor(scope, workspaceRoot);
       if (root === null) {
-        throw new Error(scope === "workspace" ? "\u6CA1\u6709\u53EF\u7528\u5DE5\u4F5C\u533A\uFF0C\u65E0\u6CD5\u590D\u5236\u5230\u5DE5\u4F5C\u533A" : "\u6CA1\u6709\u914D\u7F6E DSH \u4E3B\u76EE\u5F55\uFF0C\u65E0\u6CD5\u590D\u5236\u5230\u5168\u5C40");
+        throw new AgentStoreError(
+          "invalid",
+          scope === "workspace" ? "\u6CA1\u6709\u53EF\u7528\u5DE5\u4F5C\u533A\uFF0C\u65E0\u6CD5\u590D\u5236\u5230\u5DE5\u4F5C\u533A" : "\u6CA1\u6709\u914D\u7F6E DSH \u4E3B\u76EE\u5F55\uFF0C\u65E0\u6CD5\u590D\u5236\u5230\u5168\u5C40"
+        );
       }
-      const raw = await readFile6(card.path, "utf8");
+      const raw = await io("read the agent card", () => readFile6(card.path, "utf8"));
       const parsed = parseFrontmatter(raw);
-      await mkdir2(root, { recursive: true });
+      await io("create the destination directory", () => mkdir2(root, { recursive: true }));
       const target = targetOf(root, card.name);
       if (existsSync(target) || existsSync(path12.join(root, card.name, AGENT_FILE))) {
-        throw new Error(`"${card.name}" already exists in the destination; delete it or rename first`);
+        throw new AgentStoreError(
+          "conflict",
+          `"${card.name}" already exists in the destination; delete it or rename first`
+        );
       }
       const data = { ...parsed.data, name: card.name };
       const text2 = serializeFrontmatter({ data, body: parsed.body, hasFrontmatter: true });
-      await writeDocumentAtomic(target, text2);
+      await io("write the copied agent card", () => writeDocumentAtomic(target, text2));
       if (scope === "global" || card.category === "global") deps.catalog.invalidate();
       else deps.catalog.invalidate(workspaceRoot);
       return { name: card.name, path: target };
@@ -3755,21 +3796,24 @@ function optionalField(body, key) {
   const value = body[key];
   return typeof value === "string" && value.trim() !== "" ? value.trim() : void 0;
 }
-function hasJsonContentType2(request) {
-  const header = request.headers["content-type"];
-  if (typeof header !== "string") return false;
-  const mediaType = header.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  return mediaType === "application/json" || mediaType.endsWith("+json");
+function statusOf(error) {
+  switch (error.code) {
+    case "invalid":
+      return 400;
+    case "not-found":
+      return 404;
+    case "conflict":
+      return 409;
+    case "read-only":
+      return 403;
+    default:
+      return 500;
+  }
 }
 function createAgentRoutes(deps) {
   const wrap = (handler) => async (request, response) => {
     if (!isLoopbackRequest(request)) {
       writeJson(response, 403, { error: "forbidden: this route only accepts local same-origin requests" });
-      return;
-    }
-    const method = (request.method ?? "GET").toUpperCase();
-    if (method !== "GET" && method !== "HEAD" && !hasJsonContentType2(request)) {
-      writeJson(response, 403, { error: "forbidden: a JSON content type is required" });
       return;
     }
     try {
@@ -3831,7 +3875,8 @@ function createAgentRoutes(deps) {
       });
       writeJson(response, 200, result);
     } catch (error) {
-      throw new RouteError(400, messageOf3(error));
+      if (error instanceof AgentStoreError) throw new RouteError(statusOf(error), error.message);
+      throw error;
     }
   });
   const remove = wrap(async (request, response) => {
@@ -3844,8 +3889,8 @@ function createAgentRoutes(deps) {
       const result = await deps.store.remove(workspace, name2);
       writeJson(response, 200, result);
     } catch (error) {
-      const message = messageOf3(error);
-      throw new RouteError(message.includes("\u672A\u627E\u5230") ? 404 : 400, message);
+      if (error instanceof AgentStoreError) throw new RouteError(statusOf(error), error.message);
+      throw error;
     }
   });
   const copy = wrap(async (request, response) => {
@@ -3859,8 +3904,8 @@ function createAgentRoutes(deps) {
       const result = await deps.store.copy(workspace, name2, scope);
       writeJson(response, 200, result);
     } catch (error) {
-      const message = messageOf3(error);
-      throw new RouteError(message.includes("\u672A\u627E\u5230") ? 404 : 400, message);
+      if (error instanceof AgentStoreError) throw new RouteError(statusOf(error), error.message);
+      throw error;
     }
   });
   const table = [
@@ -3880,7 +3925,7 @@ function createAgentRoutes(deps) {
 
 // src/host/routes/index.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { mkdir as mkdir4, readFile as readFile8, readdir as readdir5, rename as rename3, rm as rm3, stat as stat9, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir4, readFile as readFile8, readdir as readdir5, rename as rename3, rm as rm2, stat as stat9, writeFile as writeFile2 } from "node:fs/promises";
 import path16 from "node:path";
 
 // src/shared/settings.ts
@@ -4475,7 +4520,7 @@ async function prepareFromGithub(url) {
 }
 
 // src/host/install/writer.ts
-import { lstat as lstat3, mkdir as mkdir3, readdir as readdir4, rm as rm2, stat as stat8, symlink, writeFile } from "node:fs/promises";
+import { lstat as lstat3, mkdir as mkdir3, readdir as readdir4, rm, stat as stat8, symlink, writeFile } from "node:fs/promises";
 import path15 from "node:path";
 function destinationRoot(request) {
   const home = request.home ?? "dsh";
@@ -4546,12 +4591,12 @@ async function writeBundle(request) {
   const link = await lstat3(destination.directory).catch(() => void 0);
   const existing = await stat8(destination.directory).catch(() => void 0);
   if (link !== void 0 && existing === void 0) {
-    await rm2(destination.directory, { force: true });
+    await rm(destination.directory, { force: true });
   } else if (existing !== void 0) {
     if (!(existing.isDirectory() && await isEmptyElsewhere(destination.directory))) {
       return { installed: [], skipped: [{ name: request.name, reason: "exists" }], warnings: [] };
     }
-    await rm2(destination.directory, { recursive: true, force: true });
+    await rm(destination.directory, { recursive: true, force: true });
   }
   if (destination.linked) {
     const source = request.linkSource;
@@ -4862,7 +4907,7 @@ ${description.trim()}
     const target = skill.dir ?? skill.path;
     if (target === null) throw new RouteError(400, "this skill has no file to delete");
     if (skill.linked) {
-      await rm3(target, { recursive: true, force: true });
+      await rm2(target, { recursive: true, force: true });
       deps.invalidate();
       writeJson(response, 200, { ok: true, name: skill.name, trashed: target, unlinked: true });
       return;
@@ -5483,7 +5528,7 @@ function apply(ctx, config = {}) {
     rootFor: (scope, workspaceRoot) => writableRootFor(scope, { dshHome, workspaceRoot })
   });
   let delegationReady = false;
-  const delegationNotes = [];
+  const delegationNotes = /* @__PURE__ */ new Set();
   const workspaceOfSession = (session) => {
     const workingDirectory = getWorkingDirectory(ctx);
     if (workingDirectory === void 0) return null;
@@ -5509,7 +5554,7 @@ function apply(ctx, config = {}) {
   }
   const inject2 = ctx.inject;
   if (inject2 === void 0) {
-    delegationNotes.push("this host context has no `inject`, so the delegate tool cannot wait for its services");
+    delegationNotes.add("this host context has no `inject`, so the delegate tool cannot wait for its services");
   } else {
     try {
       inject2.call(ctx, ["tools", "subagents"], (child) => {
@@ -5523,8 +5568,8 @@ function apply(ctx, config = {}) {
           "subagents",
           (service) => typeof service.startActivation === "function"
         );
-        if (tools === void 0) delegationNotes.push("no `tools` service is mounted");
-        if (subagents === void 0) delegationNotes.push("no `subagents` service is mounted");
+        if (tools === void 0) delegationNotes.add("no `tools` service is mounted");
+        if (subagents === void 0) delegationNotes.add("no `subagents` service is mounted");
         if (tools === void 0 || subagents === void 0) return;
         child.effect(
           () => {
@@ -5540,12 +5585,13 @@ function apply(ctx, config = {}) {
             try {
               const dispose = tools.register(definition);
               delegationReady = true;
+              delegationNotes.clear();
               return () => {
                 delegationReady = false;
                 dispose();
               };
             } catch (error) {
-              delegationNotes.push(`the delegate tool failed to register: ${messageOf8(error)}`);
+              delegationNotes.add(`the delegate tool failed to register: ${messageOf8(error)}`);
               warn(`skill-manager: delegate tool registration failed: ${messageOf8(error)}`);
               return () => void 0;
             }
@@ -5554,7 +5600,7 @@ function apply(ctx, config = {}) {
         );
       });
     } catch (error) {
-      delegationNotes.push(`the delegate tool could not be wired: ${messageOf8(error)}`);
+      delegationNotes.add(`the delegate tool could not be wired: ${messageOf8(error)}`);
       warn(`skill-manager: delegation unavailable: ${messageOf8(error)}`);
     }
   }
@@ -5591,7 +5637,7 @@ function apply(ctx, config = {}) {
       catalog: agentCatalog,
       store: agentStore,
       delegationReady: () => delegationReady,
-      delegationNotes: () => delegationNotes,
+      delegationNotes: () => [...delegationNotes],
       defaultWorkspace,
       warn
     });

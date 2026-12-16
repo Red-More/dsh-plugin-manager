@@ -243,6 +243,7 @@ export type MessageKey =
   | 'agents.new'
   | 'agents.groupWorkspace'
   | 'agents.groupGlobal'
+  | 'agents.groupCustom'
   | 'agents.shadowedTag'
   | 'agents.shadowedCount'
   | 'agents.warningsTitle'
@@ -870,6 +871,7 @@ export const zh: Dictionary = {
   'agents.new': "新建智能体",
   'agents.groupWorkspace': "工作区",
   'agents.groupGlobal': "全局",
+  'agents.groupCustom': "自定义目录",
   'agents.shadowedTag': "被覆盖",
   'agents.shadowedCount': "另有 {count} 张同名卡片被覆盖",
   'agents.warningsTitle': "读取提示",
@@ -1322,6 +1324,7 @@ export const en: Dictionary = {
   'agents.new': "New agent",
   'agents.groupWorkspace': "Workspace",
   'agents.groupGlobal': "Global",
+  'agents.groupCustom': "Custom directories",
   'agents.shadowedTag': "shadowed",
   'agents.shadowedCount': "{count} more card(s) are shadowed by a same-named card",
   'agents.warningsTitle': "Read notices",

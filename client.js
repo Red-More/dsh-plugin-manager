@@ -751,6 +751,7 @@ var zh = {
   "agents.new": "\u65B0\u5EFA\u667A\u80FD\u4F53",
   "agents.groupWorkspace": "\u5DE5\u4F5C\u533A",
   "agents.groupGlobal": "\u5168\u5C40",
+  "agents.groupCustom": "\u81EA\u5B9A\u4E49\u76EE\u5F55",
   "agents.shadowedTag": "\u88AB\u8986\u76D6",
   "agents.shadowedCount": "\u53E6\u6709 {count} \u5F20\u540C\u540D\u5361\u7247\u88AB\u8986\u76D6",
   "agents.warningsTitle": "\u8BFB\u53D6\u63D0\u793A",
@@ -1189,6 +1190,7 @@ var en = {
   "agents.new": "New agent",
   "agents.groupWorkspace": "Workspace",
   "agents.groupGlobal": "Global",
+  "agents.groupCustom": "Custom directories",
   "agents.shadowedTag": "shadowed",
   "agents.shadowedCount": "{count} more card(s) are shadowed by a same-named card",
   "agents.warningsTitle": "Read notices",
@@ -1396,9 +1398,11 @@ function Dialog({ title, children, footer, onClose, elevated = false, wide = fal
 var import_jsx_runtime4 = require("react/jsx-runtime");
 function groupCards(cards, tt) {
   const workspace = cards.filter((card) => card.category === "workspace");
-  const global = cards.filter((card) => card.category === "global");
+  const custom = cards.filter((card) => card.category === "global" && card.source === "custom");
+  const global = cards.filter((card) => card.category === "global" && card.source !== "custom");
   const groups = [];
   if (workspace.length > 0) groups.push({ title: tt("agents.groupWorkspace"), cards: workspace });
+  if (custom.length > 0) groups.push({ title: tt("agents.groupCustom"), cards: custom });
   if (global.length > 0) groups.push({ title: tt("agents.groupGlobal"), cards: global });
   return groups;
 }

@@ -19,7 +19,7 @@
  */
 
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, rm } from 'node:fs/promises'
+import { mkdir, readFile, rename } from 'node:fs/promises'
 import path from 'node:path'
 import { AGENT_BODY_MAX, AGENT_FILE, isAgentName } from '../../shared/agent-constants.js'
 import type { AgentCard, AgentCategory } from '../../shared/agent-types.js'
@@ -79,6 +79,41 @@ export interface AgentStoreDeps {
   readonly catalog: AgentCatalog
   /** Resolve the root a write targets. */
   readonly rootFor: (scope: AgentCategory, workspaceRoot: string | null) => string | null
+}
+
+/** The classes of failure the store reports to its callers. */
+export type AgentStoreErrorCode = 'invalid' | 'not-found' | 'conflict' | 'read-only' | 'io'
+
+/**
+ * A store failure carrying a machine-readable class.
+ *
+ * Routes map the code to an HTTP status instead of guessing from a message:
+ * a missing card is a 404, an external source is forbidden, a draft the user
+ * must fix is a 400, and a failed write stays a 500.
+ */
+export class AgentStoreError extends Error {
+  readonly code: AgentStoreErrorCode
+
+  constructor(code: AgentStoreErrorCode, message: string) {
+    super(message)
+    this.name = 'AgentStoreError'
+    this.code = code
+  }
+}
+
+/**
+ * Run one filesystem step, turning a raw I/O failure into an `io` error.
+ *
+ * The original message is kept (a user needs to know which path or permission
+ * failed) but the class says it is the server's problem, not bad user input.
+ */
+async function io<T>(action: string, step: () => Promise<T>): Promise<T> {
+  try {
+    return await step()
+  } catch (error) {
+    if (error instanceof AgentStoreError) throw error
+    throw new AgentStoreError('io', `${action}: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 /** The store's interface. */
@@ -156,20 +191,22 @@ export function saveFrontmatter(
  * @throws when a required field is missing or a value cannot be represented.
  */
 export function assertDraft(draft: AgentDraft): void {
-  if (!isAgentName(draft.name)) throw new Error('子智能体名字必须是 kebab-case（小写字母、数字、连字符）')
-  if (draft.description.trim() === '') throw new Error('描述不能为空——它是主模型选择角色时唯一能看到的文字')
-  if (draft.body.trim() === '') throw new Error('提示词正文不能为空')
+  if (!isAgentName(draft.name)) throw new AgentStoreError('invalid', '子智能体名字必须是 kebab-case（小写字母、数字、连字符）')
+  if (draft.description.trim() === '') {
+    throw new AgentStoreError('invalid', '描述不能为空——它是主模型选择角色时唯一能看到的文字')
+  }
+  if (draft.body.trim() === '') throw new AgentStoreError('invalid', '提示词正文不能为空')
   if (Buffer.byteLength(draft.body, 'utf8') > AGENT_BODY_MAX) {
-    throw new Error(`提示词正文超过 ${AGENT_BODY_MAX} 字节上限`)
+    throw new AgentStoreError('invalid', `提示词正文超过 ${AGENT_BODY_MAX} 字节上限`)
   }
   const route = parseModelRoute(draft.model)
-  if (route.warning !== null) throw new Error(route.warning)
+  if (route.warning !== null) throw new AgentStoreError('invalid', route.warning)
 }
 
 /** Locate one card in the catalog. */
 function requireCard(cards: readonly AgentCard[], name: string): AgentCard {
   const card = cards.find((candidate) => candidate.name === name && candidate.shadowedBy === null)
-  if (card === undefined) throw new Error(`未找到子智能体 "${name}"`)
+  if (card === undefined) throw new AgentStoreError('not-found', `未找到子智能体 "${name}"`)
   return card
 }
 
@@ -207,13 +244,20 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
         const wanted = path.resolve(draft.existingPath)
         const existing = (await deps.catalog.cardsFor(workspaceRoot))
           .find((candidate) => path.resolve(candidate.path) === wanted)
-        if (existing === undefined) throw new Error(`未找到要编辑的子智能体 "${draft.name}"`)
-        if (existing.name !== draft.name) throw new Error('不能通过编辑修改子智能体名字；请新建一个再删除旧的')
+        if (existing === undefined) {
+          throw new AgentStoreError('not-found', `未找到要编辑的子智能体 "${draft.name}"`)
+        }
+        if (existing.name !== draft.name) {
+          throw new AgentStoreError('invalid', '不能通过编辑修改子智能体名字；请新建一个再删除旧的')
+        }
         if (!existing.bodyWritable) {
-          throw new Error(`"${existing.name}" 来自外部目录（${existing.source}），这里不能编辑；请改用「复制到我的目录」`)
+          throw new AgentStoreError(
+            'read-only',
+            `"${existing.name}" 来自外部目录（${existing.source}），这里不能编辑；请改用「复制到我的目录」`,
+          )
         }
         if (existing.shadowedBy !== null) {
-          throw new Error(`"${existing.name}" 已被同名卡片覆盖，请编辑胜出的那一张`)
+          throw new AgentStoreError('conflict', `"${existing.name}" 已被同名卡片覆盖，请编辑胜出的那一张`)
         }
         target = existing.path
         root = existing.dir === null ? path.dirname(existing.path) : path.dirname(existing.dir)
@@ -221,11 +265,14 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
         existingDir = existing.dir
         // Keep fields the editor does not show (`tools`, `disabled`, unknown
         // keys) by diffing against what the file already declared.
-        existingData = parseFrontmatter(await readFile(existing.path, 'utf8')).data
+        existingData = parseFrontmatter(await io('read the agent card', () => readFile(existing.path, 'utf8'))).data
       } else {
         const resolved = deps.rootFor(scope, workspaceRoot)
         if (resolved === null) {
-          throw new Error(scope === 'workspace' ? '没有可用工作区，无法保存到工作区' : '没有配置 DSH 主目录，无法保存到全局')
+          throw new AgentStoreError(
+            'invalid',
+            scope === 'workspace' ? '没有可用工作区，无法保存到工作区' : '没有配置 DSH 主目录，无法保存到全局',
+          )
         }
         root = resolved
         target = targetOf(root, draft.name)
@@ -234,18 +281,21 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
         // the user did not mean to replace.
         const bundle = path.join(root, draft.name, AGENT_FILE)
         if (existsSync(target) || existsSync(bundle)) {
-          throw new Error(`"${draft.name}" 已存在于目标目录；请改为编辑已有卡片，或先删除再新建`)
+          throw new AgentStoreError(
+            'conflict',
+            `"${draft.name}" 已存在于目标目录；请改为编辑已有卡片，或先删除再新建`,
+          )
         }
       }
 
-      await mkdir(existingDir ?? root, { recursive: true })
+      await io('create the agent directory', () => mkdir(existingDir ?? root, { recursive: true }))
 
       const text = serializeFrontmatter({
         data: saveFrontmatter(draft, existingData),
         body: `\n${draft.body.trim()}\n`,
         hasFrontmatter: true,
       })
-      await writeDocumentAtomic(target, text)
+      await io('write the agent card', () => writeDocumentAtomic(target, text))
       invalidateFor(category, workspaceRoot)
       return { name: draft.name, path: target, root }
     },
@@ -255,7 +305,10 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
       const card = requireCard(cards, name)
 
       if (!card.bodyWritable) {
-        throw new Error(`"${card.name}" 来自外部目录（${card.source}），这里不能删除；请改用「复制到我的目录」`)
+        throw new AgentStoreError(
+          'read-only',
+          `"${card.name}" 来自外部目录（${card.source}），这里不能删除；请改用「复制到我的目录」`,
+        )
       }
 
       const target = card.dir ?? card.path
@@ -264,16 +317,14 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
 
       // Deleting moves the card into a sibling `.trash` folder, never destroys it.
       const trash = path.join(path.dirname(source), '.trash')
-      await mkdir(trash, { recursive: true })
+      await io('create the trash directory', () => mkdir(trash, { recursive: true }))
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-      const base = card.dir === null ? card.name : path.basename(source)
+      // A flat card keeps its `.md` suffix in .trash so the file is still
+      // recognisable as a card; a bundle directory keeps its directory name.
+      const base = card.dir === null ? `${card.name}.md` : path.basename(source)
       const moved = path.join(trash, `${base}-${stamp}`)
-      await rename(source, moved)
+      await io('move the agent card to trash', () => rename(source, moved))
 
-      // A parent bundle directory left empty after the move is noise.
-      if (card.dir !== null) {
-        await rm(card.dir, { recursive: false, force: true }).catch(() => undefined)
-      }
       invalidateFor(card.category, workspaceRoot)
       return { name: card.name, trashed: moved, unlinked: false }
     },
@@ -284,21 +335,27 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
 
       const root = deps.rootFor(scope, workspaceRoot)
       if (root === null) {
-        throw new Error(scope === 'workspace' ? '没有可用工作区，无法复制到工作区' : '没有配置 DSH 主目录，无法复制到全局')
+        throw new AgentStoreError(
+          'invalid',
+          scope === 'workspace' ? '没有可用工作区，无法复制到工作区' : '没有配置 DSH 主目录，无法复制到全局',
+        )
       }
 
-      const raw = await readFile(card.path, 'utf8')
+      const raw = await io('read the agent card', () => readFile(card.path, 'utf8'))
       const parsed = parseFrontmatter(raw)
 
-      await mkdir(root, { recursive: true })
+      await io('create the destination directory', () => mkdir(root, { recursive: true }))
       const target = targetOf(root, card.name)
       if (existsSync(target) || existsSync(path.join(root, card.name, AGENT_FILE))) {
-        throw new Error(`"${card.name}" already exists in the destination; delete it or rename first`)
+        throw new AgentStoreError(
+          'conflict',
+          `"${card.name}" already exists in the destination; delete it or rename first`,
+        )
       }
 
       const data: Record<string, unknown> = { ...parsed.data, name: card.name }
       const text = serializeFrontmatter({ data, body: parsed.body, hasFrontmatter: true })
-      await writeDocumentAtomic(target, text)
+      await io('write the copied agent card', () => writeDocumentAtomic(target, text))
       // Either side may be global, in which case every workspace sees a change.
       if (scope === 'global' || card.category === 'global') deps.catalog.invalidate()
       else deps.catalog.invalidate(workspaceRoot)

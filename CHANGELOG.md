@@ -2,6 +2,18 @@
 
 本文件记录面向用户的变更。版本号遵循语义化版本；更早的版本未单独记录。
 
+### 修复（PR #6 审查意见）
+
+- **扫描瞬时失败不再被永久缓存**：`AgentCatalog` 扫描抛错时删除该工作区的缓存项而不是写入 `loaded: true` 的空目录；`delegate_agent` 下一次调用会重试扫描，不必重启进程。
+- **store 错误分类化**：新增 `AgentStoreError`（`invalid` / `not-found` / `conflict` / `read-only` / `io`），路由按 `code` 映射 400 / 404 / 409 / 403 / 500；磁盘故障不再被提示成「请修改输入」，`remove`/`copy` 也不再靠匹配「未找到」文案判断 404。
+- **去掉重复的 `hasJsonContentType`**：沿用 `isLoopbackRequest` 内的 JSON Content-Type 检查，agent 路由不再维护本地副本。
+- **读取提示只检查 frontmatter**：`sequenceLooksLost` 不再被正文里的 `mcpServers:` 列表误报。
+- **删除卡片的 `.trash` 命名**：扁平卡片移入 `.trash` 时保留 `.md` 后缀；移除 bundle 删除后的空目录清理死代码。
+- **委派说明去重**：`delegationNotes` 改为集合，成功注册时清空，重复挂载/卸载不会累积重复说明。
+- **自定义目录独立分组**：`custom` 来源的卡片在面板中单列「自定义目录」，不再与全局 DSH 目录混在一起。
+- **文档补充信任模型与软链说明**：`workspace` 参数接受任意绝对路径、仅由 loopback/同源栅栏保护；原子写会替换卡片文件上的软链。
+- 新增测试：扫描失败不缓存、错误码 → HTTP 状态映射、只读卡片复制、bundle 与扁平卡删除进 `.trash`、`sequenceLooksLost` 限 frontmatter、自定义分组。
+
 ### 修复（Agent 路由与数据保真）
 
 - **编辑卡片不再丢 frontmatter 字段**：保存时以原文件的 frontmatter 为基底，保留编辑器不管理的 `tools`、`disallowedTools`、`mcpServers`、`disabled` 以及未知键；只有被清空的受管字段（`whenToUse`、`model`、`team`、`members`）才会移除。

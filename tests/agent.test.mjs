@@ -740,3 +740,240 @@ test('a card edit leaves a malformed original frontmatter field out of the write
 
   await rm(dir, { recursive: true, force: true })
 })
+
+test('a failed scan is not cached as a loaded empty catalog', async () => {
+  let attempts = 0
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsm-agents-scanfail-'))
+  const workspace = path.join(dir, 'ws')
+  const root = path.join(workspace, '.dsh', 'agents')
+  await mkdir(root, { recursive: true })
+  await writeFile(path.join(root, 'reviewer.md'), '---\ndescription: d\n---\n\nbody\n', 'utf8')
+
+  const catalog = createAgentCatalog({
+    roots: () => {
+      attempts += 1
+      if (attempts === 1) throw new Error('transient network failure')
+      return resolveAgentRoots({
+        dshHome: null,
+        agentsHome: null,
+        customAgentDirs: [],
+        claudeHome: null,
+        workspaceRoot: workspace,
+      })
+    },
+    warn: () => {},
+  })
+
+  // First call fails and yields an empty catalog, but must not mark it loaded.
+  const first = await catalog.cardsFor(workspace)
+  assert.deepEqual(first, [])
+  // The delegation tool has no invalidation path of its own, so the next call
+  // must retry and see the cards.
+  const second = await catalog.cardsFor(workspace)
+  assert.equal(second.length, 1)
+  assert.equal(second[0].name, 'reviewer')
+  assert.equal(attempts, 2)
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('store errors carry a class that routes map to HTTP statuses', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsm-agents-errors-'))
+  const workspace = path.join(dir, 'ws')
+  const agentsRoot = path.join(workspace, '.dsh', 'agents')
+  const claudeRoot = path.join(workspace, '.claude', 'agents')
+  await mkdir(agentsRoot, { recursive: true })
+  await mkdir(claudeRoot, { recursive: true })
+  await writeFile(path.join(agentsRoot, 'reviewer.md'), '---\ndescription: d\n---\n\nbody\n', 'utf8')
+  await writeFile(path.join(claudeRoot, 'external.md'), '---\ndescription: d\n---\n\nbody\n', 'utf8')
+
+  const catalog = createAgentCatalog({
+    roots: (root) => resolveAgentRoots({
+      dshHome: path.join(dir, 'home'),
+      agentsHome: null,
+      customAgentDirs: [],
+      claudeHome: null,
+      workspaceRoot: root,
+    }),
+    warn: () => {},
+  })
+  const store = createAgentStore({
+    catalog,
+    rootFor: (scope, root) => writableRootFor(scope, { dshHome: path.join(dir, 'home'), workspaceRoot: root }),
+  })
+  const routes = createAgentRoutes({
+    catalog,
+    store,
+    delegationReady: () => true,
+    defaultWorkspace: () => workspace,
+    warn: () => {},
+  })
+
+  /** Call one route with a fake request/response pair. */
+  const call = async (routePath, body) => {
+    const route = routes.find((entry) => entry.path === routePath)
+    assert.ok(route)
+    const { Readable } = await import('node:stream')
+    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      method: 'POST',
+      url: routePath,
+      headers: { host: '127.0.0.1:9617', 'content-type': 'application/json' },
+      socket: { remoteAddress: '127.0.0.1' },
+    })
+    const response = { status: 0, payload: '', writeHead(status) { this.status = status }, end(text) { this.payload = text ?? '' } }
+    await route.handler(request, response)
+    return { status: response.status, body: response.payload === '' ? undefined : JSON.parse(response.payload) }
+  }
+
+  // Missing card → 404.
+  const missing = await call(ROUTES.agentDelete, { workspace, name: 'ghost' })
+  assert.equal(missing.status, 404)
+
+  // A read-only source → 403.
+  const readOnly = await call(ROUTES.agentDelete, { workspace, name: 'external' })
+  assert.equal(readOnly.status, 403)
+
+  // An already existing name → 409.
+  const conflict = await call(ROUTES.agentSave, { workspace, name: 'reviewer', scope: 'workspace', description: 'd', body: 'b' })
+  assert.equal(conflict.status, 409)
+
+  // A raw filesystem failure stays a 500 instead of being reported as bad input:
+  // the configured root is a regular file, so creating the directory fails.
+  const blockedRoot = path.join(agentsRoot, 'blocked.md')
+  await writeFile(blockedRoot, 'not a directory\n', 'utf8')
+  const failing = createAgentStore({
+    catalog,
+    rootFor: () => blockedRoot,
+  })
+  const failingRoutes = createAgentRoutes({
+    catalog,
+    store: failing,
+    delegationReady: () => true,
+    defaultWorkspace: () => workspace,
+    warn: () => {},
+  })
+  const route = failingRoutes.find((entry) => entry.path === ROUTES.agentSave)
+  const { Readable } = await import('node:stream')
+  const request = Object.assign(
+    Readable.from([Buffer.from(JSON.stringify({ workspace, name: 'fresh', scope: 'workspace', description: 'd', body: 'b' }))]),
+    {
+      method: 'POST',
+      url: ROUTES.agentSave,
+      headers: { host: '127.0.0.1:9617', 'content-type': 'application/json' },
+      socket: { remoteAddress: '127.0.0.1' },
+    },
+  )
+  const response = { status: 0, payload: '', writeHead(status) { this.status = status }, end(text) { this.payload = text ?? '' } }
+  await route.handler(request, response)
+  assert.equal(response.status, 500)
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('copying a read-only card writes into the user directory and keeps its frontmatter', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsm-agents-copy-'))
+  const workspace = path.join(dir, 'ws')
+  const claudeRoot = path.join(workspace, '.claude', 'agents')
+  const source = path.join(claudeRoot, 'external.md')
+  await mkdir(claudeRoot, { recursive: true })
+  await writeFile(
+    source,
+    '---\nname: external\ndescription: From another tool.\ntools: Read, Grep\ncustomKey: keep me\n---\n\nORIGINAL BODY\n',
+    'utf8',
+  )
+
+  const catalog = createAgentCatalog({
+    roots: (root) => resolveAgentRoots({
+      dshHome: path.join(dir, 'home'),
+      agentsHome: null,
+      customAgentDirs: [],
+      claudeHome: null,
+      workspaceRoot: root,
+    }),
+    warn: () => {},
+  })
+  const store = createAgentStore({
+    catalog,
+    rootFor: (scope, root) => writableRootFor(scope, { dshHome: path.join(dir, 'home'), workspaceRoot: root }),
+  })
+
+  const before = await catalog.cardsFor(workspace)
+  assert.equal(before.length, 1)
+  assert.equal(before[0].bodyWritable, false)
+
+  const result = await store.copy(workspace, 'external', 'workspace')
+  assert.equal(result.path, path.join(workspace, '.dsh', 'agents', 'external.md'))
+  const copied = await readFile(result.path, 'utf8')
+  assert.match(copied, /ORIGINAL BODY/)
+  assert.match(copied, /tools: Read, Grep/)
+  assert.match(copied, /customKey: keep me/)
+  // The source stays byte-identical: copying never rewrites another tool's card.
+  assert.equal(await readFile(source, 'utf8'), '---\nname: external\ndescription: From another tool.\ntools: Read, Grep\ncustomKey: keep me\n---\n\nORIGINAL BODY\n')
+
+  // Copying again is a conflict, not a silent overwrite.
+  await assert.rejects(() => store.copy(workspace, 'external', 'workspace'), /already exists/)
+
+  // The newly copied card is now the workspace winner and is editable.
+  const after = await catalog.cardsFor(workspace)
+  const copiedCard = after.find((entry) => entry.shadowedBy === null)
+  assert.equal(copiedCard.path, result.path)
+  assert.equal(copiedCard.bodyWritable, true)
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('deleting a bundle card moves the whole bundle into .trash, and a flat card keeps its .md suffix', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsm-agents-delete-'))
+  const workspace = path.join(dir, 'ws')
+  const agentsRoot = path.join(workspace, '.dsh', 'agents')
+  const bundleDir = path.join(agentsRoot, 'squad')
+  await mkdir(bundleDir, { recursive: true })
+  await writeFile(path.join(bundleDir, 'AGENT.md'), '---\ndescription: d\n---\n\nBUNDLE BODY\n', 'utf8')
+  await writeFile(path.join(agentsRoot, 'flat.md'), '---\ndescription: d\n---\n\nFLAT BODY\n', 'utf8')
+
+  const catalog = createAgentCatalog({
+    roots: (root) => resolveAgentRoots({
+      dshHome: path.join(dir, 'home'),
+      agentsHome: null,
+      customAgentDirs: [],
+      claudeHome: null,
+      workspaceRoot: root,
+    }),
+    warn: () => {},
+  })
+  const store = createAgentStore({
+    catalog,
+    rootFor: (scope, root) => writableRootFor(scope, { dshHome: path.join(dir, 'home'), workspaceRoot: root }),
+  })
+  await catalog.cardsFor(workspace)
+
+  const bundleResult = await store.remove(workspace, 'squad')
+  assert.equal(path.dirname(bundleResult.trashed), path.join(agentsRoot, '.trash'))
+  assert.match(bundleResult.trashed, /squad-/)
+  assert.equal(existsSync(bundleDir), false, 'the bundle directory itself moved')
+  assert.match(await readFile(path.join(bundleResult.trashed, 'AGENT.md'), 'utf8'), /BUNDLE BODY/)
+
+  const flatResult = await store.remove(workspace, 'flat')
+  assert.match(path.basename(flatResult.trashed), /^flat\.md-/)
+  assert.match(await readFile(flatResult.trashed, 'utf8'), /FLAT BODY/)
+
+  // Deleted cards are no longer in the catalog.
+  const after = await catalog.cardsFor(workspace)
+  assert.equal(after.length, 0)
+
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('sequence warning only looks at the frontmatter, not the prompt body', () => {
+  const text = [
+    '---',
+    'description: d',
+    '---',
+    '',
+    'Your prompt may mention:',
+    'mcpServers:',
+    '  - codegraph',
+  ].join('\n')
+  assert.equal(sequenceLooksLost(text, 'mcpServers'), false)
+  assert.equal(sequenceLooksLost('no frontmatter here\nmcpServers:\n  - codegraph\n', 'mcpServers'), false)
+})

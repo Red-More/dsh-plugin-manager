@@ -16,7 +16,7 @@ import { SkillManagerPage } from '../src/client/page.js'
 import { EnablementSplit, applyCommand, rowActions, writesOf } from '../src/client/components/split-button.js'
 import { SkillCard } from '../src/client/components/skill-card.js'
 import { AgentRow } from '../src/client/components/agent-card.js'
-import { AgentWarningsBanner, AgentsPane } from '../src/client/components/agents-pane.js'
+import { AgentWarningsBanner, AgentsPane, groupCards } from '../src/client/components/agents-pane.js'
 import { Dialog } from '../src/client/components/dialog.js'
 import { PanelHeader } from '../src/client/components/header.js'
 import { SettingsForm } from '../src/client/components/settings-dialog.js'
@@ -1020,4 +1020,19 @@ test('every agent reading warning is visible in the pane', () => {
   // Both appear as list items, not just the first with the rest in a tooltip.
   assert.match(html, /first warning/)
   assert.match(html, /second warning/)
+})
+
+test('a custom agent directory gets its own group instead of being mixed into global', () => {
+  const tt2 = (key) => format(key, undefined, zh)
+  const groups = groupCards(
+    [
+      agentCard({ name: 'work', source: 'workspace-dsh', category: 'workspace' }),
+      agentCard({ name: 'custom', source: 'custom', category: 'global' }),
+      agentCard({ name: 'global', source: 'global-dsh', category: 'global' }),
+    ],
+    tt2,
+  )
+  assert.deepEqual(groups.map((group) => group.title), ['工作区', '自定义目录', '全局'])
+  assert.deepEqual(groups.find((group) => group.title === '自定义目录').cards.map((card) => card.name), ['custom'])
+  assert.deepEqual(groups.find((group) => group.title === '全局').cards.map((card) => card.name), ['global'])
 })

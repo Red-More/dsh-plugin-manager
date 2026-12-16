@@ -34,11 +34,15 @@ type PaneDialog =
   | { readonly kind: 'delete'; readonly card: AgentCard }
 
 /** Group cards by category, keeping source order inside each group. */
-function groupCards(cards: readonly AgentCard[], tt: Translate): Array<{ title: string; cards: AgentCard[] }> {
+export function groupCards(cards: readonly AgentCard[], tt: Translate): Array<{ title: string; cards: AgentCard[] }> {
   const workspace = cards.filter((card) => card.category === 'workspace')
-  const global = cards.filter((card) => card.category === 'global')
+  // A configured custom directory is global in reach but not part of the DSH
+  // home, so it gets its own group instead of being mixed into "Global".
+  const custom = cards.filter((card) => card.category === 'global' && card.source === 'custom')
+  const global = cards.filter((card) => card.category === 'global' && card.source !== 'custom')
   const groups: Array<{ title: string; cards: AgentCard[] }> = []
   if (workspace.length > 0) groups.push({ title: tt('agents.groupWorkspace'), cards: workspace })
+  if (custom.length > 0) groups.push({ title: tt('agents.groupCustom'), cards: custom })
   if (global.length > 0) groups.push({ title: tt('agents.groupGlobal'), cards: global })
   return groups
 }

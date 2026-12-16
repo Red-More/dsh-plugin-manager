@@ -660,7 +660,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
    * work has no way to tell "no subagent service in this composition" from "the
    * tool failed to register", and those need different fixes.
    */
-  const delegationNotes: string[] = []
+  const delegationNotes = new Set<string>()
 
   /** The workspace an assembling or delegating agent works in. */
   const workspaceOfSession = (session: unknown): string | null => {
@@ -695,7 +695,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   //    It waits for both services, because they may activate after this plugin.
   const inject = ctx.inject
   if (inject === undefined) {
-    delegationNotes.push('this host context has no `inject`, so the delegate tool cannot wait for its services')
+    delegationNotes.add('this host context has no `inject`, so the delegate tool cannot wait for its services')
   } else {
     try {
       inject.call(ctx, ['tools', 'subagents'], (child: HostContext) => {
@@ -709,8 +709,8 @@ export function apply(ctx: HostContext, config: Config = {}): void {
           'subagents',
           (service) => typeof (service as SubagentsFace).startActivation === 'function',
         )
-        if (tools === undefined) delegationNotes.push('no `tools` service is mounted')
-        if (subagents === undefined) delegationNotes.push('no `subagents` service is mounted')
+        if (tools === undefined) delegationNotes.add('no `tools` service is mounted')
+        if (subagents === undefined) delegationNotes.add('no `subagents` service is mounted')
         if (tools === undefined || subagents === undefined) return
 
         child.effect(
@@ -727,6 +727,9 @@ export function apply(ctx: HostContext, config: Config = {}): void {
             try {
               const dispose = tools.register(definition)
               delegationReady = true
+              // A later successful registration supersedes earlier failures; the
+              // panel should only explain why delegation is off when it still is.
+              delegationNotes.clear()
               return () => {
                 delegationReady = false
                 dispose()
@@ -735,7 +738,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
               // A rejected registration is the one failure a user cannot see from
               // anywhere else, so it is recorded for the panel rather than only
               // logged.
-              delegationNotes.push(`the delegate tool failed to register: ${messageOf(error)}`)
+              delegationNotes.add(`the delegate tool failed to register: ${messageOf(error)}`)
               warn(`skill-manager: delegate tool registration failed: ${messageOf(error)}`)
               return () => undefined
             }
@@ -744,7 +747,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
         )
       })
     } catch (error) {
-      delegationNotes.push(`the delegate tool could not be wired: ${messageOf(error)}`)
+      delegationNotes.add(`the delegate tool could not be wired: ${messageOf(error)}`)
       warn(`skill-manager: delegation unavailable: ${messageOf(error)}`)
     }
   }
@@ -790,7 +793,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       catalog: agentCatalog,
       store: agentStore,
       delegationReady: () => delegationReady,
-      delegationNotes: () => delegationNotes,
+      delegationNotes: () => [...delegationNotes],
       defaultWorkspace,
       warn,
     })

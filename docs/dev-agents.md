@@ -1071,6 +1071,10 @@ export const ROUTES = {
 - 编辑已有卡片时客户端必须带上 `existingPath`：store 会核对它确实是当前目录里可写、未被遮蔽的那张卡，并写回原文件（`<name>/AGENT.md` 仍是目录包，不会变成扁平的 `<name>.md`）；新建卡片若目标位置已有同名扁平文件或目录包则拒绝，不会静默遮蔽。
 - 编辑保存时 frontmatter 以原文件为基底：编辑器不管理的 `tools` / `disallowedTools` / `mcpServers` / `disabled` 与未知键原样保留，只有被清空的受管字段会被删除；写入复用 `writeDocumentAtomic`。
 - 所有 `/agents`、`/agent*` 路由都经过 `isLoopbackRequest` 本机栅栏（跨站/代理返回 403），带请求体的方法还要求 JSON `Content-Type`。
+- **信任模型**：`workspace` 参数接受任意绝对路径（与技能模块的 `asWorkspace` 一致），服务端会按该路径解析卡片并以它为目标写入 `.dsh/agents`；这条写路径只靠 loopback/同源栅栏保护，默认调用方是用户自己的本机 Shell，不限制为已注册工作区。
+- **软链编辑语义**：保存走 `writeDocumentAtomic`（写临时文件再 rename），会替换掉卡片文件本身的软链，而不是写回链接指向的源文件；需要保留链接时请用「复制到我的目录」。
+- **错误分类**：store 抛 `AgentStoreError`（`invalid` → 400、`not-found` → 404、`conflict` → 409、`read-only` → 403、`io` → 500），路由不再按错误文案猜测状态码。
+- **扫描失败不缓存**：目录扫描失败时不会把空结果记为已加载，下一次 `cardsFor` 会重试；已加载的缓存仍只在写入、`/agents` 读取或显式失效时清除。
 
 **写入后必须 `agentCatalog.invalidate(workspace)`**，否则下一次委派读到旧快照。
 

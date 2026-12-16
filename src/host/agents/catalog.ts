@@ -110,9 +110,12 @@ export function createAgentCatalog(deps: AgentCatalogDeps): AgentCatalog {
     const started = scan(workspaceRoot)
       .catch((error: unknown) => {
         deps.warn(`skill-manager: agent scan failed: ${error instanceof Error ? error.message : String(error)}`)
-        const empty: MergedAgents = { cards: [], warnings: [], shadowedCount: 0 }
-        entries.set(key, { ...EMPTY, loaded: true })
-        return empty
+        // A failed scan is not a truthful empty catalog: caching it as loaded
+        // would make the delegation tool (which has no other invalidation path)
+        // believe the workspace has no cards until a restart. Drop the entry so
+        // the next caller retries the scan.
+        entries.delete(key)
+        return EMPTY
       })
       .finally(() => {
         inFlight.delete(key)

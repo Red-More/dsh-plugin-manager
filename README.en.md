@@ -383,6 +383,11 @@ are recorded and **not enforced**; the body is the first instruction and **not a
 system prompt**; `mcpServers` is recorded only. A team card (`team: true` plus
 `members:`) hands the orchestrator member **names** only.
 
+The local `workspace` parameter accepts any absolute path (same as the skill
+module) and is protected only by the loopback/same-origin fence, not restricted
+to registered workspaces. Editing writes atomically and replaces a symlink on
+the card file; use "copy to my directory" when the link must be preserved.
+
 > After changing this plugin, **disable and re-enable** its row: HMR watches the
 > profile and patch files, not the plugin's built artifacts, so the running copy
 > would otherwise stay old.

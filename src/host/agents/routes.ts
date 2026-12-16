@@ -20,7 +20,7 @@ import type { AgentCategory, AgentDetail, AgentsPayload } from '../../shared/age
 import type { Route } from '../routes/index.js'
 import { RouteError, isLoopbackRequest, messageOf, queryParam, readJsonBody, writeJson } from '../routes/http.js'
 import type { AgentCatalog } from './catalog.js'
-import type { AgentStore } from './store.js'
+import { AgentStoreError, type AgentStore } from './store.js'
 
 /** Everything the agent route handlers need. */
 export interface AgentRouteDeps {
@@ -63,17 +63,26 @@ function optionalField(body: Record<string, unknown>, key: string): string | und
 }
 
 /**
- * Whether a body-bearing request declares a JSON content type.
+ * Map a store error to the status the route should answer with.
  *
- * A cross-site "simple" POST with `text/plain` is not preflighted by the
- * browser, so the declared media type is the only thing refusing it before the
- * body is parsed.
+ * Validation failures are the user's to fix (400), a missing card is 404, an
+ * existing destination is a conflict (409), a read-only source is forbidden
+ * (403), and anything else — a filesystem failure during the write — stays a
+ * server fault (500) instead of being reported as bad input.
  */
-function hasJsonContentType(request: IncomingMessage): boolean {
-  const header = request.headers['content-type']
-  if (typeof header !== 'string') return false
-  const mediaType = header.split(';', 1)[0]?.trim().toLowerCase() ?? ''
-  return mediaType === 'application/json' || mediaType.endsWith('+json')
+function statusOf(error: AgentStoreError): number {
+  switch (error.code) {
+    case 'invalid':
+      return 400
+    case 'not-found':
+      return 404
+    case 'conflict':
+      return 409
+    case 'read-only':
+      return 403
+    default:
+      return 500
+  }
 }
 
 /**
@@ -90,13 +99,10 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
     // These routes write files in the user's workspace and home. `anonymous`
     // means the shell's local origin may call them without a session, not that
     // any cross-site page in the user's browser may.
+    // `isLoopbackRequest` also enforces the JSON content-type rule for
+    // body-bearing methods, so there is no second local copy of that check.
     if (!isLoopbackRequest(request)) {
       writeJson(response, 403, { error: 'forbidden: this route only accepts local same-origin requests' })
-      return
-    }
-    const method = (request.method ?? 'GET').toUpperCase()
-    if (method !== 'GET' && method !== 'HEAD' && !hasJsonContentType(request)) {
-      writeJson(response, 403, { error: 'forbidden: a JSON content type is required' })
       return
     }
     try {
@@ -170,8 +176,8 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
       })
       writeJson(response, 200, result)
     } catch (error) {
-      // Draft validation failures are the user's to fix, not a server fault.
-      throw new RouteError(400, messageOf(error))
+      if (error instanceof AgentStoreError) throw new RouteError(statusOf(error), error.message)
+      throw error
     }
   })
 
@@ -186,8 +192,8 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
       const result = await deps.store.remove(workspace, name)
       writeJson(response, 200, result)
     } catch (error) {
-      const message = messageOf(error)
-      throw new RouteError(message.includes('未找到') ? 404 : 400, message)
+      if (error instanceof AgentStoreError) throw new RouteError(statusOf(error), error.message)
+      throw error
     }
   })
 
@@ -203,8 +209,8 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
       const result = await deps.store.copy(workspace, name, scope)
       writeJson(response, 200, result)
     } catch (error) {
-      const message = messageOf(error)
-      throw new RouteError(message.includes('未找到') ? 404 : 400, message)
+      if (error instanceof AgentStoreError) throw new RouteError(statusOf(error), error.message)
+      throw error
     }
   })
 
