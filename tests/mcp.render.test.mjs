@@ -180,6 +180,37 @@ test('a card renders its identity, endpoint and controls', () => {
   assert.match(html, /dsm-toolBtn/)
 })
 
+test('an official MCP row is shown read-only without this panel\'s switches', () => {
+  const html = renderToStaticMarkup(
+    createElement(McpCard, {
+      row: row({
+        name: 'codegraph',
+        source: 'official',
+        definition: { transport: 'stdio', command: 'node.exe', args: ['serve', '--mcp'], env: [], cwd: '' },
+        runtime: { state: 'connected', toolCount: 2, lastError: null, tools: [] },
+      }),
+      busy: false,
+      tt,
+      error: undefined,
+      onCommand: noop,
+      onEdit: noop,
+      onDuplicate: noop,
+      onDelete: noop,
+      onTest: noop,
+      onReconnect: noop,
+    }),
+  )
+
+  // Identity and live state are still visible.
+  assert.match(html, /codegraph/)
+  assert.match(html, /官方 MCP/)
+  assert.match(html, /已连接 · 2 个工具/)
+  assert.match(html, /由官方管理/)
+  // The official plugin owns the row's writes: no split button, no more menu.
+  assert.doesNotMatch(html, /dsm-splitMain/)
+  assert.doesNotMatch(html, /dsm-toolBtn/)
+})
+
 test('a card names the layer that decides it', () => {
   const cases = [
     [{ globalEnabled: true, override: 'default', effectiveEnabled: true }, '全局启用'],

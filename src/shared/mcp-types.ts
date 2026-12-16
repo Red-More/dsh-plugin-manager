@@ -137,6 +137,15 @@ export interface McpRow {
   readonly name: string
   readonly description: string
   readonly definition: McpDefinition
+  /**
+   * Where the definition comes from.
+   *
+   * `own` rows are stored in this plugin's `mcp.json` and fully managed here.
+   * `official` rows are read from the official MCP manager's profile rows; the
+   * official plugin owns their writes, so this panel shows them read-only.
+   * Absent means `own` so older payloads keep working.
+   */
+  readonly source?: 'own' | 'official'
   readonly scope: McpScope
   readonly workspaceRoot: string | null
   /** The global layer: the definition's own switch. */

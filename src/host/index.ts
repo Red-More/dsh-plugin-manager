@@ -24,8 +24,10 @@ import { createCatalog } from './catalog.js'
 import { registerOverrideProvider, type OverrideProviderHandle, type SkillBody } from './enablement/provider.js'
 import {
   getAgents,
+  getConfigEditor,
   getLoader,
   getMcpClientHost,
+  getMcpManager,
   getTools,
   getWorkingDirectory,
   optionalService,
@@ -36,6 +38,7 @@ import { createLifecycle } from './lifecycle.js'
 import { createMcpCatalog } from './mcp/catalog.js'
 import { createMcpRoutes } from './mcp/routes.js'
 import { createMcpRuntime, visibleOf } from './mcp/runtime.js'
+import { readOfficialMcpRows } from './mcp/official.js'
 import { McpStore } from './mcp/store.js'
 import {
   createAgentCatalog,
@@ -462,6 +465,17 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     store: mcpStore,
     overrides: store,
     runtime: mcpRuntime,
+    // The official MCP manager owns the servers configured through the official
+    // Connectors page; they are shown here read-only so the MCP tab is not empty
+    // for a user who never added anything through this plugin.
+    official: () =>
+      readOfficialMcpRows({
+        loader: getLoader(ctx),
+        configEditor: getConfigEditor(ctx),
+        manager: getMcpManager(ctx),
+        tools: getTools(ctx),
+        warn,
+      }),
     paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
     restorable: (workspaceRoot) => lifecycle.restorable(workspaceRoot),
     workspaces: (activeRoot) => catalog.workspaces(activeRoot),

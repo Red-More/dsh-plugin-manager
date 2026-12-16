@@ -97,13 +97,31 @@ export interface SessionsService {
 
 /** A loader entry, for reading another row's config. */
 export interface LoaderEntryLike {
+  readonly id?: string | undefined
   readonly name?: string | undefined
-  readonly config?: { readonly customSkillDirs?: unknown } | undefined
+  readonly disabled?: boolean | undefined
+  readonly config?: Record<string, unknown> | undefined
+  readonly options?: {
+    readonly id?: string | undefined
+    readonly name?: string | undefined
+    readonly config?: unknown
+    readonly disabled?: unknown
+  } | undefined
 }
 
 /** The Cordis loader service (`ctx.loader`). */
 export interface LoaderService {
-  entries(): readonly LoaderEntryLike[]
+  entries(): Iterable<LoaderEntryLike>
+}
+
+/** One row from the configuration editor's `configuration()` read. */
+export interface ConfigEditorRowLike {
+  readonly entry: LoaderEntryLike
+}
+
+/** The configuration editor (`ctx.configEditor`), read for profile rows. */
+export interface ConfigEditorService {
+  configuration(): readonly ConfigEditorRowLike[]
 }
 
 /** One mounted MCP server instance, as the client host hands it back. */
@@ -125,6 +143,24 @@ export interface McpClientHostService {
   validate(input: unknown, path: readonly string[]): unknown
   mount(config: unknown): McpServerInstanceLike
   probe(config: unknown, options?: Record<string, unknown>): Promise<unknown>
+}
+
+/** One server view from the official MCP manager (`ctx.mcpManager.list()`). */
+export interface McpManagedServerViewLike {
+  readonly name: string
+  readonly configured?: boolean | undefined
+  readonly status?: unknown
+}
+
+/**
+ * The official MCP manager (`ctx.mcpManager`).
+ *
+ * This plugin does not mount through it; it only reads the manager's live
+ * status for servers the user configured in the official plugin, so the MCP
+ * tab can report the same connection state the official Connectors page does.
+ */
+export interface McpManagerService {
+  list(): readonly McpManagedServerViewLike[]
 }
 
 /** One tool the registry can list. */
@@ -211,6 +247,13 @@ export function getLoader(context: HostContext): LoaderService | undefined {
   return undefined
 }
 
+/** Read the configuration editor when it is mounted. */
+export function getConfigEditor(context: HostContext): ConfigEditorService | undefined {
+  return optionalService<ConfigEditorService>(context, 'configEditor', (service) => {
+    return typeof (service as Partial<ConfigEditorService>).configuration === 'function'
+  })
+}
+
 /** Look one optional service up, tolerating a composition that lacks it. */
 export function optionalService<T>(context: HostContext, name: string, probe: (value: object) => boolean): T | undefined {
   try {
@@ -245,6 +288,13 @@ export function getMcpClientHost(context: HostContext): McpClientHostService | u
   return optionalService<McpClientHostService>(context, 'mcpClientHost', (service) => {
     const face = service as Partial<McpClientHostService>
     return typeof face.mount === 'function' && typeof face.validate === 'function'
+  })
+}
+
+/** Read the official MCP manager when it is mounted. */
+export function getMcpManager(context: HostContext): McpManagerService | undefined {
+  return optionalService<McpManagerService>(context, 'mcpManager', (service) => {
+    return typeof (service as Partial<McpManagerService>).list === 'function'
   })
 }
 

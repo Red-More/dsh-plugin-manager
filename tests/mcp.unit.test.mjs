@@ -43,6 +43,9 @@ import {
 } from '../src/host/mcp/resolve.js'
 import { belongsTo, statsOf } from '../src/host/mcp/catalog.js'
 import { configOf, visibleOf } from '../src/host/mcp/runtime.js'
+import { definitionOfOfficial, readOfficialMcpRows } from '../src/host/mcp/official.js'
+import { createMcpCatalog } from '../src/host/mcp/catalog.js'
+import { OverrideStore } from '../src/host/store/override-store.js'
 
 /** A definition with sensible defaults. */
 function stdio(overrides = {}) {
@@ -559,4 +562,192 @@ test('a definition is complete when its transport has what it needs', () => {
   assert.equal(definitionComplete({ transport: 'stdio', command: '   ' }), false)
   assert.equal(definitionComplete({ transport: 'streamable-http', url: 'https://x.test' }), true)
   assert.equal(definitionComplete({ transport: 'streamable-http', url: '' }), false)
+})
+
+// --------------------------------------------------- official MCP manager rows
+
+test('the official server row and manager dictionary are read as global rows', () => {
+  // The user's CodeGraph server lives in the profile's
+  // `@deepseek-ai/dsh-mcp-manager/server` row, not in this plugin's mcp.json.
+  const entries = [
+    {
+      options: {
+        id: 'mcp-server-codegraph',
+        name: '@deepseek-ai/dsh-mcp-manager/server',
+        config: {
+          serverName: 'codegraph',
+          transport: 'stdio',
+          command: 'node.exe',
+          args: ['--liftoff-only', 'serve', '--mcp'],
+          env: {},
+          cwd: '',
+        },
+      },
+    },
+    {
+      options: {
+        id: 'mcp-manager',
+        name: '@deepseek-ai/dsh-mcp-manager',
+        config: {
+          servers: {
+            remote: { transport: 'streamable-http', url: 'https://example.test/mcp', headers: { 'X-Key': '${credential:X_Key}' }, enabled: false },
+          },
+        },
+      },
+    },
+  ]
+  const rows = readOfficialMcpRows({
+    loader: { entries: () => entries },
+    manager: {
+      list: () => [
+        { name: 'codegraph', configured: true, status: { state: 'connected', toolCount: 2 } },
+        // A connector-registered server has no custom server row and stays out.
+        { name: 'feishu', configured: false, status: { state: 'connected', toolCount: 5 } },
+      ],
+    },
+    tools: { getAll: () => [{ name: 'mcp__codegraph__codegraph_explore' }] },
+  })
+
+  assert.deepEqual(rows.map((row) => row.record.name), ['codegraph', 'remote'])
+  const codegraph = rows[0]
+  assert.equal(codegraph.record.scope, 'global')
+  assert.equal(codegraph.record.enabled, true)
+  assert.equal(codegraph.record.definition.transport, 'stdio')
+  assert.deepEqual(codegraph.record.definition.args, ['--liftoff-only', 'serve', '--mcp'])
+  assert.equal(codegraph.runtime.state, 'connected')
+  assert.equal(codegraph.runtime.toolCount, 2)
+
+  const remote = rows[1]
+  assert.equal(remote.record.enabled, false)
+  assert.equal(remote.record.definition.transport, 'streamable-http')
+  assert.deepEqual(remote.record.definition.headers, [{ key: 'X-Key', value: '', secret: true }])
+})
+
+test('a disabled official server row is reported as disabled', () => {
+  const rows = readOfficialMcpRows({
+    loader: {
+      entries: () => [
+        {
+          options: {
+            name: '@deepseek-ai/dsh-mcp-manager/server',
+            disabled: true,
+            config: { serverName: 'off', transport: 'stdio', command: 'node' },
+          },
+        },
+      ],
+    },
+  })
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].record.enabled, false)
+  assert.equal(rows[0].runtime.state, 'disabled')
+})
+
+test('an unrepresentable official config is skipped, not shown as broken', () => {
+  assert.equal(definitionOfOfficial({ transport: 'stdio', command: '  ' }), null)
+  assert.equal(definitionOfOfficial({ transport: 'streamable-http', url: '' }), null)
+  assert.equal(definitionOfOfficial({ transport: 'grpc' }), null)
+  const rows = readOfficialMcpRows({
+    loader: {
+      entries: () => [
+        { options: { name: '@deepseek-ai/dsh-mcp-manager/server', config: { serverName: 'bad', transport: 'grpc' } } },
+      ],
+    },
+  })
+  assert.deepEqual(rows, [])
+})
+
+test('the catalog merges official rows read-only and lets own definitions win', async () => {
+  const dir = await tempDir('official-catalog')
+  const store = new McpStore({ filePath: nodePath.join(dir, 'mcp.json') })
+  await store.load()
+  const overrides = new OverrideStore({ filePath: nodePath.join(dir, 'overrides.json') })
+  await overrides.load()
+
+  const runtime = {
+    available: () => true,
+    info: () => emptyRuntime('disabled'),
+  }
+  const officialRecord = record({ name: 'codegraph', definition: stdio({ command: 'node.exe' }) })
+  const catalog = createMcpCatalog({
+    store,
+    overrides,
+    runtime,
+    paused: () => false,
+    restorable: () => null,
+    workspaces: async () => [],
+    official: () => [
+      {
+        record: officialRecord,
+        runtime: { state: 'connected', toolCount: 3, lastError: null, tools: [] },
+      },
+      {
+        record: record({ name: 'shadowed' }),
+        runtime: { state: 'connected', toolCount: 1, lastError: null, tools: [] },
+      },
+    ],
+  })
+  await store.save({ name: 'shadowed', description: 'own', definition: stdio(), scope: 'global' })
+
+  const payload = await catalog.build(dir)
+  const servers = payload.groups.flatMap((group) => group.servers)
+  const codegraph = servers.find((row) => row.name === 'codegraph')
+  assert.ok(codegraph, 'the official server is listed')
+  assert.equal(codegraph.source, 'official')
+  assert.equal(codegraph.effectiveEnabled, true)
+  assert.equal(codegraph.runtime.state, 'connected')
+  assert.equal(codegraph.runtime.toolCount, 3)
+
+  // This plugin's own definition wins if both sources carry the same name.
+  const shadowed = servers.filter((row) => row.name === 'shadowed')
+  assert.equal(shadowed.length, 1)
+  assert.equal(shadowed[0].source, 'own')
+  assert.equal(shadowed[0].description, 'own')
+  assert.equal(payload.stats.total, 2)
+})
+
+test('an official row is not shadowed by this plugin\'s definition in another workspace', async () => {
+  const dir = await tempDir('official-own-names')
+  const store = new McpStore({ filePath: nodePath.join(dir, 'mcp.json') })
+  await store.load()
+  const overrides = new OverrideStore({ filePath: nodePath.join(dir, 'overrides.json') })
+  await overrides.load()
+  const workspaceA = nodePath.join(dir, 'work-a')
+  const workspaceB = nodePath.join(dir, 'work-b')
+
+  await store.save({
+    name: 'codegraph',
+    description: 'own workspace copy',
+    definition: stdio(),
+    scope: 'workspace',
+    workspaceRoot: workspaceA,
+  })
+  const catalog = createMcpCatalog({
+    store,
+    overrides,
+    runtime: { available: () => false, info: () => emptyRuntime('disabled') },
+    paused: () => false,
+    restorable: () => null,
+    workspaces: async () => [],
+    official: () => [
+      {
+        record: record({ name: 'codegraph', definition: stdio({ command: 'node.exe' }) }),
+        runtime: { state: 'connected', toolCount: 2, lastError: null, tools: [] },
+      },
+    ],
+  })
+
+  // In A, this plugin's own definition exists and owns the name.
+  const inA = await catalog.build(workspaceA)
+  const rowA = inA.groups.flatMap((group) => group.servers).filter((row) => row.name === 'codegraph')
+  assert.equal(rowA.length, 1)
+  assert.equal(rowA[0].source, 'own')
+
+  // In B the workspace definition does not apply, so the official server shows
+  // through; its state does not depend on this plugin's own client host.
+  const inB = await catalog.build(workspaceB)
+  const rowB = inB.groups.flatMap((group) => group.servers).find((row) => row.name === 'codegraph')
+  assert.ok(rowB)
+  assert.equal(rowB.source, 'official')
+  assert.equal(rowB.runtime.state, 'connected')
+  assert.equal(rowB.reason, null)
 })
