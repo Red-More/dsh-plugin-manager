@@ -1418,6 +1418,11 @@ function getLoader(context) {
   }
   return void 0;
 }
+function getConfigEditor(context) {
+  return optionalService(context, "configEditor", (service) => {
+    return typeof service.configuration === "function";
+  });
+}
 function optionalService(context, name2, probe) {
   try {
     const service = context.get(name2, false);
@@ -1436,6 +1441,11 @@ function getMcpClientHost(context) {
   return optionalService(context, "mcpClientHost", (service) => {
     const face = service;
     return typeof face.mount === "function" && typeof face.validate === "function";
+  });
+}
+function getMcpManager(context) {
+  return optionalService(context, "mcpManager", (service) => {
+    return typeof service.list === "function";
   });
 }
 function getTools(context) {
@@ -1690,6 +1700,7 @@ function runtimeStateOf(status) {
     case "failed":
       return "failed";
     case "closed":
+    case "disabled":
       return "disabled";
     case "waiting-credentials":
     case "waiting-authorization":
@@ -1713,11 +1724,12 @@ function mcpDisabledReasonOf(resolved, runtime, available) {
   if (resolved.effectiveEnabled && runtime.state === "failed") return "failed";
   return null;
 }
-function decorateMcpRow(record, resolved, runtime, available) {
+function decorateMcpRow(record, resolved, runtime, available, source = "own") {
   return {
     name: record.name,
     description: record.description,
     definition: record.definition,
+    source,
     scope: record.scope,
     workspaceRoot: record.workspaceRoot,
     globalEnabled: resolved.globalEnabled,
@@ -1775,11 +1787,29 @@ function createMcpCatalog(deps) {
     const records = definitionsFor(deps.store.globals(), deps.store.forWorkspace(scope));
     const available = deps.runtime.available();
     const rows = [];
+    const names = new Set(records.map((record) => record.name));
     for (const record of records) {
       if (!belongsTo(record, scope)) continue;
       const override = paused ? void 0 : deps.overrides.get(scope, mcpOverrideKey(record.name));
       const resolved = resolveMcpEnablement({ record, override, paused });
       rows.push(decorateMcpRow(record, resolved, deps.runtime.info(record.name), available));
+    }
+    let official = [];
+    try {
+      official = deps.official?.() ?? [];
+    } catch (error) {
+      warnings.push(`cannot read the official MCP manager: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    for (const entry of official) {
+      if (names.has(entry.record.name)) continue;
+      const resolved = resolveMcpEnablement({
+        record: entry.record,
+        override: void 0,
+        // Pausing only covers this plugin's workspace configuration; an official
+        // server keeps running and is reported as the official manager sees it.
+        paused: false
+      });
+      rows.push(decorateMcpRow(entry.record, resolved, entry.runtime, true, "official"));
     }
     if (!available) {
       warnings.push("this composition cannot mount MCP servers, so nothing here can run");
@@ -2949,6 +2979,170 @@ function visibleOf(record, workspaceRoot, override, paused) {
   return record.enabled;
 }
 
+// src/host/mcp/official.ts
+var SERVER_ROW = "@deepseek-ai/dsh-mcp-manager/server";
+var MANAGER_ROW = "@deepseek-ai/dsh-mcp-manager";
+function messageOf6(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function recordOf(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : void 0;
+}
+function optionsOf(entry) {
+  const options = entry.options ?? {};
+  let disabled = false;
+  try {
+    disabled = entry.disabled === true;
+  } catch {
+  }
+  if (!disabled) disabled = options.disabled === true;
+  return {
+    id: typeof options.id === "string" ? options.id : entry.id,
+    name: typeof options.name === "string" ? options.name : entry.name,
+    config: recordOf(options.config ?? entry.config),
+    disabled
+  };
+}
+function keyValuesOf2(raw) {
+  const map = recordOf(raw);
+  if (map === void 0) return [];
+  const rows = [];
+  for (const [key, value] of Object.entries(map)) {
+    if (typeof value !== "string") continue;
+    if (/^\$\{credential:[A-Za-z_][A-Za-z0-9_]*\}$/.test(value)) {
+      rows.push({ key, value: "", secret: true });
+    } else {
+      rows.push({ key, value });
+    }
+  }
+  return rows;
+}
+function toolLoadingOf(raw) {
+  return raw["toolLoading"] === "on-demand" ? "on-demand" : "eager";
+}
+function definitionOfOfficial(raw) {
+  const transport = raw["transport"];
+  if (transport === "stdio") {
+    const command = typeof raw["command"] === "string" ? raw["command"].trim() : "";
+    if (command === "") return null;
+    const args = Array.isArray(raw["args"]) ? raw["args"].filter((arg) => typeof arg === "string") : [];
+    return {
+      transport: "stdio",
+      command,
+      args,
+      env: keyValuesOf2(raw["env"]),
+      cwd: typeof raw["cwd"] === "string" ? raw["cwd"] : "",
+      toolLoading: toolLoadingOf(raw)
+    };
+  }
+  if (transport === "streamable-http") {
+    const url = typeof raw["url"] === "string" ? raw["url"].trim() : "";
+    if (url === "") return null;
+    return {
+      transport: "streamable-http",
+      url,
+      headers: keyValuesOf2(raw["headers"]),
+      auth: "none",
+      toolLoading: toolLoadingOf(raw)
+    };
+  }
+  return null;
+}
+function lastErrorOf(status) {
+  const record = recordOf(status);
+  if (record === void 0) return null;
+  if (typeof record["lastError"] === "string") return record["lastError"];
+  const result = recordOf(record["result"]);
+  if (result !== void 0 && typeof result["cleanupError"] === "string") return result["cleanupError"];
+  return null;
+}
+function toolNamesOf(name2, tools) {
+  const prefix = mcpToolPrefix(name2);
+  try {
+    const names = [];
+    for (const tool of tools?.getAll() ?? []) {
+      if (tool.name.startsWith(prefix)) names.push(tool.name);
+    }
+    return names;
+  } catch {
+    return [];
+  }
+}
+function runtimeOf(name2, enabled, view, tools) {
+  const status = view?.status;
+  const state = status === void 0 ? enabled ? "unknown" : "disabled" : runtimeStateOf(status);
+  const names = toolNamesOf(name2, tools);
+  const count = typeof recordOf(status)?.["toolCount"] === "number" ? recordOf(status)?.["toolCount"] : names.length;
+  return { state, toolCount: count, lastError: lastErrorOf(status), tools: names };
+}
+function entriesOf(deps) {
+  const seen = /* @__PURE__ */ new Set();
+  const rows = [];
+  const push = (entry) => {
+    if (entry === void 0 || typeof entry !== "object" || seen.has(entry)) return;
+    seen.add(entry);
+    rows.push(entry);
+  };
+  try {
+    for (const row of deps.configEditor?.configuration() ?? []) push(row.entry);
+  } catch (error) {
+    deps.warn?.(`mcp: cannot read the profile configuration: ${messageOf6(error)}`);
+  }
+  try {
+    for (const entry of deps.loader?.entries() ?? []) push(entry);
+  } catch (error) {
+    deps.warn?.(`mcp: cannot read loader entries: ${messageOf6(error)}`);
+  }
+  return rows;
+}
+function readOfficialMcpRows(deps) {
+  let views = [];
+  try {
+    views = deps.manager?.list() ?? [];
+  } catch (error) {
+    deps.warn?.(`mcp: cannot read the official MCP manager: ${messageOf6(error)}`);
+  }
+  const viewByName = /* @__PURE__ */ new Map();
+  for (const view of views) {
+    if (typeof view?.name === "string" && view.name !== "") viewByName.set(view.name, view);
+  }
+  const rows = /* @__PURE__ */ new Map();
+  const add = (name2, definition, enabled) => {
+    if (definition === null || name2 === "" || rows.has(name2)) return;
+    const record = {
+      name: name2,
+      definition,
+      description: "",
+      scope: "global",
+      workspaceRoot: null,
+      enabled,
+      createdAt: 0,
+      updatedAt: 0
+    };
+    rows.set(name2, { record, runtime: runtimeOf(name2, enabled, viewByName.get(name2), deps.tools) });
+  };
+  for (const entry of entriesOf(deps)) {
+    const options = optionsOf(entry);
+    if (options.name === SERVER_ROW) {
+      const config = options.config;
+      if (config === void 0) continue;
+      const serverName = typeof config["serverName"] === "string" ? config["serverName"].trim() : "";
+      add(serverName, definitionOfOfficial(config), !options.disabled);
+      continue;
+    }
+    if (options.name === MANAGER_ROW) {
+      const servers = recordOf(options.config?.["servers"]);
+      if (servers === void 0) continue;
+      for (const [name2, value] of Object.entries(servers)) {
+        const config = recordOf(value);
+        if (config === void 0) continue;
+        add(name2, definitionOfOfficial(config), !options.disabled && config["enabled"] !== false);
+      }
+    }
+  }
+  return [...rows.values()];
+}
+
 // src/host/agents/catalog.ts
 import path10 from "node:path";
 import { readFile as readFile5 } from "node:fs/promises";
@@ -3965,7 +4159,7 @@ function isInstallMode(value) {
 function isPreviewLayering(value) {
   return typeof value === "string" && PREVIEW_LAYERINGS.includes(value);
 }
-function recordOf(value) {
+function recordOf2(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
   return value;
 }
@@ -3975,18 +4169,18 @@ function daysOf(value) {
   return value;
 }
 function installDefaultOf(raw, fallback) {
-  const source = recordOf(raw);
+  const source = recordOf2(raw);
   return {
     home: isInstallHome(source["home"]) ? source["home"] : fallback.home,
     mode: isInstallMode(source["mode"]) ? source["mode"] : fallback.mode
   };
 }
 function sanitizeSettings(raw) {
-  const source = recordOf(raw);
-  const notices = recordOf(source["notices"]);
-  const retention = recordOf(source["retention"]);
-  const install = recordOf(source["install"]);
-  const preview = recordOf(source["preview"]);
+  const source = recordOf2(raw);
+  const notices = recordOf2(source["notices"]);
+  const retention = recordOf2(source["retention"]);
+  const install = recordOf2(source["install"]);
+  const preview = recordOf2(source["preview"]);
   const days = daysOf(retention["days"]);
   return {
     workspaceRule: isWorkspaceRule(source["workspaceRule"]) ? source["workspaceRule"] : DEFAULT_SETTINGS.workspaceRule,
@@ -4034,7 +4228,7 @@ function parseSettingsPatch(raw) {
     patch.workspaceRule = source["workspaceRule"];
   }
   if (source["notices"] !== void 0) {
-    const notices = recordOf(source["notices"]);
+    const notices = recordOf2(source["notices"]);
     if (notices["workspaceDisable"] !== void 0) {
       if (typeof notices["workspaceDisable"] !== "boolean") {
         return { ok: false, error: "notices.workspaceDisable must be a boolean" };
@@ -4043,7 +4237,7 @@ function parseSettingsPatch(raw) {
     }
   }
   if (source["retention"] !== void 0) {
-    const retention = recordOf(source["retention"]);
+    const retention = recordOf2(source["retention"]);
     if (retention["enabled"] !== void 0) {
       if (typeof retention["enabled"] !== "boolean") {
         return { ok: false, error: "retention.enabled must be a boolean" };
@@ -4065,11 +4259,11 @@ function parseSettingsPatch(raw) {
     if (typeof source["install"] !== "object" || source["install"] === null || Array.isArray(source["install"])) {
       return { ok: false, error: "install must be an object" };
     }
-    const install = recordOf(source["install"]);
+    const install = recordOf2(source["install"]);
     const parsed = {};
     for (const target of ["global", "workspace"]) {
       if (install[target] === void 0) continue;
-      const entry = recordOf(install[target]);
+      const entry = recordOf2(install[target]);
       const next = {};
       if (entry["home"] !== void 0) {
         if (!isInstallHome(entry["home"])) {
@@ -4088,7 +4282,7 @@ function parseSettingsPatch(raw) {
     if (parsed.global !== void 0 || parsed.workspace !== void 0) patch.install = parsed;
   }
   if (source["preview"] !== void 0) {
-    const preview = recordOf(source["preview"]);
+    const preview = recordOf2(source["preview"]);
     if (preview["layering"] !== void 0) {
       if (!isPreviewLayering(preview["layering"])) {
         return { ok: false, error: `preview.layering must be one of ${PREVIEW_LAYERINGS.join(", ")}` };
@@ -4228,7 +4422,7 @@ function parentOf(filePath) {
 function toSkillName(raw) {
   return raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
-function messageOf6(error) {
+function messageOf7(error) {
   return error instanceof Error ? error.message : String(error);
 }
 async function readTreeFile(file) {
@@ -4322,7 +4516,7 @@ async function describeRoot(root, owned, fallbackName) {
       const rawDescription = parsed.data["description"];
       if (typeof rawDescription === "string") description = rawDescription.replace(/\s+/g, " ").trim();
     } catch (error) {
-      warnings.push(`install: cannot read ${joinPosix(root, SKILL_FILE2)}: ${messageOf6(error)}`);
+      warnings.push(`install: cannot read ${joinPosix(root, SKILL_FILE2)}: ${messageOf7(error)}`);
     }
   }
   const name2 = isSkillName(directory) ? directory : declared ?? toSkillName(fallbackName);
@@ -4514,7 +4708,7 @@ async function prepareFromGithub(url) {
       }
     }
   } catch (error) {
-    warnings.push(`install: could not list sibling files (${messageOf6(error)})`);
+    warnings.push(`install: could not list sibling files (${messageOf7(error)})`);
   }
   return { files, source: `github:${location.owner}/${location.repo}/${location.skillDir}`, warnings };
 }
@@ -5125,13 +5319,13 @@ var SettingsStore = class {
       text2 = await readFile9(this.filePath, "utf8");
     } catch (error) {
       if (isMissing5(error)) return;
-      this.lastError = messageOf7(error);
+      this.lastError = messageOf8(error);
       return;
     }
     try {
       this.current = sanitizeSettings(JSON.parse(text2));
     } catch (error) {
-      this.lastError = messageOf7(error);
+      this.lastError = messageOf8(error);
       this.current = DEFAULT_SETTINGS;
     }
   }
@@ -5166,7 +5360,7 @@ var SettingsStore = class {
 function isMissing5(error) {
   return typeof error === "object" && error !== null && error.code === "ENOENT";
 }
-function messageOf7(error) {
+function messageOf8(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -5194,7 +5388,7 @@ function resolveHome(explicit, envName, folder) {
   if (typeof fromEnv === "string" && fromEnv !== "") return fromEnv;
   return path18.join(homedir2(), folder);
 }
-function messageOf8(error) {
+function messageOf9(error) {
   return error instanceof Error ? error.message : String(error);
 }
 function apply(ctx, config = {}) {
@@ -5208,10 +5402,10 @@ function apply(ctx, config = {}) {
     }
   };
   const store = new OverrideStore({ filePath: path18.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
-  const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf8(error)}`));
+  const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf9(error)}`));
   const settingsStore = new SettingsStore({ filePath: path18.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
   const settingsReady = settingsStore.load().catch(
-    (error) => warn(`skill-manager: cannot load settings: ${messageOf8(error)}`)
+    (error) => warn(`skill-manager: cannot load settings: ${messageOf9(error)}`)
   );
   const customSkillDirs = () => {
     const collected = /* @__PURE__ */ new Set();
@@ -5239,7 +5433,7 @@ function apply(ctx, config = {}) {
         });
       }
     } catch (error) {
-      warn(`skill-manager: cannot list workspaces: ${messageOf8(error)}`);
+      warn(`skill-manager: cannot list workspaces: ${messageOf9(error)}`);
     }
     return rows;
   };
@@ -5325,7 +5519,7 @@ function apply(ctx, config = {}) {
       }
       return { rows, complete: snapshot.complete };
     } catch (error) {
-      warn(`skill-manager: registry snapshot failed: ${messageOf8(error)}`);
+      warn(`skill-manager: registry snapshot failed: ${messageOf9(error)}`);
       return { rows: [], complete: false };
     }
   };
@@ -5336,7 +5530,7 @@ function apply(ctx, config = {}) {
     workspaceRoot: null
   }).map((spec) => spec.root);
   const mcpStore = new McpStore({ filePath: path18.join(dshHome, STATE_DIR_NAME, MCP_FILE_NAME) });
-  const mcpReady = mcpStore.load().catch((error) => warn(`skill-manager: cannot load MCP definitions: ${messageOf8(error)}`));
+  const mcpReady = mcpStore.load().catch((error) => warn(`skill-manager: cannot load MCP definitions: ${messageOf9(error)}`));
   const mcpOverrideIn = (workspaceRoot, name2) => {
     return store.get(workspaceRoot, mcpOverrideKey(name2));
   };
@@ -5369,11 +5563,11 @@ function apply(ctx, config = {}) {
         const removed = await mcpStore.deleteWorkspace(workspaceRoot);
         if (removed > 0) await mcpRuntime.reconcile();
       } catch (error) {
-        warn(`skill-manager: cannot drop MCP definitions of '${workspaceRoot}': ${messageOf8(error)}`);
+        warn(`skill-manager: cannot drop MCP definitions of '${workspaceRoot}': ${messageOf9(error)}`);
       }
     }
   });
-  const lifecycleReady = Promise.all([storeReady, settingsReady, mcpReady]).then(() => lifecycle.run()).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf8(error)}`));
+  const lifecycleReady = Promise.all([storeReady, settingsReady, mcpReady]).then(() => lifecycle.run()).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf9(error)}`));
   const cleanup = createCleanup({ store, settings: settingsStore, now: () => Date.now() });
   const catalog = createCatalog({
     dshHome,
@@ -5425,6 +5619,16 @@ function apply(ctx, config = {}) {
     store: mcpStore,
     overrides: store,
     runtime: mcpRuntime,
+    // The official MCP manager owns the servers configured through the official
+    // Connectors page; they are shown here read-only so the MCP tab is not empty
+    // for a user who never added anything through this plugin.
+    official: () => readOfficialMcpRows({
+      loader: getLoader(ctx),
+      configEditor: getConfigEditor(ctx),
+      manager: getMcpManager(ctx),
+      tools: getTools(ctx),
+      warn
+    }),
     paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
     restorable: (workspaceRoot) => lifecycle.restorable(workspaceRoot),
     workspaces: (activeRoot) => catalog.workspaces(activeRoot)
@@ -5434,7 +5638,7 @@ function apply(ctx, config = {}) {
     void Promise.all([mcpReady, lifecycleReady]).then(() => {
       if (!alive) return void 0;
       return mcpRuntime.reconcile();
-    }).catch((error) => warn(`skill-manager: MCP reconcile failed: ${messageOf8(error)}`));
+    }).catch((error) => warn(`skill-manager: MCP reconcile failed: ${messageOf9(error)}`));
     const listeners = [];
     const subscribe = (event) => {
       try {
@@ -5457,7 +5661,7 @@ function apply(ctx, config = {}) {
     try {
       provider?.invalidate();
     } catch (error) {
-      warn(`skill-manager: invalidate failed: ${messageOf8(error)}`);
+      warn(`skill-manager: invalidate failed: ${messageOf9(error)}`);
     }
     try {
       ctx.emit("skills/change");
@@ -5475,7 +5679,7 @@ function apply(ctx, config = {}) {
       const whenToUse = typeof rawWhenToUse === "string" && rawWhenToUse.trim() !== "" ? rawWhenToUse.trim() : void 0;
       return { description, whenToUse, content: parsed.body, path: filePath };
     } catch (error) {
-      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf8(error)}`);
+      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf9(error)}`);
       return void 0;
     }
   };
@@ -5493,7 +5697,7 @@ function apply(ctx, config = {}) {
         }
       );
     } catch (error) {
-      warn(`skill-manager: override provider registration failed: ${messageOf8(error)}`);
+      warn(`skill-manager: override provider registration failed: ${messageOf9(error)}`);
       provider = null;
     }
     return () => {
@@ -5591,8 +5795,8 @@ function apply(ctx, config = {}) {
                 dispose();
               };
             } catch (error) {
-              delegationNotes.add(`the delegate tool failed to register: ${messageOf8(error)}`);
-              warn(`skill-manager: delegate tool registration failed: ${messageOf8(error)}`);
+              delegationNotes.add(`the delegate tool failed to register: ${messageOf9(error)}`);
+              warn(`skill-manager: delegate tool registration failed: ${messageOf9(error)}`);
               return () => void 0;
             }
           },
@@ -5600,8 +5804,8 @@ function apply(ctx, config = {}) {
         );
       });
     } catch (error) {
-      delegationNotes.add(`the delegate tool could not be wired: ${messageOf8(error)}`);
-      warn(`skill-manager: delegation unavailable: ${messageOf8(error)}`);
+      delegationNotes.add(`the delegate tool could not be wired: ${messageOf9(error)}`);
+      warn(`skill-manager: delegation unavailable: ${messageOf9(error)}`);
     }
   }
   ctx.effect(() => {

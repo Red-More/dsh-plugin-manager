@@ -15,6 +15,7 @@ import type { RestorableInfo, WorkspaceEntry } from '../../shared/types.js'
 import { canonicalWorkspaceRoot, type OverrideStore } from '../store/override-store.js'
 import type { McpRuntime } from './runtime.js'
 import { MCP_SCOPE_LABELS, decorateMcpRow, definitionsFor, resolveMcpEnablement } from './resolve.js'
+import type { OfficialMcpRow } from './official.js'
 import type { McpStore } from './store.js'
 
 /** Everything the catalog needs from its host. */
@@ -23,6 +24,14 @@ export interface McpCatalogDeps {
   /** The shared override store, read for the workspace layer. */
   readonly overrides: OverrideStore
   readonly runtime: McpRuntime
+  /**
+   * Servers the official DSH MCP manager owns, read-only here.
+   *
+   * They live in the profile composition, not in this plugin's `mcp.json`, and
+   * the official plugin owns their writes. Without them the list is empty for a
+   * user who only configured servers through the official Connectors page.
+   */
+  readonly official?: (() => readonly OfficialMcpRow[]) | undefined
   /** Whether this workspace's configuration is paused pending a restore answer. */
   readonly paused: (workspaceRoot: string) => boolean
   /** The restore question for a workspace, when one is pending. */
@@ -109,11 +118,36 @@ export function createMcpCatalog(deps: McpCatalogDeps): McpCatalog {
     const available = deps.runtime.available()
 
     const rows: McpRow[] = []
+    // Only definitions in view can shadow an official row: a workspace-scoped
+    // definition of another workspace is not listed here and does not own the
+    // name in this workspace's view.
+    const names = new Set(records.map((record) => record.name))
     for (const record of records) {
       if (!belongsTo(record, scope)) continue
       const override = paused ? undefined : deps.overrides.get(scope, mcpOverrideKey(record.name))
       const resolved = resolveMcpEnablement({ record, override, paused })
       rows.push(decorateMcpRow(record, resolved, deps.runtime.info(record.name), available))
+    }
+
+    let official: readonly OfficialMcpRow[] = []
+    try {
+      official = deps.official?.() ?? []
+    } catch (error) {
+      warnings.push(`cannot read the official MCP manager: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    for (const entry of official) {
+      // This plugin's own definition wins if both sources somehow carry one name.
+      if (names.has(entry.record.name)) continue
+      const resolved = resolveMcpEnablement({
+        record: entry.record,
+        override: undefined,
+        // Pausing only covers this plugin's workspace configuration; an official
+        // server keeps running and is reported as the official manager sees it.
+        paused: false,
+      })
+      // The official manager owns mounting these rows; this plugin's own client
+      // host being absent must not label them unsupported.
+      rows.push(decorateMcpRow(entry.record, resolved, entry.runtime, true, 'official'))
     }
 
     if (!available) {

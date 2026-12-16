@@ -61,7 +61,7 @@ async function waitFor(check, label = 'condition', timeoutMs = 3000) {
  * real runtime instead. Only the Cordis context and the MCP client host are
  * fakes, because mounting a real server would spawn a process.
  */
-async function hostComposition(label) {
+async function hostComposition(label, extraServices = {}) {
   const dir = await mkdtemp(nodePath.join(tmpdir(), `dsm-mcp-host-${label}-`))
   const workspaceA = nodePath.join(dir, 'work-a')
   const workspaceB = nodePath.join(dir, 'work-b')
@@ -134,6 +134,7 @@ async function hostComposition(label) {
   const services = {
     mcpClientHost,
     tools,
+    ...extraServices,
     agents: {
       list: () => [agentA, agentB],
       get: (id) => (id === agentA.id ? agentA : id === agentB.id ? agentB : undefined),
@@ -1623,6 +1624,77 @@ test('setGlobal refuses a workspace definition driven from another workspace', a
     workspace: app.workspaceA,
   })
   assert.equal(own.status, 200)
+})
+
+// ----------------------------------------- official MCP manager rows (host wiring)
+
+test('the MCP list includes the official manager server row through the real host wiring', async () => {
+  // The user's CodeGraph server is configured in the official plugin, not in
+  // this plugin's mcp.json. The list route must show it instead of an empty tab.
+  const app = await hostComposition('official-row', {
+    loader: {
+      entries: () => [
+        {
+          options: {
+            id: 'mcp-server-codegraph',
+            name: '@deepseek-ai/dsh-mcp-manager/server',
+            config: {
+              serverName: 'codegraph',
+              transport: 'stdio',
+              command: 'node.exe',
+              args: ['serve', '--mcp'],
+              env: {},
+              cwd: '',
+            },
+          },
+        },
+      ],
+    },
+    mcpManager: {
+      list: () => [
+        { name: 'codegraph', configured: true, status: { state: 'connected', toolCount: 2 } },
+      ],
+    },
+  })
+
+  const listed = await app.call(ROUTES.mcpList, 'GET', undefined, `?workspace=${encodeURIComponent(app.workspaceA)}`)
+  assert.equal(listed.status, 200)
+  assert.equal(listed.body.stats.total, 1)
+  const row = listed.body.groups.flatMap((group) => group.servers).find((entry) => entry.name === 'codegraph')
+  assert.ok(row, 'the official CodeGraph server is listed')
+  assert.equal(row.source, 'official')
+  assert.equal(row.runtime.state, 'connected')
+  assert.equal(row.runtime.toolCount, 2)
+  assert.equal(row.effectiveEnabled, true)
+  // Reading the list must not mount the official server through this plugin.
+  assert.equal(app.mountCalls.length, 0)
+})
+
+test('the MCP list reads the official manager dictionary row too', async () => {
+  const app = await hostComposition('official-dict', {
+    loader: {
+      entries: () => [
+        {
+          options: {
+            id: 'mcp-manager',
+            name: '@deepseek-ai/dsh-mcp-manager',
+            config: {
+              servers: {
+                web: { transport: 'streamable-http', url: 'https://example.test/mcp' },
+              },
+            },
+          },
+        },
+      ],
+    },
+  })
+
+  const listed = await app.call(ROUTES.mcpList, 'GET', undefined, `?workspace=${encodeURIComponent(app.workspaceA)}`)
+  assert.equal(listed.status, 200)
+  const row = listed.body.groups.flatMap((group) => group.servers).find((entry) => entry.name === 'web')
+  assert.ok(row)
+  assert.equal(row.source, 'official')
+  assert.equal(row.definition.transport, 'streamable-http')
 })
 
 // ------------------------------------------------- S12: client-side races

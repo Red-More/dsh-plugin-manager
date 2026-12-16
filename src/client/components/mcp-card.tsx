@@ -65,6 +65,10 @@ export function McpCard(props: McpCardProps): ReactNode {
   const endpoint = endpointOf(row.definition)
   const workspaceScoped = row.scope === 'workspace'
   const overrideScoped = row.override !== 'default'
+  // Rows read from the official MCP manager are owned by the official plugin:
+  // this panel shows their state but must not offer writes this plugin cannot
+  // perform (the official manager owns those profile rows).
+  const official = row.source === 'official'
 
   const overrideMenu = usePopover()
   const moreMenu = usePopover()
@@ -73,7 +77,11 @@ export function McpCard(props: McpCardProps): ReactNode {
 
   // The status line names the layer that currently decides the row, exactly as the
   // skill card does, so "why is this on/off" answers in the same words in both tabs.
-  const statusLabel = overrideScoped
+  const statusLabel = official
+    ? row.effectiveEnabled
+      ? tt('mcp.statusPill.official')
+      : tt('mcp.statusPill.globalDisabled')
+    : overrideScoped
     ? row.effectiveEnabled
       ? tt('mcp.statusPill.workspaceEnabled')
       : tt('mcp.statusPill.workspaceDisabled')
@@ -127,6 +135,11 @@ export function McpCard(props: McpCardProps): ReactNode {
             <span className="dsm-tag" data-tone="muted" title={endpoint}>
               {tt(transportKey(row))}
             </span>
+            {official ? (
+              <span className="dsm-tag" data-tone="muted" title={tt('mcp.row.officialHint')}>
+                {tt('mcp.row.officialTag')}
+              </span>
+            ) : null}
             {row.definition.toolLoading === 'on-demand' ? (
               <span className="dsm-tag" data-tone="muted" title={tt('mcp.row.lazyHint')}>
                 {tt('mcp.row.lazyTag')}
@@ -171,108 +184,116 @@ export function McpCard(props: McpCardProps): ReactNode {
             </span>
           )}
           <span className="dsm-spacer" />
-          <EnablementSplit
-            main={actions.main}
-            busy={busy}
-            tt={tt}
-            caretRef={caretRef}
-            menuOpen={overrideMenu.open}
-            onMenuToggle={overrideMenu.toggle}
-            onRun={(action) => props.onCommand(row, action)}
-            showCaret={actions.choices.length > 0}
-          />
-          {moreButton}
+          {official ? null : (
+            <>
+              <EnablementSplit
+                main={actions.main}
+                busy={busy}
+                tt={tt}
+                caretRef={caretRef}
+                menuOpen={overrideMenu.open}
+                onMenuToggle={overrideMenu.toggle}
+                onRun={(action) => props.onCommand(row, action)}
+                showCaret={actions.choices.length > 0}
+              />
+              {moreButton}
+            </>
+          )}
         </div>
 
-        <AnchoredMenu
-          anchor={caretRef}
-          open={overrideMenu.open}
-          onClose={overrideMenu.close}
-          label={tt('switch.submenu')}
-        >
-          {actions.choices.map((choice) => (
+        {official ? null : (
+          <AnchoredMenu
+            anchor={caretRef}
+            open={overrideMenu.open}
+            onClose={overrideMenu.close}
+            label={tt('switch.submenu')}
+          >
+            {actions.choices.map((choice) => (
+              <button
+                key={choice.key}
+                type="button"
+                role="menuitem"
+                className="dsm-menuItem"
+                title={choice.title}
+                disabled={busy || choice.disabled}
+                onClick={() => {
+                  overrideMenu.close()
+                  props.onCommand(row, choice)
+                }}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </AnchoredMenu>
+        )}
+
+        {official ? null : (
+          <AnchoredMenu anchor={moreRef} open={moreMenu.open} onClose={moreMenu.close} label={tt('action.more')}>
             <button
-              key={choice.key}
               type="button"
               role="menuitem"
               className="dsm-menuItem"
-              title={choice.title}
-              disabled={busy || choice.disabled}
               onClick={() => {
-                overrideMenu.close()
-                props.onCommand(row, choice)
+                moreMenu.close()
+                props.onEdit(row)
               }}
             >
-              {choice.label}
+              {tt('action.edit')}
             </button>
-          ))}
-        </AnchoredMenu>
-
-        <AnchoredMenu anchor={moreRef} open={moreMenu.open} onClose={moreMenu.close} label={tt('action.more')}>
-          <button
-            type="button"
-            role="menuitem"
-            className="dsm-menuItem"
-            onClick={() => {
-              moreMenu.close()
-              props.onEdit(row)
-            }}
-          >
-            {tt('action.edit')}
-          </button>
-          {/* "Test connection" is the capability the official connectors page has
-              and skills do not; it belongs in the menu so the action bar keeps the
-              same geometry as a skill card. */}
-          <button
-            type="button"
-            role="menuitem"
-            className="dsm-menuItem"
-            disabled={busy}
-            onClick={() => {
-              moreMenu.close()
-              props.onTest(row)
-            }}
-          >
-            {tt('mcp.action.test')}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="dsm-menuItem"
-            disabled={busy || !row.effectiveEnabled}
-            title={row.effectiveEnabled ? tt('mcp.action.reconnect') : tt('mcp.reason.notRunning')}
-            onClick={() => {
-              moreMenu.close()
-              props.onReconnect(row)
-            }}
-          >
-            {tt('mcp.action.reconnect')}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="dsm-menuItem"
-            onClick={() => {
-              moreMenu.close()
-              props.onDuplicate(row)
-            }}
-          >
-            {tt('action.duplicate')}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="dsm-menuItem"
-            data-danger="true"
-            disabled={busy}
-            onClick={() => {
-              moreMenu.close()
-              props.onDelete(row)
-            }}
-          >
-            {tt('action.delete')}
-          </button>
-        </AnchoredMenu>
+            {/* "Test connection" is the capability the official connectors page has
+                and skills do not; it belongs in the menu so the action bar keeps the
+                same geometry as a skill card. */}
+            <button
+              type="button"
+              role="menuitem"
+              className="dsm-menuItem"
+              disabled={busy}
+              onClick={() => {
+                moreMenu.close()
+                props.onTest(row)
+              }}
+            >
+              {tt('mcp.action.test')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="dsm-menuItem"
+              disabled={busy || !row.effectiveEnabled}
+              title={row.effectiveEnabled ? tt('mcp.action.reconnect') : tt('mcp.reason.notRunning')}
+              onClick={() => {
+                moreMenu.close()
+                props.onReconnect(row)
+              }}
+            >
+              {tt('mcp.action.reconnect')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="dsm-menuItem"
+              onClick={() => {
+                moreMenu.close()
+                props.onDuplicate(row)
+              }}
+            >
+              {tt('action.duplicate')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="dsm-menuItem"
+              data-danger="true"
+              disabled={busy}
+              onClick={() => {
+                moreMenu.close()
+                props.onDelete(row)
+              }}
+            >
+              {tt('action.delete')}
+            </button>
+          </AnchoredMenu>
+        )}
       </div>
 
       {error === undefined ? null : (

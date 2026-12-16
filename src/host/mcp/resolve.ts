@@ -91,6 +91,7 @@ export function runtimeStateOf(status: unknown): McpRuntimeState {
     case 'failed':
       return 'failed'
     case 'closed':
+    case 'disabled':
       return 'disabled'
     case 'waiting-credentials':
     case 'waiting-authorization':
@@ -161,11 +162,13 @@ export function decorateMcpRow(
   resolved: ResolvedMcp,
   runtime: McpRuntimeInfo,
   available: boolean,
+  source: 'own' | 'official' = 'own',
 ): McpRow {
   return {
     name: record.name,
     description: record.description,
     definition: record.definition,
+    source,
     scope: record.scope,
     workspaceRoot: record.workspaceRoot,
     globalEnabled: resolved.globalEnabled,

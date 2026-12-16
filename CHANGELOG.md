@@ -2,6 +2,11 @@
 
 本文件记录面向用户的变更。版本号遵循语义化版本；更早的版本未单独记录。
 
+### 修复（MCP 列表为空）
+
+- **官方 MCP 服务器现在会显示在 MCP 标签页**：此前列表只读取本插件自己的 `mcp.json`，因此只在官方连接器页（profile 的 `@deepseek-ai/dsh-mcp-manager/server` 行或 `@deepseek-ai/dsh-mcp-manager` 的 `servers` 字典）配置的服务器（例如 CodeGraph）会让列表完全为空。现在目录会只读地合并官方 `mcpManager` 拥有的服务器行，并从 `ctx.mcpManager.list()` 读取它们的连接状态与工具数；官方行带「官方 MCP」标记，不提供本插件的编辑 / 启停 / 删除操作，写入仍归官方插件。同名时本插件自己的定义优先。
+- 新增测试：官方 server 行与 manager 字典的解析、禁用行、不可表示配置被跳过、目录合并与同名优先级、官方行只读卡片渲染，以及真实 `apply` 接线下的 `/mcp/list` 包含 CodeGraph。
+
 ### 修复（PR #6 审查意见）
 
 - **扫描瞬时失败不再被永久缓存**：`AgentCatalog` 扫描抛错时删除该工作区的缓存项而不是写入 `loaded: true` 的空目录；`delegate_agent` 下一次调用会重试扫描，不必重启进程。
