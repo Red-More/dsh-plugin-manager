@@ -13,6 +13,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import TestRenderer from 'react-test-renderer'
 
 import { McpCard } from '../src/client/components/mcp-card.js'
 import { McpGroupSection } from '../src/client/components/mcp-group.js'
@@ -31,6 +32,77 @@ import {
 import { CSS } from '../src/client/styles.js'
 
 const tt = (key, values) => format(key, values, dictionaryFor('zh'))
+
+const { act } = TestRenderer
+
+/** A promise whose settlement the test controls. */
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+/** Flatten the text carried by a React node tree. */
+function textOf(node) {
+  if (node === null || node === undefined || node === false || node === true) return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (typeof node === 'object' && node.props !== undefined) return textOf(node.props.children)
+  return ''
+}
+
+/** A minimal browser-shaped global so effect listeners can register. */
+function withDom(run) {
+  const previous = {
+    document: globalThis.document,
+    window: globalThis.window,
+    actEnvironment: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  }
+  const target = {
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  globalThis.document = {
+    ...target,
+    visibilityState: 'visible',
+    documentElement: { lang: 'zh-CN' },
+  }
+  globalThis.window = {
+    ...target,
+    innerHeight: 800,
+    innerWidth: 1200,
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  return Promise.resolve()
+    .then(run)
+    .finally(() => {
+      for (const [key, value] of [
+        ['document', previous.document],
+        ['window', previous.window],
+        ['IS_REACT_ACT_ENVIRONMENT', previous.actEnvironment],
+      ]) {
+        if (value === undefined) delete globalThis[key]
+        else globalThis[key] = value
+      }
+    })
+}
+
+/** A probe payload for one tool list. */
+function probeResult(toolNames) {
+  return {
+    ok: true,
+    stage: null,
+    message: '',
+    durationMs: 1,
+    toolNames,
+    truncated: false,
+    serverInfo: null,
+  }
+}
 
 /** A row with sensible defaults. */
 function row(overrides = {}) {
@@ -522,6 +594,272 @@ test('the delete dialog names what else it removes', () => {
   // The workspace switch records go with it; the other configurations do not.
   assert.match(html, /工作区开关记录也会一并清除/)
   assert.match(html, /其他配置不受影响/)
+})
+
+test('the secret placeholder and form hints show the normalized credential reference', () => {
+  // The server normalizes `x-api-key` to `x_api_key`; the form must tell the
+  // user the reference name it will actually look up instead of leaving the
+  // placeholder empty or naming the raw key.
+  const html = renderToStaticMarkup(
+    createElement(McpFormDialog, {
+      api: api(),
+      tt,
+      row: row({
+        definition: {
+          transport: 'stdio',
+          command: 'npx',
+          args: [],
+          env: [{ key: 'x-api-key', value: '', secret: true }],
+          cwd: '',
+        },
+      }),
+      template: undefined,
+      scope: 'global',
+      workspace: '/work/app',
+      taken: [],
+      onClose: noop,
+      onSaved: noop,
+    }),
+  )
+  assert.match(html, /placeholder="凭据引用：\$\{credential:x_api_key\}"/)
+  assert.match(html, /没有转义写法/)
+  assert.match(html, /不同行名可能归一为同一引用/)
+
+  // An empty row key must not render the placeholder as an empty reference.
+  const empty = renderToStaticMarkup(
+    createElement(McpFormDialog, {
+      api: api(),
+      tt,
+      row: row({
+        definition: {
+          transport: 'stdio',
+          command: 'npx',
+          args: [],
+          env: [{ key: '', value: '', secret: true }],
+          cwd: '',
+        },
+      }),
+      template: undefined,
+      scope: 'global',
+      workspace: '/work/app',
+      taken: [],
+      onClose: noop,
+      onSaved: noop,
+    }),
+  )
+  assert.match(empty, /placeholder="凭据引用：\$\{credential:REF\}"/)
+
+  // The Bearer token field shows the normalized reference it will use.
+  const tokenHtml = renderToStaticMarkup(
+    createElement(McpFormDialog, {
+      api: api(),
+      tt,
+      row: row({
+        definition: {
+          transport: 'streamable-http',
+          url: 'https://example.test/mcp',
+          headers: [],
+          auth: 'token',
+          tokenRef: 'x-api-key',
+        },
+      }),
+      template: undefined,
+      scope: 'global',
+      workspace: '/work/app',
+      taken: [],
+      onClose: noop,
+      onSaved: noop,
+    }),
+  )
+  assert.match(tokenHtml, /将使用凭据引用 \$\{credential:x_api_key\}/)
+})
+
+// ------------------------------------------------------- stale response guards
+
+test('the form dialog drops a stale probe response and keeps probing owned by the newest call', async () => {
+  await withDom(async () => {
+    const pending = []
+    const apiStub = {
+      ...api(),
+      probe(name, definition) {
+        const gate = deferred()
+        pending.push({ name, definition, gate })
+        return gate.promise
+      },
+    }
+
+    let renderer
+    await act(async () => {
+      renderer = TestRenderer.create(
+        createElement(McpFormDialog, {
+          api: apiStub,
+          tt,
+          row: row(),
+          template: undefined,
+          scope: 'global',
+          workspace: '/work/app',
+          taken: [],
+          onClose: noop,
+          onSaved: noop,
+        }),
+      )
+    })
+
+    /** The footer's test button. */
+    const buttonWith = (label) =>
+      renderer.root.findAll((node) => node.type === 'button' && textOf(node.props.children) === label)
+
+    // Start a probe, then change the draft while it is still in flight: the
+    // draft-change effect bumps the generation and clears the result.
+    await act(async () => {
+      buttonWith('测试连接')[0].props.onClick()
+    })
+    assert.equal(pending.length, 1)
+    assert.equal(buttonWith('测试中').length > 0, true, 'the first probe shows testing')
+
+    const commandInput = renderer.root.findAll((node) => node.type === 'input' && node.props.value === 'npx')[0]
+    await act(async () => {
+      commandInput.props.onChange({ target: { value: 'node' } })
+    })
+    // Settle the old response after the draft changed: it must not reappear.
+    await act(async () => {
+      pending[0].gate.resolve(probeResult(['mcp__demo__stale']))
+    })
+    assert.equal(renderer.root.findAll((node) => node.type === 'div' && textOf(node.props.children).includes('连接成功')).length, 0, 'the stale result is dropped')
+    assert.equal(buttonWith('测试中').length, 0, 'the stale probe does not leave the form stuck')
+
+    // Start probe two on the new draft, then probe three. When probe two settles
+    // late it must not clear probe three's testing state or overwrite its result.
+    await act(async () => {
+      buttonWith('测试连接')[0].props.onClick()
+    })
+    const second = pending[1]
+    assert.equal(second.definition.command, 'node')
+
+    const extraArgs = renderer.root.findAll((node) => node.type === 'textarea')[0]
+    await act(async () => {
+      extraArgs.props.onChange({ target: { value: '-y\ndemo-mcp\n--verbose' } })
+    })
+    assert.equal(buttonWith('测试中').length, 0)
+
+    await act(async () => {
+      buttonWith('测试连接')[0].props.onClick()
+    })
+    const third = pending[2]
+    assert.equal(third.definition.args.includes('--verbose'), true)
+
+    // Probe two settles while probe three is still in flight: the form must stay
+    // in its testing state and must not show probe two's result.
+    await act(async () => {
+      second.gate.resolve(probeResult(['mcp__demo__old']))
+    })
+    assert.equal(buttonWith('测试中').length > 0, true, 'probing stays owned by the newest call')
+    assert.equal(renderer.root.findAll((node) => node.type === 'div' && textOf(node.props.children).includes('mcp__demo__old')).length, 0)
+
+    // Probe three settles: only its tools are reported.
+    await act(async () => {
+      third.gate.resolve(probeResult(['mcp__demo__fresh']))
+    })
+    assert.equal(buttonWith('测试连接').length > 0, true)
+    assert.equal(buttonWith('测试中').length, 0, 'testing ends when the newest probe settles')
+    const resultBanner = renderer.root.findAll(
+      (node) => node.type === 'div' && node.props.className === 'dsm-banner' && textOf(node.props.children).includes('连接成功'),
+    )
+    assert.equal(resultBanner.length, 1)
+    assert.match(textOf(resultBanner[0].props.children), /1 个工具/)
+
+    await act(async () => {
+      renderer.unmount()
+    })
+  })
+})
+
+test('the MCP panel drops a stale list response and keeps loading owned by the newest request', async () => {
+  await withDom(async () => {
+    const pending = []
+    const apiStub = {
+      ...api(),
+      list(workspace) {
+        const gate = deferred()
+        pending.push({ workspace, gate })
+        return gate.promise
+      },
+    }
+
+    const listPayload = (name) => ({
+      available: true,
+      workspace: '/work/app',
+      workspaces: [{ root: '/work/app', name: 'app', active: true, missing: false, registered: true }],
+      stats: { total: 1, enabled: 1, disabled: 0 },
+      groups: [{ scope: 'workspace', label: { zh: '当前工作区', en: 'Workspace' }, servers: [row({ name, scope: 'workspace' })] }],
+      warnings: [],
+      restorable: null,
+    })
+
+    let renderer
+    await act(async () => {
+      renderer = TestRenderer.create(
+        createElement(McpPanel, {
+          api: apiStub,
+          locale: 'zh-CN',
+          workspace: '/work/app',
+          onWorkspaceSettled: noop,
+          revision: 0,
+          onOpenDialog: noop,
+          onPayload: noop,
+          onRestore: noop,
+        }),
+      )
+    })
+
+    // On mount there is at least one in-flight list call, and the panel shows
+    // loading. Keep every request made before the revision bump as potential
+    // stale responses.
+    assert.equal(pending.length >= 1, true)
+    const first = pending[0]
+    const buttonWith = (label) =>
+      renderer.root.findAll((node) => node.type === 'button' && textOf(node.props.children).includes(label))
+    assert.equal(buttonWith('刷新中').length > 0, true, 'the first request keeps the panel loading')
+
+    // A newer request (the revision bump) starts while the first is still in
+    // flight. The older response arrives first and must not end loading or set
+    // its stale rows.
+    await act(async () => {
+      renderer.update(
+        createElement(McpPanel, {
+          api: apiStub,
+          locale: 'zh-CN',
+          workspace: '/work/app',
+          onWorkspaceSettled: noop,
+          revision: 1,
+          onOpenDialog: noop,
+          onPayload: noop,
+          onRestore: noop,
+        }),
+      )
+    })
+    const second = pending[pending.length - 1]
+    assert.notEqual(second, first)
+    // Settle every pre-revision request: they are all stale now.
+    await act(async () => {
+      for (const entry of pending.slice(0, -1)) entry.gate.resolve(listPayload('stale-server'))
+    })
+    assert.equal(buttonWith('刷新中').length > 0, true, 'the stale response does not clear loading')
+    assert.equal(renderer.root.findAll((node) => node.type === 'span' && node.props.children === 'stale-server').length, 0, 'stale rows are not rendered')
+
+    // The newest response settles: its rows render and loading ends.
+    await act(async () => {
+      second.gate.resolve(listPayload('fresh-server'))
+    })
+    assert.equal(renderer.root.findAll((node) => node.type === 'span' && node.props.children === 'fresh-server').length > 0, true)
+    assert.equal(renderer.root.findAll((node) => node.type === 'span' && node.props.children === 'stale-server').length, 0)
+    assert.equal(buttonWith('刷新中').length, 0, 'loading ends for the newest request')
+    assert.equal(buttonWith('刷新').length > 0, true)
+
+    await act(async () => {
+      renderer.unmount()
+    })
+  })
 })
 
 // --------------------------------------------------------------- filtering

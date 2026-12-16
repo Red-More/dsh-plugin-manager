@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { McpListPayload, McpRow } from '../shared/mcp-types.js'
-import type { ListPayload } from '../shared/types.js'
+import type { ListPayload, TopTab } from '../shared/types.js'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings, type SettingsPatch } from '../shared/settings.js'
 import type { Api } from './api.js'
 import { AgentsPane } from './components/agents-pane.js'
@@ -173,6 +173,12 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
 
   /** Every known row, so "duplicate as template" can find the one it came from. */
   const mcpRows: readonly McpRow[] = (mcpPayload?.groups ?? []).flatMap((group) => group.servers)
+  /** The row a duplicate dialog copies; looked up outside JSX so narrowing survives the callback. */
+  const duplicateTemplate = (() => {
+    if (dialog === undefined || dialog.module !== 'mcp' || dialog.state.kind !== 'duplicate') return undefined
+    const name = dialog.state.row.name
+    return mcpRows.find((row) => row.name === name)
+  })()
 
   return (
     <div className="dsm-view">
@@ -245,7 +251,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
           api={mcpApi}
           tt={tt}
           row={undefined}
-          template={mcpRows.find((row) => row.name === dialog.state.row.name)}
+          template={duplicateTemplate}
           scope={dialog.state.row.scope}
           workspace={workspace === '' ? undefined : workspace}
           taken={mcpTaken}

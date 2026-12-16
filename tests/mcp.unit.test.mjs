@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import nodePath from 'node:path'
 
 import {
+  credentialRefOf,
   MCP_OVERRIDE_PREFIX,
   isMcpName,
   isMcpOverrideKey,
@@ -137,7 +138,9 @@ test('a definition keeps only the fields its transport can use', () => {
   assert.equal(stdioDef.url, undefined)
   // Empty arguments are dropped; whitespace is trimmed.
   assert.deepEqual(stdioDef.args, ['spaced'])
-  assert.deepEqual(stdioDef.env, [{ key: 'TOKEN', value: 'x', secret: true }])
+  // A secret row is a credential reference, not a literal: the value is cleared
+  // so a plain-text secret can never be persisted (S3).
+  assert.deepEqual(stdioDef.env, [{ key: 'TOKEN', value: '', secret: true }])
 })
 
 test('an unusable definition is refused rather than repaired', () => {
@@ -420,6 +423,10 @@ test('a definition becomes the config the harness validates', () => {
   assert.equal(httpConfig.transport, 'streamable-http')
   assert.deepEqual(httpConfig.headers, { 'X-A': '1' })
   assert.equal(httpConfig.oauth, undefined)
+  // The harness expands `${credential:REF}` only when expandTemplates is on; a
+  // token reference and a secret row are template tokens by construction.
+  assert.equal(stdioConfig.expandTemplates, true)
+  assert.equal(httpConfig.expandTemplates, true)
 })
 
 test('a secret row becomes a credential reference, never a literal', () => {
@@ -432,6 +439,14 @@ test('a secret row becomes a credential reference, never a literal', () => {
   })
   assert.deepEqual(secretOnly.env, { API_KEY: '${credential:API_KEY}' })
 
+  // A value sent alongside `secret: true` is ignored, never used as a literal.
+  const withValue = configOf('demo', {
+    transport: 'stdio',
+    command: 'node',
+    env: [{ key: 'API_KEY', value: 'sk-plaintext', secret: true }],
+  })
+  assert.deepEqual(withValue.env, { API_KEY: '${credential:API_KEY}' })
+
   const token = configOf('web', {
     transport: 'streamable-http',
     url: 'https://example.test/mcp',
@@ -443,6 +458,41 @@ test('a secret row becomes a credential reference, never a literal', () => {
   // A token reference is not an OAuth config: the two cannot coexist, and
   // validate refuses a combination that carries both.
   assert.equal(token.oauth, undefined)
+})
+
+test('a reference name is normalized to the harness template grammar', () => {
+  // `${credential:REF}` requires REF to match [A-Za-z_][A-Za-z0-9_]*; a header key
+  // like `x-api-key` is a legal header name but not a legal reference name.
+  const header = configOf('web', {
+    transport: 'streamable-http',
+    url: 'https://example.test/mcp',
+    headers: [{ key: 'x-api-key', value: '', secret: true }],
+    auth: 'none',
+  })
+  assert.equal(header.headers['x-api-key'], '${credential:x_api_key}')
+  assert.match(header.headers['x-api-key'], /^\$\{credential:[A-Za-z_][A-Za-z0-9_]*\}$/)
+
+  // A leading digit cannot start a reference name.
+  const leadingDigit = configOf('web', {
+    transport: 'streamable-http',
+    url: 'https://example.test/mcp',
+    headers: [{ key: '2fa', value: '', secret: true }],
+    auth: 'none',
+  })
+  assert.match(leadingDigit.headers['2fa'], /^\$\{credential:[A-Za-z_][A-Za-z0-9_]*\}$/)
+})
+
+test('credential references are normalized to the credentials-store grammar', () => {
+  // The credentials seam requires refs to match [A-Za-z_][A-Za-z0-9_]*; the
+  // helper lives in shared code so the host runtime, the client form hint and
+  // the tests agree on one rule.
+  assert.equal(credentialRefOf('x-api-key'), 'x_api_key')
+  assert.equal(credentialRefOf('X-Api-Key'), 'X_Api_Key')
+  assert.equal(credentialRefOf('2fa'), 'MCP_2fa')
+  assert.equal(credentialRefOf('已配置'), '___')
+  for (const key of ['x-api-key', 'API_KEY', '2fa', 'a b', 'x.y']) {
+    assert.match(credentialRefOf(key), /^[A-Za-z_][A-Za-z0-9_]*$/)
+  }
 })
 
 test('an OAuth definition carries its own credential key', () => {

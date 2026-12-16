@@ -57,6 +57,7 @@ import { canonicalWorkspaceRoot } from '../store/override-store.js'
 import type { SettingsStore } from '../store/settings-store.js'
 import {
   RouteError,
+  isLoopbackRequest,
   messageOf,
   queryParam,
   readJsonBody,
@@ -122,6 +123,13 @@ export function createRoutes(deps: RouteDeps): Route[] {
   const wrap = (
     handler: (request: IncomingMessage, response: ServerResponse, url: URL) => Promise<void>,
   ): Route['handler'] => async (request, response) => {
+    // The plugin's routes are registered `anonymous` because the shell opens them
+    // on its own loopback origin, not because any page may call them. Without this
+    // fence a cross-site page in the user's browser could drive every write route.
+    if (!isLoopbackRequest(request)) {
+      writeJson(response, 403, { error: 'forbidden: this route only accepts local same-origin requests' })
+      return
+    }
     try {
       await handler(request, response, new URL(request.url ?? '/', 'http://localhost'))
     } catch (error) {

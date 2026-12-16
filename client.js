@@ -635,19 +635,21 @@ var zh = {
   "mcp.form.argsHint": "\u6BCF\u884C\u4E00\u4E2A\u53C2\u6570\uFF0C\u6309\u987A\u5E8F\u4F20\u9012\u3002",
   "mcp.form.env": "\u73AF\u5883\u53D8\u91CF",
   "mcp.form.envAdd": "\u6DFB\u52A0\u73AF\u5883\u53D8\u91CF",
-  "mcp.form.envHint": "\u52FE\u9009\u300C\u5BC6\u94A5\u300D\u540E\uFF0C\u503C\u4F1A\u5199\u6210\u51ED\u636E\u5F15\u7528\u800C\u4E0D\u662F\u660E\u6587\u3002",
+  "mcp.form.envHint": "\u52FE\u9009\u300C\u5BC6\u94A5\u300D\u540E\uFF0C\u503C\u4F1A\u5199\u6210\u51ED\u636E\u5F15\u7528 ${credential:\u5F15\u7528\u540D} \u800C\u4E0D\u662F\u660E\u6587\uFF1B\u5F15\u7528\u540D\u7531\u884C\u540D\u89C4\u8303\u5316\u5F97\u5230\uFF08\u975E\u5B57\u6BCD\u3001\u6570\u5B57\u6216\u4E0B\u5212\u7EBF\u7684\u5B57\u7B26\u53D8\u4E3A _\uFF0C\u6570\u5B57\u5F00\u5934\u4F1A\u52A0\u4E0A MCP_ \u524D\u7F00\uFF09\uFF0C\u4E0D\u540C\u884C\u540D\u53EF\u80FD\u5F52\u4E00\u4E3A\u540C\u4E00\u5F15\u7528\uFF0C\u8BF7\u6309\u89C4\u8303\u5316\u540E\u7684\u540D\u79F0\u4FDD\u5B58\u51ED\u636E\u3002",
+  "mcp.form.templateHint": "\u73AF\u5883\u53D8\u91CF\u3001\u8BF7\u6C42\u5934\u3001\u547D\u4EE4\u3001\u53C2\u6570\u3001\u5DE5\u4F5C\u76EE\u5F55\u548C URL \u4E2D\u7684 ${...} \u90FD\u4F1A\u6309\u51ED\u636E\u6A21\u677F\u6821\u9A8C\u5E76\u5C55\u5F00\uFF1A\u53EA\u63A5\u53D7\u5B8C\u6574\u7684 ${credential:\u5F15\u7528\u540D}\uFF0C\u5176\u4ED6 ${...} \u5199\u6CD5\u4F1A\u88AB\u62D2\u7EDD\uFF0C\u4E14\u6CA1\u6709\u8F6C\u4E49\u5199\u6CD5\u3002",
   "mcp.form.cwd": "\u5DE5\u4F5C\u76EE\u5F55",
   "mcp.form.cwdHint": "\u53EF\u9009\uFF1B\u7559\u7A7A\u5219\u4F7F\u7528 DSH \u7684\u5DE5\u4F5C\u76EE\u5F55\u3002",
   "mcp.form.url": "URL",
   "mcp.form.headers": "\u8BF7\u6C42\u5934",
   "mcp.form.headersAdd": "\u6DFB\u52A0\u8BF7\u6C42\u5934",
-  "mcp.form.headersHint": "\u52FE\u9009\u300C\u5BC6\u94A5\u300D\u540E\uFF0C\u503C\u4F1A\u5199\u6210\u51ED\u636E\u5F15\u7528\u800C\u4E0D\u662F\u660E\u6587\u3002",
+  "mcp.form.headersHint": "\u52FE\u9009\u300C\u5BC6\u94A5\u300D\u540E\uFF0C\u503C\u4F1A\u5199\u6210\u51ED\u636E\u5F15\u7528 ${credential:\u5F15\u7528\u540D} \u800C\u4E0D\u662F\u660E\u6587\uFF1B\u5F15\u7528\u540D\u7531\u884C\u540D\u89C4\u8303\u5316\u5F97\u5230\uFF08\u4F8B\u5982 X-Api-Key \u2192 X_Api_Key\uFF09\uFF0C\u4E0D\u540C\u884C\u540D\u53EF\u80FD\u5F52\u4E00\u4E3A\u540C\u4E00\u5F15\u7528\uFF0C\u8BF7\u6309\u89C4\u8303\u5316\u540E\u7684\u540D\u79F0\u4FDD\u5B58\u51ED\u636E\u3002",
   "mcp.form.auth": "\u8BA4\u8BC1\u65B9\u5F0F",
   "mcp.form.authNone": "\u65E0",
   "mcp.form.authToken": "Bearer \u4EE4\u724C",
   "mcp.form.authOAuth": "OAuth",
   "mcp.form.token": "\u4EE4\u724C\u51ED\u636E\u540D",
-  "mcp.form.tokenHint": "\u586B\u5199\u5DF2\u4FDD\u5B58\u7684\u51ED\u636E\u540D\uFF0C\u8BF7\u6C42\u4F1A\u5E26\u4E0A Bearer \u5F15\u7528\u800C\u4E0D\u662F\u660E\u6587\u3002",
+  "mcp.form.tokenHint": "\u586B\u5199\u5DF2\u4FDD\u5B58\u7684\u51ED\u636E\u540D\uFF0C\u8BF7\u6C42\u4F1A\u5E26\u4E0A Bearer \u5F15\u7528\u800C\u4E0D\u662F\u660E\u6587\uFF1B\u540D\u79F0\u4E2D\u7684 - \u7B49\u5B57\u7B26\u4F1A\u6309\u51ED\u636E\u5F15\u7528\u89C4\u5219\u89C4\u8303\u5316\uFF08\u5982 x-api-key \u2192 x_api_key\uFF09\uFF0C\u8BF7\u6309\u89C4\u8303\u5316\u540E\u7684\u540D\u79F0\u4FDD\u5B58\u51ED\u636E\u3002",
+  "mcp.form.tokenRefPreview": "\u5C06\u4F7F\u7528\u51ED\u636E\u5F15\u7528 ${credential:{ref}}",
   "mcp.form.clientId": "Client ID",
   "mcp.form.oauthScope": "Scope",
   "mcp.form.toolLoading": "\u5DE5\u5177\u52A0\u8F7D",
@@ -657,6 +659,7 @@ var zh = {
   "mcp.form.rowKey": "\u540D\u79F0",
   "mcp.form.rowValue": "\u503C",
   "mcp.form.rowSecret": "\u5BC6\u94A5",
+  "mcp.form.rowSecretPlaceholder": "\u51ED\u636E\u5F15\u7528\uFF1A${credential:{ref}}",
   "mcp.form.rowRemove": "\u5220\u9664\u8FD9\u4E00\u884C",
   "mcp.form.scope": "\u4FDD\u5B58\u5230",
   "mcp.form.scopeGlobal": "\u5168\u5C40",
@@ -1070,19 +1073,21 @@ var en = {
   "mcp.form.argsHint": "One argument per line, passed in order.",
   "mcp.form.env": "Environment",
   "mcp.form.envAdd": "Add variable",
-  "mcp.form.envHint": "A row marked as a secret is stored as a credential reference, not as plain text.",
+  "mcp.form.envHint": "A row marked as a secret is stored as the credential reference ${credential:REF}, not as plain text. REF is normalized from the row name: other characters become _, and a leading digit gets an MCP_ prefix. Different names can normalize to the same REF, so store the credential under the normalized name.",
+  "mcp.form.templateHint": "Every ${...} in environment variables, headers, command, arguments, working directory and URL is validated and expanded as a credential template: only a complete ${credential:REF} is accepted, any other ${...} is refused, and there is no escape syntax.",
   "mcp.form.cwd": "Working directory",
   "mcp.form.cwdHint": "Optional; empty uses the DSH working directory.",
   "mcp.form.url": "URL",
   "mcp.form.headers": "Headers",
   "mcp.form.headersAdd": "Add header",
-  "mcp.form.headersHint": "A row marked as a secret is stored as a credential reference, not as plain text.",
+  "mcp.form.headersHint": "A row marked as a secret is stored as the credential reference ${credential:REF}, not as plain text. REF is normalized from the row name (e.g. X-Api-Key \u2192 X_Api_Key). Different names can normalize to the same REF, so store the credential under the normalized name.",
   "mcp.form.auth": "Authentication",
   "mcp.form.authNone": "None",
   "mcp.form.authToken": "Bearer token",
   "mcp.form.authOAuth": "OAuth",
   "mcp.form.token": "Credential name",
-  "mcp.form.tokenHint": "Name an existing credential; the request carries a Bearer reference, not the secret.",
+  "mcp.form.tokenHint": "Name an existing credential; the request carries a Bearer reference, not the secret. Characters such as - are normalized to the credential reference grammar (e.g. x-api-key \u2192 x_api_key), so store the credential under the normalized name.",
+  "mcp.form.tokenRefPreview": "Uses credential reference ${credential:{ref}}",
   "mcp.form.clientId": "Client ID",
   "mcp.form.oauthScope": "Scope",
   "mcp.form.toolLoading": "Tool loading",
@@ -1092,6 +1097,7 @@ var en = {
   "mcp.form.rowKey": "Name",
   "mcp.form.rowValue": "Value",
   "mcp.form.rowSecret": "Secret",
+  "mcp.form.rowSecretPlaceholder": "Credential reference: ${credential:{ref}}",
   "mcp.form.rowRemove": "Remove this row",
   "mcp.form.scope": "Save to",
   "mcp.form.scopeGlobal": "Global",
@@ -2003,6 +2009,11 @@ var MCP_NAME_MAX = 32;
 function isMcpName(value) {
   return typeof value === "string" && MCP_NAME_RE.test(value);
 }
+function credentialRefOf(key) {
+  let ref = key.replace(/[^A-Za-z0-9_]/g, "_");
+  if (!/^[A-Za-z_]/.test(ref)) ref = `MCP_${ref}`;
+  return ref;
+}
 var MCP_FILE_MAX = 1024 * 1024;
 var MCP_BODY_MAX = 128 * 1024;
 
@@ -2095,6 +2106,9 @@ function mcpRowActions(row, tt) {
   const choices = enabled ? [disableHere, disableGlobal] : [enableGlobal, enableHere];
   const main = enabled ? { ...disableGlobal, key: "main" } : { ...enableGlobal, key: "main" };
   return { state, main, choices };
+}
+function mcpScopeOf(scope) {
+  return scope === "global" || scope === "workspace" ? scope : "all";
 }
 function emptyDefinition() {
   return {
@@ -2278,12 +2292,14 @@ function RowList(props) {
         "input",
         {
           className: "dsm-input",
-          value: row.value,
+          value: row.secret === true ? "" : row.value,
           spellCheck: false,
-          type: row.secret === true ? "password" : "text",
-          placeholder: tt("mcp.form.rowValue"),
+          type: "text",
+          placeholder: row.secret === true ? tt("mcp.form.rowSecretPlaceholder", {
+            ref: row.key.trim() === "" ? "REF" : credentialRefOf(row.key.trim())
+          }) : tt("mcp.form.rowValue"),
           "aria-label": `${label} ${tt("mcp.form.rowValue")}`,
-          disabled: busy,
+          disabled: busy || row.secret === true,
           onChange: (event) => onChange(withRow(rows, index, { value: event.target.value }))
         }
       ),
@@ -2295,7 +2311,14 @@ function RowList(props) {
             type: "checkbox",
             checked: row.secret === true,
             disabled: busy,
-            onChange: (event) => onChange(withRow(rows, index, { secret: event.target.checked ? true : void 0 }))
+            onChange: (event) => onChange(
+              withRow(rows, index, {
+                secret: event.target.checked ? true : void 0,
+                // A secret is a reference, never a literal: dropping the
+                // value here keeps a half-typed secret out of the document.
+                value: event.target.checked ? "" : row.value
+              })
+            )
           }
         ),
         /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { children: tt("mcp.form.rowSecret") })
@@ -2337,7 +2360,7 @@ function ArgList(props) {
   ] });
 }
 function McpFormDialog(props) {
-  const { api, tt, row, template, workspace, busy: _unused } = props;
+  const { api, tt, row, template, workspace } = props;
   const editing = row !== void 0;
   const [draft, setDraft] = (0, import_react5.useState)(() => {
     if (row !== void 0) return draftOf(row);
@@ -2354,6 +2377,7 @@ function McpFormDialog(props) {
   const [submitted, setSubmitted] = (0, import_react5.useState)(false);
   const [probe, setProbe] = (0, import_react5.useState)(void 0);
   const [probing, setProbing] = (0, import_react5.useState)(false);
+  const probeGeneration = (0, import_react5.useRef)(0);
   const [riskOpen, setRiskOpen] = (0, import_react5.useState)(false);
   const [riskAccepted, setRiskAccepted] = (0, import_react5.useState)(false);
   const taken = props.taken.filter((name) => name !== (editing ? row.name : ""));
@@ -2392,12 +2416,16 @@ function McpFormDialog(props) {
     void save();
   }, [draft, editing, refreshProblems, save]);
   const test = (0, import_react5.useCallback)(async () => {
+    const mine = probeGeneration.current + 1;
+    probeGeneration.current = mine;
     setProbing(true);
     setProbe(void 0);
     try {
       const result = await api.probe(draft.name.trim(), definitionOf(draft));
+      if (probeGeneration.current !== mine) return;
       setProbe(result);
     } catch (caught) {
+      if (probeGeneration.current !== mine) return;
       setProbe({
         ok: false,
         stage: "validate",
@@ -2408,7 +2436,7 @@ function McpFormDialog(props) {
         serverInfo: null
       });
     } finally {
-      setProbing(false);
+      if (probeGeneration.current === mine) setProbing(false);
     }
   }, [api, draft]);
   const setDefinition = (0, import_react5.useCallback)((patch) => {
@@ -2416,7 +2444,9 @@ function McpFormDialog(props) {
   }, []);
   const stdio = draft.definition.transport === "stdio";
   (0, import_react5.useEffect)(() => {
+    probeGeneration.current += 1;
     setProbe(void 0);
+    setProbing(false);
   }, [draft, scope]);
   const probeLabel = () => {
     if (probe === void 0) return "";
@@ -2556,7 +2586,8 @@ function McpFormDialog(props) {
                 }
               ),
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-hint", children: tt("mcp.form.cwdHint") })
-            ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("p", { className: "dsm-hint", children: tt("mcp.form.templateHint") })
           ] }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
             /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "dsm-field", children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-label", children: tt("mcp.form.url") }),
@@ -2604,7 +2635,8 @@ function McpFormDialog(props) {
                   onChange: (event) => setDefinition({ tokenRef: event.target.value })
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-hint", children: tt("mcp.form.tokenHint") })
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-hint", children: tt("mcp.form.tokenHint") }),
+              (draft.definition.tokenRef ?? "").trim() === "" ? null : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "dsm-hint", children: tt("mcp.form.tokenRefPreview", { ref: credentialRefOf((draft.definition.tokenRef ?? "").trim()) }) })
             ] }) : null,
             draft.definition.auth === "oauth" ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dsm-inputRow", children: [
               /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("label", { className: "dsm-field", children: [
@@ -4530,7 +4562,7 @@ function McpPanel(props) {
       if (mine !== generation.current) return;
       setError(tt("list.error", { error: caught instanceof Error ? caught.message : String(caught) }));
     } finally {
-      setLoading(false);
+      if (mine === generation.current) setLoading(false);
     }
   }, [api, tt, onPayload, props, workspace]);
   const fillRef = (0, import_react12.useRef)(fill);
@@ -4640,7 +4672,7 @@ function McpPanel(props) {
     props.onRestore(root, restore);
   };
   const groups = (0, import_react12.useMemo)(
-    () => filterMcpGroups(payload?.groups ?? [], { query, scope, status }),
+    () => filterMcpGroups(payload?.groups ?? [], { query, scope: mcpScopeOf(scope), status }),
     [payload, query, scope, status]
   );
   const shown = countMcpRows(groups);
@@ -7044,6 +7076,11 @@ function SkillManagerPage({ api, locale }) {
   );
   const mcpTaken = (mcpPayload?.groups ?? []).flatMap((group) => group.servers.map((row) => row.name));
   const mcpRows = (mcpPayload?.groups ?? []).flatMap((group) => group.servers);
+  const duplicateTemplate = (() => {
+    if (dialog === void 0 || dialog.module !== "mcp" || dialog.state.kind !== "duplicate") return void 0;
+    const name = dialog.state.row.name;
+    return mcpRows.find((row) => row.name === name);
+  })();
   return /* @__PURE__ */ (0, import_jsx_runtime28.jsxs)("div", { className: "dsm-view", children: [
     /* @__PURE__ */ (0, import_jsx_runtime28.jsx)("style", { children: CSS }),
     /* @__PURE__ */ (0, import_jsx_runtime28.jsx)(
@@ -7112,7 +7149,7 @@ function SkillManagerPage({ api, locale }) {
         api: mcpApi,
         tt,
         row: void 0,
-        template: mcpRows.find((row) => row.name === dialog.state.row.name),
+        template: duplicateTemplate,
         scope: dialog.state.row.scope,
         workspace: workspace === "" ? void 0 : workspace,
         taken: mcpTaken,

@@ -294,17 +294,24 @@ export function rowActions(skill: SkillRow, tt: Translate): RowActions {
   return { state: rowStateOf(skill), main, choices }
 }
 
+/** The fields the split control needs from any action shape. */
+export interface SplitAction {
+  readonly label: string
+  readonly title: string
+  readonly disabled: boolean
+}
+
 /** Props for {@link EnablementSplit}. */
-export interface EnablementSplitProps {
-  /** The main action, from {@link rowActions}. */
-  readonly main: RowAction
+export interface EnablementSplitProps<A extends SplitAction = RowAction> {
+  /** The main action, from {@link rowActions} or the MCP action builder. */
+  readonly main: A
   readonly busy: boolean
   readonly tt: Translate
   /** Anchors the caret menu owned by the card. */
   readonly caretRef: RefObject<HTMLButtonElement | null>
   readonly menuOpen: boolean
   readonly onMenuToggle: () => void
-  readonly onRun: (action: RowAction) => void
+  readonly onRun: (action: A) => void
   /** Whether the caret has a menu to open; leftovers have none. */
   readonly showCaret: boolean
 }
@@ -319,7 +326,7 @@ export interface EnablementSplitProps {
  *
  * @param props - the main action, the caret wiring and the runner.
  */
-export function EnablementSplit(props: EnablementSplitProps): ReactNode {
+export function EnablementSplit<A extends SplitAction>(props: EnablementSplitProps<A>): ReactNode {
   const { main, busy, tt } = props
 
   return (

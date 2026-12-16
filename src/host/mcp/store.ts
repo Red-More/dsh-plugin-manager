@@ -35,7 +35,7 @@ import type {
   McpTransport,
 } from '../../shared/mcp-types.js'
 import { writeDocumentAtomic } from '../store/atomic.js'
-import { canonicalWorkspaceRoot, normalizeWorkspaceRoot } from '../store/override-store.js'
+import { canonicalWorkspaceRoot, canonicalWorkspaceRootSync, normalizeWorkspaceRoot } from '../store/override-store.js'
 
 /** Shape of the durable document. */
 interface StoredDocument {
@@ -73,7 +73,17 @@ function oneLine(value: unknown): string {
   return value.replace(/\s+/g, ' ').trim().slice(0, MCP_DESCRIPTION_MAX)
 }
 
-/** Normalize one key/value row, dropping rows with no key. */
+/**
+ * Normalize one key/value row, dropping rows with no key.
+ *
+ * A row marked `secret` is a **credential reference**, not a literal: the value
+ * field is cleared here so no plain-text secret can ever reach `mcp.json`, no
+ * matter what a client sends. The reference is built from the key alone (see
+ * `runtime.valueOf`), which is why the value is meaningless for a secret row.
+ *
+ * @param raw - one row as the client sent it or the document stored it.
+ * @returns the normalized row, or undefined when it has no key.
+ */
 function keyValueOf(raw: unknown): McpKeyValue | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const record = raw as Record<string, unknown>
@@ -82,7 +92,7 @@ function keyValueOf(raw: unknown): McpKeyValue | undefined {
   const secret = record['secret'] === true
   return {
     key,
-    value: typeof record['value'] === 'string' ? record['value'] : '',
+    value: secret ? '' : typeof record['value'] === 'string' ? record['value'] : '',
     ...(secret ? { secret: true } : {}),
   }
 }
@@ -163,8 +173,21 @@ export function normalizeDefinition(raw: unknown): McpDefinition | null {
 
   const url = text(record['url'])
   if (url === '') return null
+  // The server side mirrors the client's check: only an http(s) endpoint is a
+  // usable streamable-http target, and a value that is not a URL at all would
+  // otherwise be stored and fail only when an instance tries to connect.
+  if (!/^https?:\/\//i.test(url)) return null
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+  } catch {
+    return null
+  }
   const auth = isAuthMode(record['auth']) ? record['auth'] : 'none'
   const tokenRef = text(record['tokenRef'])
+  // Token authentication needs a reference to resolve: a token mode with no
+  // `tokenRef` would send an unauthenticated request and look like a mystery failure.
+  if (auth === 'token' && tokenRef === '') return null
   const clientId = text(record['clientId'])
   const scope = text(record['scope'])
   return {
@@ -257,7 +280,7 @@ export class McpStore {
   readonly filePath: string | null
   private records = new Map<string, McpServerRecord>()
   /** Canonical spellings, so a lookup never has to resolve a path twice. */
-  private readonly workspaceKeys = new Map<string, string>()
+  private workspaceKeys = new Map<string, string>()
   private loaded = false
   private lastError: string | null = null
   /** Serializes writes so two edits cannot interleave. */
@@ -275,44 +298,58 @@ export class McpStore {
     return this.lastError
   }
 
-  /** Read the durable document into memory. Idempotent. */
+  /**
+   * Read the durable document into memory. Idempotent.
+   *
+   * The read runs inside the same serialized chain as writes, and the in-memory
+   * view is only cleared once the document has actually been parsed. A purge
+   * racing startup therefore cannot see a half-loaded map and flush it back to
+   * disk; it waits its turn behind the load.
+   */
   async load(): Promise<void> {
     if (this.loaded) return
     this.loaded = true
-    if (this.filePath === null) return
+    const filePath = this.filePath
+    if (filePath === null) return
 
-    let text_: string
-    try {
-      const info = await stat(this.filePath)
-      if (info.size > MCP_FILE_MAX) {
-        this.lastError = `mcp file is too large (${info.size} bytes)`
+    await this.runQueued(async () => {
+      let text_: string
+      try {
+        const info = await stat(filePath)
+        if (info.size > MCP_FILE_MAX) {
+          this.lastError = `mcp file is too large (${info.size} bytes)`
+          return
+        }
+        text_ = await readFile(filePath, 'utf8')
+      } catch (error) {
+        // A missing file is the normal first-run state.
+        if (isMissing(error)) return
+        this.lastError = messageOf(error)
         return
       }
-      text_ = await readFile(this.filePath, 'utf8')
-    } catch (error) {
-      // A missing file is the normal first-run state.
-      if (isMissing(error)) return
-      this.lastError = messageOf(error)
-      return
-    }
 
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(text_)
-    } catch (error) {
-      this.lastError = messageOf(error)
-      return
-    }
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(text_)
+      } catch (error) {
+        this.lastError = messageOf(error)
+        return
+      }
 
-    this.records.clear()
-    this.workspaceKeys.clear()
-    for (const record of parseDocument(parsed)) {
-      // Two spellings of one directory must address one definition, so the key is
-      // canonicalized here exactly like an override key.
-      const scopeRoot = record.workspaceRoot === null ? null : await canonicalWorkspaceRoot(record.workspaceRoot)
-      this.records.set(record.name, scopeRoot === record.workspaceRoot ? record : { ...record, workspaceRoot: scopeRoot })
-      if (scopeRoot !== null) this.workspaceKeys.set(normalizeWorkspaceRoot(record.workspaceRoot ?? ''), scopeRoot)
-    }
+      const records = new Map<string, McpServerRecord>()
+      const keys = new Map<string, string>()
+      for (const record of parseDocument(parsed)) {
+        // Two spellings of one directory must address one definition, so the key
+        // is canonicalized here exactly like an override key.
+        const scopeRoot = record.workspaceRoot === null ? null : await canonicalWorkspaceRoot(record.workspaceRoot)
+        records.set(record.name, scopeRoot === record.workspaceRoot ? record : { ...record, workspaceRoot: scopeRoot })
+        if (scopeRoot !== null) keys.set(normalizeWorkspaceRoot(record.workspaceRoot ?? ''), scopeRoot)
+      }
+      // Replace only after the whole document was read: a failure above leaves
+      // the previous in-memory view untouched.
+      this.records = records
+      this.workspaceKeys = keys
+    })
   }
 
   /** Every definition, in insertion order. */
@@ -336,7 +373,7 @@ export class McpStore {
     const result: McpServerRecord[] = []
     for (const record of this.records.values()) {
       if (record.workspaceRoot === null) continue
-      if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue
+      if (canonicalWorkspaceRootSync(record.workspaceRoot) !== wanted) continue
       result.push(record)
     }
     return result
@@ -352,10 +389,25 @@ export class McpStore {
     return result
   }
 
-  /** Remember a spelling that already resolved to a canonical root. */
+  /**
+   * The canonical key for a workspace spelling.
+   *
+   * Falls back to the synchronous canonical (symlink-resolving) form when the
+   * spelling has not been seen before, so a lookup through a junction or symlink
+   * matches a definition stored under the canonical root.
+   */
   private canonicalOf(workspaceRoot: string): string {
     const base = normalizeWorkspaceRoot(workspaceRoot)
-    return this.workspaceKeys.get(base) ?? base
+    const known = this.workspaceKeys.get(base)
+    if (known !== undefined) return known
+    const canonical = canonicalWorkspaceRootSync(workspaceRoot)
+    this.workspaceKeys.set(base, canonical)
+    return canonical
+  }
+
+  /** Every recorded name except one, for the uniqueness check. */
+  private namesOtherThan(original: string): string[] {
+    return [...this.records.keys()].filter((name) => name !== original)
   }
 
   /**
@@ -377,10 +429,11 @@ export class McpStore {
       if (definition === null) return
 
       const original = typeof request.original === 'string' ? request.original.trim() : ''
-      // A rename onto a name another server owns would give the harness two
-      // servers claiming one tool namespace; the runtime refuses that as well, but
-      // the store must not even write it.
-      if (name !== original && this.records.has(name)) {
+      // Names are unique both exactly and case-insensitively: the harness
+      // namespace is case-sensitive, but two names differing only in case are
+      // indistinguishable to a user reading a list, so the same rule the client
+      // enforces applies here. A definition renaming itself is excluded.
+      if (this.namesOtherThan(original).some((taken) => taken.toLowerCase() === name.toLowerCase())) {
         outcome = { ok: false, error: `an MCP server named '${name}' already exists` }
         return
       }
@@ -469,7 +522,7 @@ export class McpStore {
       const wanted = this.canonicalOf(workspaceRoot)
       for (const [name, record] of [...this.records]) {
         if (record.workspaceRoot === null) continue
-        if (normalizeWorkspaceRoot(record.workspaceRoot) !== wanted) continue
+        if (canonicalWorkspaceRootSync(record.workspaceRoot) !== wanted) continue
         this.records.delete(name)
         removed += 1
       }

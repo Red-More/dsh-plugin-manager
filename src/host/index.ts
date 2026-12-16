@@ -52,7 +52,7 @@ import {
 import { getSystemPrompt } from './cordis.js'
 import { createRoutes } from './routes/index.js'
 import { resolveRoots } from './scan/index.js'
-import { OverrideStore, normalizeWorkspaceRoot } from './store/override-store.js'
+import { OverrideStore, canonicalWorkspaceRootSync, normalizeWorkspaceRoot } from './store/override-store.js'
 import { SettingsStore } from './store/settings-store.js'
 import { chooseDefaultWorkspace } from './workspace-choice.js'
 
@@ -175,7 +175,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
 
     const push = (root: unknown, name: unknown, registered: boolean): void => {
       if (typeof root !== 'string' || root === '') return
-      const key = root.replace(/[\\/]+$/, '').toLowerCase()
+      const key = normalizeWorkspaceRoot(root)
       if (seen.has(key)) return
       seen.add(key)
       rows.push({ root, name: typeof name === 'string' && name !== '' ? name : path.basename(root), registered })
@@ -194,12 +194,12 @@ export function apply(ctx: HostContext, config: Config = {}): void {
 
   /** Whether a directory still has a live session working in it. */
   const isLive = (workspaceRoot: string): boolean => {
-    const wanted = normalizeWorkspaceRoot(workspaceRoot)
+    const wanted = canonicalWorkspaceRootSync(workspaceRoot)
     try {
       for (const session of ctx.sessions?.list() ?? []) {
         const cwd = session.header?.cwd
         if (typeof cwd !== 'string' || cwd === '') continue
-        if (normalizeWorkspaceRoot(cwd) === wanted) return true
+        if (canonicalWorkspaceRootSync(cwd) === wanted) return true
       }
     } catch {
       // A composition without sessions vouches for nothing.
@@ -298,6 +298,47 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       workspaceRoot: null,
     }).map((spec) => spec.root)
 
+  // ------------------------------------------------------------------ MCP
+  /**
+   * Custom MCP definitions.
+   *
+   * The document lives beside the two existing ones, and the workspace layer uses
+   * the *same* override store under an `mcp:` key. That is what makes a workspace's
+   * configuration one lifecycle: the retention clock, the restore question and the
+   * purge that already exist for skills cover MCP for free, and removing a
+   * workspace retires both halves in one gesture instead of two.
+   *
+   * Declared before the lifecycle because the lifecycle's purge hook drops a
+   * workspace's MCP definitions, and because the lifecycle reconciliation pass has
+   * to see the roots those definitions belong to.
+   */
+  const mcpStore = new McpStore({ filePath: path.join(dshHome, STATE_DIR_NAME, MCP_FILE_NAME) })
+  const mcpReady = mcpStore
+    .load()
+    .catch((error: unknown) => warn(`skill-manager: cannot load MCP definitions: ${messageOf(error)}`))
+
+  /** The workspace layer of one definition, read the way the catalog reads it. */
+  const mcpOverrideIn = (workspaceRoot: string, name: string): 'enabled' | 'disabled' | undefined => {
+    return store.get(workspaceRoot, mcpOverrideKey(name))
+  }
+
+  /**
+   * The roots that own at least one workspace-scoped MCP definition.
+   *
+   * The lifecycle tracks a root from either the skill override store or the MCP
+   * definitions: a workspace that only ever added a workspace-scoped server has no
+   * skill overrides, so without this it would never be retired, never be asked
+   * about, and never be purged.
+   */
+  const mcpDefinitionRoots = (): readonly string[] => {
+    const roots = new Set<string>()
+    for (const record of mcpStore.all()) {
+      if (record.scope !== 'workspace' || record.workspaceRoot === null) continue
+      roots.add(record.workspaceRoot)
+    }
+    return [...roots]
+  }
+
   // --------------------------------------------------------------- catalog
   const lifecycle = createLifecycle({
     store,
@@ -311,6 +352,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     sessionCwds,
     now: () => Date.now(),
     warn,
+    definitionRoots: mcpDefinitionRoots,
     // The lifecycle purges a retired configuration by dropping its overrides. MCP
     // definitions belong to the same configuration, so they are dropped with it:
     // a purged workspace must not leave an orphaned server definition behind that
@@ -329,9 +371,12 @@ export function apply(ctx: HostContext, config: Config = {}): void {
    * The first reconciliation pass.
    *
    * The provider awaits this so a workspace whose configuration is paused can
-   * never be served before the restore state has been read.
+   * never be served before the restore state has been read. It also awaits the MCP
+   * definitions: the lifecycle scans every root that owns workspace state, and a
+   * pass that ran before the definitions were loaded would miss the roots that
+   * only hold MCP definitions.
    */
-  const lifecycleReady = Promise.all([storeReady, settingsReady])
+  const lifecycleReady = Promise.all([storeReady, settingsReady, mcpReady])
     .then(() => lifecycle.run())
     .catch((error: unknown) => warn(`skill-manager: lifecycle failed: ${messageOf(error)}`))
 
@@ -350,26 +395,6 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     warn,
   })
 
-  // ------------------------------------------------------------------ MCP
-  /**
-   * Custom MCP definitions.
-   *
-   * The document lives beside the two existing ones, and the workspace layer uses
-   * the *same* override store under an `mcp:` key. That is what makes a workspace's
-   * configuration one lifecycle: the retention clock, the restore question and the
-   * purge that already exist for skills cover MCP for free, and removing a
-   * workspace retires both halves in one gesture instead of two.
-   */
-  const mcpStore = new McpStore({ filePath: path.join(dshHome, STATE_DIR_NAME, MCP_FILE_NAME) })
-  const mcpReady = mcpStore
-    .load()
-    .catch((error: unknown) => warn(`skill-manager: cannot load MCP definitions: ${messageOf(error)}`))
-
-  /** The workspace layer of one definition, read the way the catalog reads it. */
-  const mcpOverrideIn = (workspaceRoot: string, name: string): 'enabled' | 'disabled' | undefined => {
-    return store.get(workspaceRoot, mcpOverrideKey(name))
-  }
-
   /**
    * Whether one definition is visible in one workspace.
    *
@@ -379,9 +404,12 @@ export function apply(ctx: HostContext, config: Config = {}): void {
    * a workspace-owned server from leaking into other workspaces.
    */
   const mcpVisibleIn = (record: McpServerRecord, workspaceRoot: string): boolean => {
-    const scope = normalizeWorkspaceRoot(workspaceRoot)
+    // One canonical spelling for every comparison in the rule: the override
+    // lookup, the pause check and the ownership check then all agree on a
+    // symlink/junction spelling of the same directory.
+    const scope = canonicalWorkspaceRootSync(workspaceRoot)
     const paused = lifecycle.isPaused(scope)
-    return visibleOf(record, workspaceRoot, mcpOverrideIn(scope, record.name), paused)
+    return visibleOf(record, scope, mcpOverrideIn(scope, record.name), paused)
   }
 
   /**
@@ -390,16 +418,22 @@ export function apply(ctx: HostContext, config: Config = {}): void {
    * A workspace override can turn a globally-off server on for that workspace, and
    * there is no per-workspace mount point, so the process still has to exist; the
    * workspace layer is then expressed by hiding its tools everywhere else.
+   *
+   * The authoritative source is every recorded override record, not the roots
+   * bookkeeping: `OverrideStore.set` does not create a root record, so a workspace
+   * that has never been through a lifecycle pass could hold an `enabled` override
+   * while `roots()` is empty — and the server would appear enabled in the panel
+   * yet never be mounted.
    */
   const mcpForcedAnywhere = (record: McpServerRecord): boolean => {
     if (record.enabled) return true
-    for (const entry of mcpStore.all()) {
-      if (entry.name !== record.name) continue
-      for (const root of store.roots()) {
-        if (store.get(root.root, mcpOverrideKey(record.name)) !== 'enabled') continue
-        if (!mcpVisibleIn(record, root.root)) continue
-        return true
-      }
+    const key = mcpOverrideKey(record.name)
+    for (const override of store.all()) {
+      if (override.name !== key) continue
+      if (override.value !== 'enabled') continue
+      // Only an override that actually makes it visible in that workspace counts.
+      if (!mcpVisibleIn(record, override.workspaceRoot)) continue
+      return true
     }
     return false
   }
@@ -507,6 +541,15 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     } catch {
       // Provider invalidation above is the real signal.
     }
+    // Any caller that invalidates derived state — including the skill routes and
+    // the restore decision, which change a workspace's paused state — must also
+    // bring the MCP runtime in line: a restriction installed while the workspace
+    // was paused would linger after the answer, and a server that was not mounted
+    // because its workspace was paused must be mounted once it is restored.
+    // Reconcile is serialized; a pass whose inputs did not change is cheap.
+    void Promise.resolve()
+      .then(() => mcpRuntime.reconcile())
+      .catch(() => undefined)
   }
 
   /**
@@ -734,10 +777,10 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       runtime: mcpRuntime,
       lifecycle,
       defaultWorkspace,
-      invalidate: () => {
-        invalidate()
-        mcpRuntime.refreshVisibility()
-      },
+      // `invalidate` already reconciles the MCP runtime after refreshing the skill
+      // caches, so the MCP routes share the same single hook rather than repeating
+      // the refresh.
+      invalidate,
       warn,
     })
 

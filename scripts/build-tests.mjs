@@ -32,8 +32,10 @@ for (const suite of suites) {
     format: 'esm',
     platform: 'node',
     target: 'node20',
-    // React stays external so the test uses the installed single copy.
-    external: ['node:*', 'react', 'react-dom', 'react/jsx-runtime', 'react-dom/server'],
+    // React stays external so the test uses the installed single copy. The test
+    // renderer must be external too: bundling it would make its own `require`
+    // resolve react through esbuild's helper instead of the shared copy.
+    external: ['node:*', 'react', 'react-dom', 'react/jsx-runtime', 'react-dom/server', 'react-test-renderer'],
     jsx: 'automatic',
     logLevel: 'warning',
   })

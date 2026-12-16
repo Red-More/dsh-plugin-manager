@@ -250,6 +250,23 @@ Lower rank wins a duplicate name. The panel shows shadowed rows greyed with the
 winning source named, so a project copy overriding a global skill is visible
 rather than mysterious.
 
+### Credentials and template expansion
+
+- **A secret row stores only a credential reference**: `mcp.json` gets
+  `${credential:REF}`, never the plain value. `REF` is normalized from the row
+  name: characters outside letters, digits and `_` become `_`, and a leading
+  digit gets an `MCP_` prefix (for example `X-Api-Key` → `X_Api_Key`). Two
+  different row names can normalize to the same reference, so save the
+  credential under the normalized name; the form placeholder and hints show the
+  reference that will be used.
+- **Bearer tokens** work the same way: you name a credential, and the name is
+  normalized into a template reference (for example `x-api-key` → `x_api_key`).
+- **Template scope**: with `expandTemplates` enabled, every `${...}` in
+  `command`, `args`, environment values, `cwd`, `url` and header values is
+  treated as a credential template. Only a complete `${credential:REF}` is
+  accepted; any other `${...}` is refused, and there is no escape syntax, so
+  literal values should avoid `${...}`.
+
 ## Configuration
 
 The bundle row accepts the usual optional config:
@@ -297,9 +314,10 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 129 assertions: parsing, merging, enablement, provider contract,
-                   # remembered view state, the Markdown reader, the preview and its
-                   # view modes, and server-rendered component tests
+npm run test       # 247 assertions: parsing, merging, enablement, provider contract,
+                   # the request fence, remembered view state, the Markdown reader, the
+                   # preview and its view modes, the MCP store/visibility/runtime rules,
+                   # the MCP lifecycle, and server-rendered component tests
 ```
 
 Two build-time guarantees are worth knowing about:

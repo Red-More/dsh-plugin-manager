@@ -50,7 +50,7 @@ export interface McpCardProps {
 }
 
 /** The transport label a tag shows. */
-function transportKey(row: McpRow): string {
+function transportKey(row: McpRow): 'mcp.transport.stdio' | 'mcp.transport.http' {
   return row.definition.transport === 'stdio' ? 'mcp.transport.stdio' : 'mcp.transport.http'
 }
 

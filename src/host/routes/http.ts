@@ -35,7 +35,34 @@ function isLoopbackHostname(hostname: string): boolean {
 }
 
 /**
+ * Whether a request carries a JSON content type.
+ *
+ * The browser-trust fence alone does not stop a "simple" cross-site POST: a
+ * `text/plain` body is not preflighted, and `readJsonBody` would happily parse it
+ * as JSON. Requiring a JSON content type closes that path — a cross-site POST
+ * with `application/json` does trigger a preflight (which this plugin never
+ * answers), and a non-JSON body is refused before it is read.
+ *
+ * @param request - the incoming request.
+ * @returns true when the declared media type is JSON (parameters allowed).
+ */
+function hasJsonContentType(request: IncomingMessage): boolean {
+  const header = request.headers['content-type']
+  if (typeof header !== 'string') return false
+  const mediaType = header.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+  return mediaType === 'application/json' || mediaType.endsWith('+json')
+}
+
+/**
  * Whether this request may enter the plugin's routes.
+ *
+ * The fence is applied to every `auth: 'anonymous'` route in this plugin: a
+ * route that mutates files or spawns processes must not be reachable by a
+ * cross-site page in the user's browser, and `anonymous` alone would expose it.
+ * A request is admitted only when it arrived over loopback, addressed to a
+ * loopback Host, carries no forwarding header, has no cross-site marker, and any
+ * Origin it does carry names the same authority. A body-bearing request must also
+ * declare a JSON content type.
  *
  * @param request - the incoming request.
  * @returns true when the request is a plain local one.
@@ -58,12 +85,26 @@ export function isLoopbackRequest(request: IncomingMessage): boolean {
   if (request.headers['sec-fetch-site'] === 'cross-site') return false
 
   const origin = request.headers.origin
-  if (origin === undefined) return true
-  try {
-    return new URL(origin).host === hostUrl.host
-  } catch {
-    return false
+  if (origin !== undefined) {
+    try {
+      const originUrl = new URL(origin)
+      // The opaque "null" origin throws above and is refused with it; only a
+      // same-authority http(s) Origin can match.
+      if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') return false
+      if (originUrl.host !== hostUrl.host) return false
+    } catch {
+      return false
+    }
   }
+
+  // A body-bearing request must declare JSON: a `text/plain` cross-site POST is a
+  // browser "simple request" with no preflight, and parsing it as JSON would let
+  // that page drive our writes. Reads have no body and need no such header.
+  const method = (request.method ?? 'GET').toUpperCase()
+  if (method !== 'GET' && method !== 'HEAD') {
+    if (!hasJsonContentType(request)) return false
+  }
+  return true
 }
 
 /** Write one JSON response. */
