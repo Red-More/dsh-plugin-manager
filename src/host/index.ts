@@ -28,6 +28,7 @@ import {
   getMcpClientHost,
   getTools,
   getWorkingDirectory,
+  optionalService,
   type HostContext,
 } from './cordis.js'
 import { createCleanup } from './cleanup.js'
@@ -36,6 +37,19 @@ import { createMcpCatalog } from './mcp/catalog.js'
 import { createMcpRoutes } from './mcp/routes.js'
 import { createMcpRuntime, visibleOf } from './mcp/runtime.js'
 import { McpStore } from './mcp/store.js'
+import {
+  createAgentCatalog,
+  createAgentRoutes,
+  createAgentStore,
+  createDelegateTool,
+  registerAgentCatalogSection,
+  resolveAgentRoots,
+  writableRootFor,
+  type AgentRootSpec,
+  type PromptAssemblyContext,
+  type SubagentsFace,
+} from './agents/index.js'
+import { getSystemPrompt } from './cordis.js'
 import { createRoutes } from './routes/index.js'
 import { resolveRoots } from './scan/index.js'
 import { OverrideStore, canonicalWorkspaceRootSync, normalizeWorkspaceRoot } from './store/override-store.js'
@@ -57,6 +71,16 @@ export interface Config {
   readonly dshHome?: string
   readonly agentsHome?: string
   readonly customSkillDirs?: readonly string[]
+  /** Extra agent roots, ranked with the `custom` source. */
+  readonly customAgentDirs?: readonly string[]
+  /** Ceiling on the model-facing agent catalog, in characters. */
+  readonly agentsPromptMaxChars?: number
+  /** Subagent provider the delegation tool targets. Defaults to `spawn`. */
+  readonly subagentProvider?: string
+  /** Absolute delegation cap; omitted lets the host setting decide. */
+  readonly delegateMaxDepth?: number
+  /** The Claude Code home the `.claude/agents` roots read. Defaults to `~/.claude`. */
+  readonly claudeHome?: string
 }
 
 /** Resolve a home directory with an environment fallback. */
@@ -601,6 +625,133 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     }
   }, 'skill-manager: workspace registry changes')
 
+  // ------------------------------------------------------------------ agents
+  /**
+   * The agent module: cards on disk, the model-facing catalog and delegation.
+   *
+   * Nothing here is required for the skill or MCP manager to work, so every
+   * piece is built defensively. A composition without `systemPrompt` has no
+   * catalog, one without `subagents` cannot delegate, and both cases leave the
+   * rest of this plugin exactly as it was.
+   */
+  const agentRoots = (workspaceRoot: string | null): AgentRootSpec[] =>
+    resolveAgentRoots({
+      dshHome,
+      agentsHome,
+      customAgentDirs: config.customAgentDirs ?? [],
+      ...(config.claudeHome === undefined ? {} : { claudeHome: config.claudeHome }),
+      workspaceRoot,
+    })
+
+  const agentCatalog = createAgentCatalog({ roots: agentRoots, warn })
+
+  const agentStore = createAgentStore({
+    catalog: agentCatalog,
+    rootFor: (scope, workspaceRoot) => writableRootFor(scope, { dshHome, workspaceRoot }),
+  })
+
+  /** Flipped once the delegation tool is registered, so the panel can say so. */
+  let delegationReady = false
+
+  /**
+   * Why delegation is off, if it is.
+   *
+   * Collected rather than only logged: a user whose delegation silently does not
+   * work has no way to tell "no subagent service in this composition" from "the
+   * tool failed to register", and those need different fixes.
+   */
+  const delegationNotes = new Set<string>()
+
+  /** The workspace an assembling or delegating agent works in. */
+  const workspaceOfSession = (session: unknown): string | null => {
+    const workingDirectory = getWorkingDirectory(ctx)
+    if (workingDirectory === undefined) return null
+    try {
+      return workingDirectory.get(session)
+    } catch {
+      return null
+    }
+  }
+
+  const workspaceOfAgent = (context: PromptAssemblyContext): string | null =>
+    context.agent === undefined ? null : workspaceOfSession(context.agent.session)
+
+  // 1) The catalog the model may read: metadata only, never a prompt body.
+  const systemPrompt = getSystemPrompt(ctx)
+  if (systemPrompt !== undefined) {
+    ctx.effect(
+      () => registerAgentCatalogSection(systemPrompt, {
+        cachedFor: (workspaceRoot) => agentCatalog.cachedFor(workspaceRoot),
+        workspaceOf: workspaceOfAgent,
+        fallbackWorkspace: defaultWorkspace,
+        maxChars: config.agentsPromptMaxChars,
+        ...(config.delegateMaxDepth === undefined ? {} : { maxDepth: config.delegateMaxDepth }),
+      }),
+      'skill-manager: agent catalog',
+    )
+  }
+
+  // 2) The delegation tool: the only path a prompt body enters a child session.
+  //    It waits for both services, because they may activate after this plugin.
+  const inject = ctx.inject
+  if (inject === undefined) {
+    delegationNotes.add('this host context has no `inject`, so the delegate tool cannot wait for its services')
+  } else {
+    try {
+      inject.call(ctx, ['tools', 'subagents'], (child: HostContext) => {
+        const tools = optionalService<{ register(tool: unknown): () => void }>(
+          child,
+          'tools',
+          (service) => typeof (service as { register?: unknown }).register === 'function',
+        )
+        const subagents = optionalService<SubagentsFace>(
+          child,
+          'subagents',
+          (service) => typeof (service as SubagentsFace).startActivation === 'function',
+        )
+        if (tools === undefined) delegationNotes.add('no `tools` service is mounted')
+        if (subagents === undefined) delegationNotes.add('no `subagents` service is mounted')
+        if (tools === undefined || subagents === undefined) return
+
+        child.effect(
+          () => {
+            const definition = createDelegateTool({
+              cardsFor: (workspaceRoot) => agentCatalog.cardsFor(workspaceRoot),
+              bodyOf: (workspaceRoot, cardName) => agentCatalog.bodyOf(workspaceRoot, cardName),
+              subagents,
+              workspaceFor: (exec) => (exec.agent === undefined ? null : workspaceOfSession(exec.agent.session)),
+              fallbackWorkspace: defaultWorkspace,
+              ...(config.subagentProvider === undefined ? {} : { providerName: config.subagentProvider }),
+              ...(config.delegateMaxDepth === undefined ? {} : { maxDepth: config.delegateMaxDepth }),
+            })
+            try {
+              const dispose = tools.register(definition)
+              delegationReady = true
+              // A later successful registration supersedes earlier failures; the
+              // panel should only explain why delegation is off when it still is.
+              delegationNotes.clear()
+              return () => {
+                delegationReady = false
+                dispose()
+              }
+            } catch (error) {
+              // A rejected registration is the one failure a user cannot see from
+              // anywhere else, so it is recorded for the panel rather than only
+              // logged.
+              delegationNotes.add(`the delegate tool failed to register: ${messageOf(error)}`)
+              warn(`skill-manager: delegate tool registration failed: ${messageOf(error)}`)
+              return () => undefined
+            }
+          },
+          'skill-manager: delegate tool',
+        )
+      })
+    } catch (error) {
+      delegationNotes.add(`the delegate tool could not be wired: ${messageOf(error)}`)
+      warn(`skill-manager: delegation unavailable: ${messageOf(error)}`)
+    }
+  }
+
   ctx.effect(() => {
     const routes = createRoutes({
       catalog,
@@ -636,7 +787,18 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       warn,
     })
 
-    const disposers = [...routes, ...mcpRoutes].map((route) => ctx.webServer.register(route))
+    // The agent module owns its own table for the same reason MCP does: a card
+    // write must never touch a skill, and the cards live outside both stores.
+    const agentRoutes = createAgentRoutes({
+      catalog: agentCatalog,
+      store: agentStore,
+      delegationReady: () => delegationReady,
+      delegationNotes: () => [...delegationNotes],
+      defaultWorkspace,
+      warn,
+    })
+
+    const disposers = [...routes, ...mcpRoutes, ...agentRoutes].map((route) => ctx.webServer.register(route))
     return () => {
       for (const dispose of disposers.splice(0)) dispose()
     }

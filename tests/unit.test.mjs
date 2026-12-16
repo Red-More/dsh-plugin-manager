@@ -1242,6 +1242,7 @@ test('load reports the duplicate entries it collapsed', async () => {
 test('every declared route is mounted', async () => {
   const { createRoutes } = await import('../src/host/routes/index.js')
   const { createMcpRoutes } = await import('../src/host/mcp/routes.js')
+  const { createAgentRoutes } = await import('../src/host/agents/routes.js')
   const { ROUTES } = await import('../src/shared/constants.js')
 
   // Handlers are closures; only the table matters here.
@@ -1282,7 +1283,17 @@ test('every declared route is mounted', async () => {
     warn: () => {},
   })
 
-  const mounted = new Set([...routes, ...mcpRoutes].map((entry) => entry.path))
+  // The agent module keeps its own table for the same reason MCP does: its
+  // cards live outside both stores, so a card write never touches a skill.
+  const agentRoutes = createAgentRoutes({
+    catalog: { cards: async () => [], inspectFor: async () => ({ cards: [], warnings: [], shadowedCount: 0 }), invalidate: () => {} },
+    store: { save: async () => ({ name: 'x', path: '/x', root: '/x' }), remove: async () => ({ name: 'x', trashed: '/x', unlinked: false }), copy: async () => ({ name: 'x', path: '/x' }) },
+    delegationReady: () => true,
+    defaultWorkspace: () => '/work/app',
+    warn: () => {},
+  })
+
+  const mounted = new Set([...routes, ...mcpRoutes, ...agentRoutes].map((entry) => entry.path))
   for (const path of Object.values(ROUTES)) assert.ok(mounted.has(path), `missing route ${path}`)
 })
 

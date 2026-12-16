@@ -24,7 +24,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # Must satisfy the package's own `engines.node` (^24.22.3 || >=26.13.1).
+          node-version: 24.22.3
           cache: npm
 
       - name: Install dependencies

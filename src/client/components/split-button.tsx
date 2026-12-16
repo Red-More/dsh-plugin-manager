@@ -308,7 +308,7 @@ export interface EnablementSplitProps<A extends SplitAction = RowAction> {
   readonly busy: boolean
   readonly tt: Translate
   /** Anchors the caret menu owned by the card. */
-  readonly caretRef: RefObject<HTMLButtonElement>
+  readonly caretRef: RefObject<HTMLButtonElement | null>
   readonly menuOpen: boolean
   readonly onMenuToggle: () => void
   readonly onRun: (action: A) => void

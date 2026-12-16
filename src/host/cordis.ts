@@ -142,6 +142,8 @@ export interface ToolEntryLike {
  */
 export interface ToolsService {
   getAll(scope?: object): readonly ToolEntryLike[]
+  /** Register one tool in this context's scope; absence means no tool registration. */
+  register?(tool: unknown): () => void
   restrict?(filter: { readonly allow?: readonly string[]; readonly deny?: readonly string[] }): () => void
   guard?(
     guard: (exec: {
@@ -186,6 +188,14 @@ export interface HostContext {
    * disposer is returned the way Cordis' `on` does.
    */
   on?(event: string, listener: (...args: unknown[]) => void): () => void
+  /**
+   * Run a callback once every named service is available.
+   *
+   * This is `ctx.plugin({ inject, apply })` shortened. Optional because a
+   * minimal test composition need not implement it; a plugin row that requires
+   * it already declares `inject` on the module.
+   */
+  inject?(deps: readonly string[], apply: (context: HostContext) => void): unknown
 }
 
 /** Read the loader service when it is mounted. */
@@ -202,7 +212,7 @@ export function getLoader(context: HostContext): LoaderService | undefined {
 }
 
 /** Look one optional service up, tolerating a composition that lacks it. */
-function optionalService<T>(context: HostContext, name: string, probe: (value: object) => boolean): T | undefined {
+export function optionalService<T>(context: HostContext, name: string, probe: (value: object) => boolean): T | undefined {
   try {
     const service = context.get(name, false)
     if (typeof service === 'object' && service !== null && probe(service)) return service as T
@@ -210,6 +220,24 @@ function optionalService<T>(context: HostContext, name: string, probe: (value: o
     // An absent service is a composition choice, not an error.
   }
   return undefined
+}
+
+/** The system prompt service (`ctx.systemPrompt`), read for its section API. */
+export interface SystemPromptService {
+  section(section: {
+    readonly name: string
+    readonly order: number
+    readonly text: string | ((context: unknown) => string)
+  }): () => void
+  getSectionOrder(name: string): number
+}
+
+/** Read the system prompt service when it is mounted. */
+export function getSystemPrompt(context: HostContext): SystemPromptService | undefined {
+  return optionalService<SystemPromptService>(context, 'systemPrompt', (service) => {
+    const face = service as Partial<SystemPromptService>
+    return typeof face.section === 'function' && typeof face.getSectionOrder === 'function'
+  })
 }
 
 /** Read the MCP client host when it is mounted. */

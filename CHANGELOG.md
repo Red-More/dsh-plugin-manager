@@ -2,6 +2,78 @@
 
 本文件记录面向用户的变更。版本号遵循语义化版本；更早的版本未单独记录。
 
+### 修复（PR #6 审查意见）
+
+- **扫描瞬时失败不再被永久缓存**：`AgentCatalog` 扫描抛错时删除该工作区的缓存项而不是写入 `loaded: true` 的空目录；`delegate_agent` 下一次调用会重试扫描，不必重启进程。
+- **store 错误分类化**：新增 `AgentStoreError`（`invalid` / `not-found` / `conflict` / `read-only` / `io`），路由按 `code` 映射 400 / 404 / 409 / 403 / 500；磁盘故障不再被提示成「请修改输入」，`remove`/`copy` 也不再靠匹配「未找到」文案判断 404。
+- **去掉重复的 `hasJsonContentType`**：沿用 `isLoopbackRequest` 内的 JSON Content-Type 检查，agent 路由不再维护本地副本。
+- **读取提示只检查 frontmatter**：`sequenceLooksLost` 不再被正文里的 `mcpServers:` 列表误报。
+- **删除卡片的 `.trash` 命名**：扁平卡片移入 `.trash` 时保留 `.md` 后缀；移除 bundle 删除后的空目录清理死代码。
+- **委派说明去重**：`delegationNotes` 改为集合，成功注册时清空，重复挂载/卸载不会累积重复说明。
+- **自定义目录独立分组**：`custom` 来源的卡片在面板中单列「自定义目录」，不再与全局 DSH 目录混在一起。
+- **文档补充信任模型与软链说明**：`workspace` 参数接受任意绝对路径、仅由 loopback/同源栅栏保护；原子写会替换卡片文件上的软链。
+- 新增测试：扫描失败不缓存、错误码 → HTTP 状态映射、只读卡片复制、bundle 与扁平卡删除进 `.trash`、`sequenceLooksLost` 限 frontmatter、自定义分组。
+
+### 修复（Agent 路由与数据保真）
+
+- **编辑卡片不再丢 frontmatter 字段**：保存时以原文件的 frontmatter 为基底，保留编辑器不管理的 `tools`、`disallowedTools`、`mcpServers`、`disabled` 以及未知键；只有被清空的受管字段（`whenToUse`、`model`、`team`、`members`）才会移除。
+- **Agent 路由接入本机栅栏**：`/agents`、`/agent*` 走 `isLoopbackRequest`，跨站、代理或非本机请求返回 403；带请求体的方法还要求 JSON `Content-Type`，挡住不经预检的 `text/plain` 跨站 POST。
+- **卡片写入改为原子写**：保存与复制复用 `writeDocumentAtomic`，崩溃时不会留下半写的 markdown 文件。
+- **CI 对齐 Node 版本**：工作流由 Node 20 改为 24.22.3，满足 `package.json` 的 `engines.node`（`^24.22.3 || >=26.13.1`）。此前 CI 会在 `npm ci` 阶段因 engine 不匹配而失败。
+
+### 优化（Agent 模块）
+
+- **卡片动作改用文本按钮**：预览/编辑/复制/删除与弹窗底部按钮不再用固定 24px 宽的图标按钮样式 `dsm-toolBtn`（文字会被裁掉），改用 `dsm-btn dsm-btnSm` / `dsm-btnPrimary`；删除按钮保留危险色。
+- **编辑卡片原地写回**：保存请求带上 `existingPath`，store 会核对它确实是当前目录中可写、未被遮蔽的卡片并写回原文件。编辑 `<name>/AGENT.md` 或 `.agents/agents` 里的卡片不再另存成 `.dsh/agents/<name>.md` 而把原件遮蔽。新建时若目标已有同名文件（扁平或目录包）直接拒绝，不再静默覆盖/遮蔽。
+- **成功提示真正显示**：保存/删除/复制的提示改为面板内联提示条（之前回调没接到页面，是空操作）。
+- **缓存按工作区失效**：`invalidate(workspace)` 只清该工作区，全局卡片变更才清全部；各根目录改为并发扫描；去掉动态 import。
+- **清理**：删掉未使用的 `AgentRow.delegationReady`、`SubagentsFace.resolveMaxDepth`、`BuildDelegateOptions`、`AgentStoreDeps.dshHome/warn`、`remove` 的多余 `scope` 参数，以及重复的 `.dsm-primary` 样式。
+- 新增测试：bundle 卡片编辑不产生扁平副本、新建同名目录包被拒、按工作区失效缓存、按钮类不是 `dsm-toolBtn`。
+
+### 修复（全量验证轮）
+
+- **长描述不再被截断保存**：卡片现在保留完整描述与推荐场景，只有给模型看的目录（`renderCatalog`）在渲染时截断到 160 字符。此前列表把描述截断后再交给编辑弹窗，改动保存会把原描述后半段写没。
+- **编辑弹窗不再静默清空正文**：正文读取失败时显示错误并禁用保存，而不是当成空正文写回去。
+- **删除先确认**：与技能、MCP 一致，删除子智能体前弹出确认（文件仍移入 `.trash` 可恢复）。
+- **被遮蔽卡片不再提供会必然失败的操作**：被同名卡片覆盖的行隐藏编辑/复制，删除置灰并说明原因。
+- **读取提示与遮蔽数量可见**：`/agents` 返回的 warnings 与 shadowedCount 现在会显示在面板上。
+- **预览与列表错误可见**：预览正文读取失败、列表刷新失败不再被吞掉；切换工作区时先清空旧列表，避免短暂显示上一个工作区的卡片。
+- 新增 `tests/agent.test.mjs` 一项：完整描述留在卡片上、只有目录截断。
+- **同源同名歧义有明确规则**：同一来源里 `<name>.md` 与 `<name>/AGENT.md` 同名时，扁平文件总是胜出，并给出一条 "`defined more than once`" 警告，而不是由路径字典序决定。
+- **读取提示全部可见**：面板的警告横幅改为逐条列出所有 warnings（此前只显示第一条、其余藏在 tooltip）。
+- **表单控件可访问**：编辑弹窗的输入、复选框、正文与保存范围都带上了 aria-label，可被读屏与按标签定位的自动化识别。
+
+## 0.6.0 — 2026-12-15
+
+### 新增
+
+- **智能体标签页：预置子智能体的管理**。卡片是带 frontmatter 的 markdown 文件，从
+  `<ws>/.dsh/agents`、`<ws>/.agents/agents`、`<ws>/.claude/agents`、`~/.dsh/agents`、
+  `~/.agents/agents`、`~/.claude/agents` 以及额外配置的目录中发现，支持 `<name>.md` 与
+  `<name>/AGENT.md` 两种形态。同名时排名靠前者胜出，被覆盖的那张仍然列出并标注来源。
+- **元数据可见、正文按需注入**：主模型只看到卡片的名字、描述、推荐场景与推荐模型
+  （一段硬上限 4000 字符的系统提示目录）；正文只在角色被委派时，作为子智能体的**首条
+  指令**注入它的独立会话，绝不进入主会话上下文。
+- **`delegate_agent` 工具**：主模型按名字委派，插件从磁盘读正文并启动子智能体；
+  工具返回值只有 `started subagent <name>`，不含正文。同名角色重复委派时自动改用
+  运行时的 `agent-<n>` 默认名，而不是报错。
+- **智能体团队**：卡片带 `team: true` 与 `members:` 时按团队处理。编排者只拿到成员
+  **名字**，正文各自在被委派时注入；委派深度不足时会明确告知它无法再分派。
+- **推荐模型**：frontmatter 的 `model:` 必须写成 `provider/model`。只写模型名会被忽略
+  并给出提示，因为子智能体管理器会用真实 LLM 适配器校验这对路由。
+- **增删改与复制**：编辑写入工作区 `<ws>/.dsh/agents` 或全局 `~/.dsh/agents`；删除移入
+  旁边的 `.trash`，不销毁；只读来源（`.claude/agents` 等）可以「复制到我的目录」，
+  但永远不会被回写。
+
+### 对齐
+
+- **对齐 DSH 0.3.0-rc.2**：声明 `engines.dsh: ^0.3.0-rc.2`；客户端与开发依赖升级到
+  React 19（`react`/`react-dom` `^19.3.1`，`@types/react`/`@types/react-dom` `~19.3`），
+  Node 要求对齐为 `^24.22.3 || >=26.13.1`。
+- **模块边界**：agent 的类型与常量放在独立的 `shared/agent-types.ts` 与
+  `shared/agent-constants.ts`，不混入技能/MCP 的共享文件；路由、Host 服务与面板组件
+  也各自成组，技能与 MCP 模块的现有代码未改动。
+
 ## 0.5.1 — 2026-12-15
 
 ### 修复（PR #2 审查 issue #3，S1–S12）

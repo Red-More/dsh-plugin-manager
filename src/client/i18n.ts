@@ -236,6 +236,55 @@ export type MessageKey =
   | 'browse.choose'
   | 'browse.empty'
   | 'browse.loading'
+  | 'agents.intro'
+  | 'agents.noDelegation'
+  | 'agents.empty'
+  | 'agents.emptyHint'
+  | 'agents.new'
+  | 'agents.groupWorkspace'
+  | 'agents.groupGlobal'
+  | 'agents.groupCustom'
+  | 'agents.shadowedTag'
+  | 'agents.shadowedCount'
+  | 'agents.warningsTitle'
+  | 'agents.shadowedHint'
+  | 'agents.teamTag'
+  | 'agents.disabledTag'
+  | 'agents.readonlyTag'
+  | 'agents.readonlyHint'
+  | 'agents.modelTag'
+  | 'agents.bodySize'
+  | 'agents.preview'
+  | 'agents.edit'
+  | 'agents.copy'
+  | 'agents.delete'
+  | 'agents.delete.title'
+  | 'agents.delete.confirm'
+  | 'agents.copied'
+  | 'agents.deleted'
+  | 'agents.saved'
+  | 'agents.disclaimer.tools'
+  | 'agents.disclaimer.notSystem'
+  | 'agents.disclaimer.mcp'
+  | 'agents.loadFailed'
+  | 'agents.dialogNew'
+  | 'agents.dialogEdit'
+  | 'agents.fieldName'
+  | 'agents.fieldNameHint'
+  | 'agents.fieldDescription'
+  | 'agents.fieldDescriptionHint'
+  | 'agents.fieldWhenToUse'
+  | 'agents.fieldModel'
+  | 'agents.fieldModelHint'
+  | 'agents.fieldTeam'
+  | 'agents.fieldMembers'
+  | 'agents.fieldMembersHint'
+  | 'agents.fieldBody'
+  | 'agents.fieldBodyHint'
+  | 'agents.fieldScope'
+  | 'agents.scopeWorkspace'
+  | 'agents.scopeGlobal'
+  | 'agents.bodyPreviewTitle'
   // ---- MCP module --------------------------------------------------------
   | 'mcp.title'
   | 'mcp.add'
@@ -814,6 +863,57 @@ export const zh: Dictionary = {
   'detail.readOnlyProvider': '技能由插件提供，正文属于该插件包，不能在这里改写。',
   'detail.readOnlyLinked': '这条技能是软链，正文属于源文件夹，请到源目录修改。',
   'detail.readOnlyNoFile': '这条技能没有可写的文件，无法编辑正文。',
+  // ---- agents ------------------------------------------------------------
+  'agents.intro': "正文只在这个角色被委派时注入子智能体；主模型只看到描述。",
+  'agents.noDelegation': "当前组合没有 subagents 服务，委派不可用；卡片仍可查看与编辑。",
+  'agents.empty': "还没有子智能体",
+  'agents.emptyHint': "在 .dsh/agents 或 .claude/agents 下放一个 .md 文件，或点右上角新建。",
+  'agents.new': "新建智能体",
+  'agents.groupWorkspace': "工作区",
+  'agents.groupGlobal': "全局",
+  'agents.groupCustom': "自定义目录",
+  'agents.shadowedTag': "被覆盖",
+  'agents.shadowedCount': "另有 {count} 张同名卡片被覆盖",
+  'agents.warningsTitle': "读取提示",
+  'agents.shadowedHint': "同名卡片已由 {source} 提供，这张不生效",
+  'agents.teamTag': "团队",
+  'agents.disabledTag': "已停用",
+  'agents.readonlyTag': "只读",
+  'agents.readonlyHint': "来自外部目录，不能直接修改；可以复制到我的目录",
+  'agents.modelTag': "推荐 {model}",
+  'agents.bodySize': "正文 {size}",
+  'agents.preview': "预览",
+  'agents.edit': "编辑",
+  'agents.copy': "复制到我的目录",
+  'agents.delete': "删除",
+  'agents.delete.title': "删除子智能体",
+  'agents.delete.confirm': "确定删除「{name}」？文件会移入 .trash，可以恢复。",
+  'agents.copied': "已复制到我的目录",
+  'agents.deleted': "已移入 .trash",
+  'agents.saved': "已保存",
+  'agents.disclaimer.tools': "tools / disallowedTools 仅作记录，不会被强制执行；子智能体拥有父会话的全部工具。",
+  'agents.disclaimer.notSystem': "正文作为子智能体的首条指令注入，不是系统提示词。",
+  'agents.disclaimer.mcp': "mcpServers 仅作记录；子智能体使用当前全部 MCP Server。",
+  'agents.loadFailed': "读取智能体失败：{error}",
+  'agents.dialogNew': "新建子智能体",
+  'agents.dialogEdit': "编辑子智能体",
+  'agents.fieldName': "名称",
+  'agents.fieldNameHint': "小写字母、数字、连字符；也是文件名",
+  'agents.fieldDescription': "描述",
+  'agents.fieldDescriptionHint': "主模型唯一能看到的文字，写清「什么时候该用这个角色」",
+  'agents.fieldWhenToUse': "推荐场景",
+  'agents.fieldModel': "推荐模型",
+  'agents.fieldModelHint': "provider/model 成对填写，留空则跟随委派方",
+  'agents.fieldTeam': "作为智能体团队",
+  'agents.fieldMembers': "团队成员",
+  'agents.fieldMembersHint': "成员卡片名，逗号分隔",
+  'agents.fieldBody': "提示词正文",
+  'agents.fieldBodyHint': "只注入子智能体会话，绝不进入主会话上下文",
+  'agents.fieldScope': "保存到",
+  'agents.scopeWorkspace': "工作区",
+  'agents.scopeGlobal': "全局",
+  'agents.bodyPreviewTitle': "提示词正文（预览）",
+
 }
 
 /** English copy. */
@@ -1216,6 +1316,57 @@ export const en: Dictionary = {
   'detail.readOnlyProvider': 'A plugin provides this skill and owns its body, so it cannot be rewritten here.',
   'detail.readOnlyLinked': 'This skill is a link, so its body belongs to the source folder; edit it there.',
   'detail.readOnlyNoFile': 'This skill has no writable file, so its body cannot be edited.',
+  // ---- agents ------------------------------------------------------------
+  'agents.intro': "A body is injected into a subagent only when that role is delegated to; the main model sees the description alone.",
+  'agents.noDelegation': "This composition has no subagents service, so delegation is unavailable; cards can still be viewed and edited.",
+  'agents.empty': "No subagents yet",
+  'agents.emptyHint': "Drop a .md file into .dsh/agents or .claude/agents, or use the button above.",
+  'agents.new': "New agent",
+  'agents.groupWorkspace': "Workspace",
+  'agents.groupGlobal': "Global",
+  'agents.groupCustom': "Custom directories",
+  'agents.shadowedTag': "shadowed",
+  'agents.shadowedCount': "{count} more card(s) are shadowed by a same-named card",
+  'agents.warningsTitle': "Read notices",
+  'agents.shadowedHint': "A card with this name comes from {source}, so this one is not in effect",
+  'agents.teamTag': "team",
+  'agents.disabledTag': "disabled",
+  'agents.readonlyTag': "read-only",
+  'agents.readonlyHint': "Read from an external directory; copy it into your own to edit",
+  'agents.modelTag': "recommends {model}",
+  'agents.bodySize': "body {size}",
+  'agents.preview': "Preview",
+  'agents.edit': "Edit",
+  'agents.copy': "Copy to my directory",
+  'agents.delete': "Delete",
+  'agents.delete.title': "Delete subagent",
+  'agents.delete.confirm': 'Delete "{name}"? The file moves to .trash and can be restored.',
+  'agents.copied': "Copied into your directory",
+  'agents.deleted': "Moved to .trash",
+  'agents.saved': "Saved",
+  'agents.disclaimer.tools': "tools / disallowedTools are recorded only and never enforced; a subagent has every tool its parent has.",
+  'agents.disclaimer.notSystem': "The body is injected as the subagent's first instruction, not as a system prompt.",
+  'agents.disclaimer.mcp': "mcpServers is recorded only; a subagent sees every mounted MCP server.",
+  'agents.loadFailed': "Cannot load agents: {error}",
+  'agents.dialogNew': "New subagent",
+  'agents.dialogEdit': "Edit subagent",
+  'agents.fieldName': "Name",
+  'agents.fieldNameHint': "Lowercase letters, digits and hyphens; also the file name",
+  'agents.fieldDescription': "Description",
+  'agents.fieldDescriptionHint': "The only text the main model sees — say when to use this role",
+  'agents.fieldWhenToUse': "When to use",
+  'agents.fieldModel': "Recommended model",
+  'agents.fieldModelHint': "Write provider/model together, or leave empty to follow the delegating agent",
+  'agents.fieldTeam': "Act as an agent team",
+  'agents.fieldMembers': "Members",
+  'agents.fieldMembersHint': "Member card names, comma separated",
+  'agents.fieldBody': "Prompt body",
+  'agents.fieldBodyHint': "Injected into the subagent session only, never into the main context",
+  'agents.fieldScope': "Save to",
+  'agents.scopeWorkspace': "Workspace",
+  'agents.scopeGlobal': "Global",
+  'agents.bodyPreviewTitle': "Prompt body (preview)",
+
 }
 
 /** Values substituted into a message. */
