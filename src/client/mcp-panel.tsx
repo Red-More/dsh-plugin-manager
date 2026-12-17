@@ -25,7 +25,7 @@ import { RestoreDialog } from './components/restore-dialog.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
 import type { McpApi } from './mcp-api.js'
 import { countMcpRows, filterMcpGroups, mcpScopeOf, type McpActions } from './mcp-view.js'
-import { loadViewState, saveViewState } from './view-state.js'
+import { loadViewState, normalizeInitialScope, saveViewState } from './view-state.js'
 
 /** Counters shown before the first load. */
 const EMPTY_STATS = { total: 0, enabled: 0, disabled: 0 } as const
@@ -95,6 +95,18 @@ export function McpPanel(props: McpPanelProps): ReactNode {
     initialView.scope === 'builtin' || initialView.scope === 'extension' ? 'all' : initialView.scope,
   )
   const [status, setStatus] = useState<StatusFilter>(initialView.status)
+  /**
+   * Drop the stale default workspace-only filter when this workspace has no
+   * workspace-scoped MCP servers, mirroring the skills tab.
+   */
+  const scopeNormalized = useRef(false)
+  useEffect(() => {
+    if (scopeNormalized.current || payload === undefined) return
+    scopeNormalized.current = true
+    const hasWorkspaceRows = payload.groups.some((group) => group.scope === 'workspace')
+    const next = normalizeInitialScope(mcpScopeOf(scope), hasWorkspaceRows)
+    if (next !== scope) setScope(next)
+  }, [payload, scope])
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(initialView.collapsed)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})

@@ -64,12 +64,17 @@ center column:
   skills beside a refresh and an upload button.
 
 Filter by search text, by source category (全部 / 全局 / 工作区 / 拓展 / 内置),
-and by enabled state. Filters combine; the default category is the current
-workspace. The panel remembers the view it was left in — source and status
+and by enabled state. Filters combine; the default category is **All** (skills
+usually live in the global homes, and the workspace bucket is empty when the
+workspace has no workspace-scoped skills). The panel remembers the view it was left in — source and status
 filters, workspace, collapsed groups, the open tab and the list offset — so
 opening it again, or coming back to it from another page, resumes there instead
 of jumping back to 工作区. The search text is not remembered: it is a transient
 query, and restoring it would hide rows for no visible reason.
+If the remembered source filter is 工作区 while the current workspace has no
+workspace-scoped skills (for example a view left over from an older version),
+the first payload load normalizes it back to 全部 so an empty filter cannot hide
+the global catalog; the MCP and Agents tabs apply the same rule.
 
 ## The skill preview
 

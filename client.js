@@ -1501,12 +1501,15 @@ function agentStatsOf(cards) {
 // src/client/view-state.ts
 var DEFAULT_VIEW = {
   topTab: "skills",
-  scope: "workspace",
+  scope: "all",
   status: "all",
   workspace: "",
   collapsed: {},
   scrollTop: 0
 };
+function normalizeInitialScope(scope, hasWorkspaceRows) {
+  return scope === "workspace" && !hasWorkspaceRows ? "all" : scope;
+}
 var KEY = "dsh-plugin-manager:view.v1";
 var TOP_TABS = ["extensions", "mcp", "skills", "agents"];
 var SCOPES = ["all", "workspace", "global", "builtin", "extension"];
@@ -2127,6 +2130,14 @@ function AgentsPane(props) {
   const [query, setQuery] = (0, import_react5.useState)("");
   const [scope, setScope] = (0, import_react5.useState)(() => agentScopeOf(initialView.scope));
   const [status, setStatus] = (0, import_react5.useState)(initialView.status);
+  const scopeNormalized = (0, import_react5.useRef)(false);
+  (0, import_react5.useEffect)(() => {
+    if (scopeNormalized.current || payload === void 0) return;
+    scopeNormalized.current = true;
+    const hasWorkspaceRows = payload.cards.some((card) => card.category === "workspace");
+    const next = normalizeInitialScope(agentScopeOf(scope), hasWorkspaceRows);
+    if (next !== scope) setScope(next);
+  }, [payload, scope]);
   const [collapsed, setCollapsed] = (0, import_react5.useState)(initialView.collapsed);
   const [restoreOpen, setRestoreOpen] = (0, import_react5.useState)(false);
   const generation = (0, import_react5.useRef)(0);
@@ -5134,6 +5145,14 @@ function McpPanel(props) {
     initialView.scope === "builtin" || initialView.scope === "extension" ? "all" : initialView.scope
   );
   const [status, setStatus] = (0, import_react13.useState)(initialView.status);
+  const scopeNormalized = (0, import_react13.useRef)(false);
+  (0, import_react13.useEffect)(() => {
+    if (scopeNormalized.current || payload === void 0) return;
+    scopeNormalized.current = true;
+    const hasWorkspaceRows = payload.groups.some((group) => group.scope === "workspace");
+    const next = normalizeInitialScope(mcpScopeOf(scope), hasWorkspaceRows);
+    if (next !== scope) setScope(next);
+  }, [payload, scope]);
   const [collapsed, setCollapsed] = (0, import_react13.useState)(initialView.collapsed);
   const [busyKey, setBusyKey] = (0, import_react13.useState)(null);
   const [rowErrors, setRowErrors] = (0, import_react13.useState)({});
@@ -6861,6 +6880,14 @@ function SkillManagerPanel(props) {
   const [query, setQuery] = (0, import_react17.useState)("");
   const [scope, setScope] = (0, import_react17.useState)(initialView.scope);
   const [status, setStatus] = (0, import_react17.useState)(initialView.status);
+  const scopeNormalized = (0, import_react17.useRef)(false);
+  (0, import_react17.useEffect)(() => {
+    if (scopeNormalized.current || payload === void 0) return;
+    scopeNormalized.current = true;
+    const hasWorkspaceRows = payload.groups.some((group) => group.category === "workspace");
+    const next = normalizeInitialScope(scope, hasWorkspaceRows);
+    if (next !== scope) setScope(next);
+  }, [payload, scope]);
   const [workspaceSel, setWorkspaceSel] = (0, import_react17.useState)(initialView.workspace);
   const [collapsed, setCollapsed] = (0, import_react17.useState)(initialView.collapsed);
   const [busyKey, setBusyKey] = (0, import_react17.useState)(null);

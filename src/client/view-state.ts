@@ -44,14 +44,42 @@ export interface ViewState {
   readonly scrollTop: number
 }
 
-/** Where a first visit starts: the current workspace, everything else open. */
+/**
+ * Where a first visit starts: every source, everything else open.
+ *
+ * It used to start on the workspace bucket. Most users keep their skills in
+ * the global homes (`~/.dsh/skills`, `~/.agents/skills`) and have no
+ * workspace-scoped skills at all, so that default opened an empty list while
+ * the host reported dozens of skills -- and the remembered view then kept the
+ * blank filter for every later visit. Starting on "all" shows the catalog that
+ * exists; the workspace chip still narrows it on demand.
+ */
 export const DEFAULT_VIEW: ViewState = {
   topTab: 'skills',
-  scope: 'workspace',
+  scope: 'all',
   status: 'all',
   workspace: '',
   collapsed: {},
   scrollTop: 0,
+}
+
+/**
+ * A default/remembered workspace filter must not hide a catalog with no
+ * workspace rows.
+ *
+ * A view saved before the default changed (or one opened in a workspace that
+ * has no workspace-scoped rows) still carries `scope: 'workspace'`. On a tab
+ * whose payload has no rows in that bucket, keeping the filter would render an
+ * empty list over a non-empty catalog, so the first load normalizes it to
+ * `all`. An explicit click on the workspace chip is not affected: the caller
+ * only applies this while normalizing the initial scope.
+ *
+ * @param scope - the scope read from the remembered view.
+ * @param hasWorkspaceRows - whether the payload has any row in the workspace bucket.
+ * @returns the scope to apply.
+ */
+export function normalizeInitialScope(scope: ScopeFilter, hasWorkspaceRows: boolean): ScopeFilter {
+  return scope === 'workspace' && !hasWorkspaceRows ? 'all' : scope
 }
 
 /** Versioned key: an older shape is ignored instead of being read as this one. */

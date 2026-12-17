@@ -23,7 +23,7 @@ import { SkillGroupSection, rowKey } from './components/skill-group.js'
 import { applyCommand, writesOf, type RowCommand } from './components/split-button.js'
 import { TabPlaceholder, TopNav } from './components/top-nav.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
-import { loadViewState, saveViewState, type ViewState } from './view-state.js'
+import { loadViewState, normalizeInitialScope, saveViewState, type ViewState } from './view-state.js'
 import { consumePanelTab } from './panel-nav.js'
 import { nextSelection } from './workspace-sync.js'
 
@@ -106,6 +106,20 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<ScopeFilter>(initialView.scope)
   const [status, setStatus] = useState<StatusFilter>(initialView.status)
+  /**
+   * The remembered view may still carry the old default workspace-only filter
+   * even though the workspace has no workspace-scoped skills. Normalize it once
+   * after the first payload arrives, so the catalog is visible and the stale
+   * filter does not persist across reloads.
+   */
+  const scopeNormalized = useRef(false)
+  useEffect(() => {
+    if (scopeNormalized.current || payload === undefined) return
+    scopeNormalized.current = true
+    const hasWorkspaceRows = payload.groups.some((group) => group.category === 'workspace')
+    const next = normalizeInitialScope(scope, hasWorkspaceRows)
+    if (next !== scope) setScope(next)
+  }, [payload, scope])
   const [workspaceSel, setWorkspaceSel] = useState(initialView.workspace)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(initialView.collapsed)
   const [busyKey, setBusyKey] = useState<string | null>(null)

@@ -1561,6 +1561,7 @@ function messageOf2(error) {
 }
 function createLifecycle(deps) {
   let registrySnapshot = /* @__PURE__ */ new Map();
+  let queue = Promise.resolve();
   const readRegistry = async () => {
     const map = /* @__PURE__ */ new Map();
     for (const entry of deps.registry()) {
@@ -1641,12 +1642,16 @@ function createLifecycle(deps) {
     }
   };
   return {
-    async run() {
-      try {
-        await reconcile();
-      } catch (error) {
-        deps.warn(`skill-manager: lifecycle reconciliation failed: ${messageOf2(error)}`);
-      }
+    run() {
+      const pass = queue.then(async () => {
+        try {
+          await reconcile();
+        } catch (error) {
+          deps.warn(`skill-manager: lifecycle reconciliation failed: ${messageOf2(error)}`);
+        }
+      });
+      queue = pass.then(() => void 0, () => void 0);
+      return pass;
     },
     isPaused(workspaceRoot) {
       const record = deps.store.rootOf(workspaceRoot);

@@ -8,6 +8,13 @@
 - **修正**：`source` 改为 `'own' | 'profile'`，profile 声明行以 `source: 'profile'` 合并；`official.ts` 更名为 `profile.ts`（`readProfileMcpRows` / `definitionOfProfile`），界面文案改为「配置档案」「配置档案（只读）」，只读原因如实说明为 profile 配置的写入方拥有写操作，而不是标为官方组件。`source: 'official'` 不再存在。
 - **测试**：单测、e2e 与渲染测试均断言 profile 行 `source === 'profile'` 且不出现「官方 MCP」「由官方管理」文案。
 
+### 修复（技能管理打开后为空）
+
+- **根因**：技能面板的默认来源筛选是「工作区」，而绝大多数工作区的 `.dsh/skills`、`.agents/skills` 下没有技能（技能都来自全局 `~/.dsh/skills`、`~/.agents/skills` 与内置目录）。`DEFAULT_VIEW.scope = 'workspace'` 让首次打开时列表被一个空桶过滤成 0 条，同时该筛选又写入 `localStorage` 的 `dsh-plugin-manager:view.v1`，所以重新加载插件/页面后依旧显示空列表（统计行却仍有总数）。
+- **修复**：`view-state.ts` 的默认来源改为 `all`；新增 `normalizeInitialScope`：当记住的筛选是「工作区」而当前目录确实没有任何工作区级条目时，首次载荷到达后自动回退到「全部」并写回视图状态。技能、MCP、智能体三个标签页都应用同一规则。用户主动点击「工作区」时不受影响，若该工作区真的有工作区级条目也仍保留筛选。
+- **测试**：新增默认来源、旧视图规范化、首个载荷加载后自动回退三组回归测试，并同步更新 README。
+- **顺带修复**：`lifecycle.run()` 改为串行队列，避免并发对账（面板读取与 `domain/changed` 事件同时触发时）互相覆盖根记录，导致恢复询问偶发消失；`mcp.e2e` 中恢复流程用例不再间歇失败。
+
 ### 新增（系统设置 · 模块管理）
 
 - **独立的系统设置管理页**：通过 shell 的 `settings.section` slot 注册「模块管理」页（`client/index.tsx`），出现在系统设置导航中，无需卸载插件。

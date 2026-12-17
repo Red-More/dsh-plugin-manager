@@ -25,7 +25,7 @@ import {
   type AgentGroup,
 } from '../agent-view.js'
 import type { Translate } from '../hooks.js'
-import { loadViewState, saveViewState } from '../view-state.js'
+import { loadViewState, normalizeInitialScope, saveViewState } from '../view-state.js'
 import { AgentRow } from './agent-card.js'
 import { Dialog } from './dialog.js'
 import { FilterRow, SearchBox } from './filters.js'
@@ -89,6 +89,18 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<ScopeFilter>(() => agentScopeOf(initialView.scope))
   const [status, setStatus] = useState<StatusFilter>(initialView.status)
+  /**
+   * Drop the stale default workspace-only filter when this workspace has no
+   * workspace-scoped cards, mirroring the skills and MCP tabs.
+   */
+  const scopeNormalized = useRef(false)
+  useEffect(() => {
+    if (scopeNormalized.current || payload === undefined) return
+    scopeNormalized.current = true
+    const hasWorkspaceRows = payload.cards.some((card) => card.category === 'workspace')
+    const next = normalizeInitialScope(agentScopeOf(scope), hasWorkspaceRows)
+    if (next !== scope) setScope(next)
+  }, [payload, scope])
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(initialView.collapsed)
   const [restoreOpen, setRestoreOpen] = useState(false)
 

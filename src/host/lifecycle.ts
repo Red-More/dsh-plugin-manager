@@ -102,6 +102,8 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
    * closed by construction.
    */
   let registrySnapshot = new Map<string, RegistryWorkspace>()
+  /** Serializes reconciliation passes so concurrent callers cannot interleave writes. */
+  let queue: Promise<void> = Promise.resolve()
 
   /** Resolve the registry to canonical keys. */
   const readRegistry = async (): Promise<Map<string, RegistryWorkspace>> => {
@@ -230,12 +232,16 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
   }
 
   return {
-    async run(): Promise<void> {
-      try {
-        await reconcile()
-      } catch (error) {
-        deps.warn(`skill-manager: lifecycle reconciliation failed: ${messageOf(error)}`)
-      }
+    run(): Promise<void> {
+      const pass = queue.then(async () => {
+        try {
+          await reconcile()
+        } catch (error) {
+          deps.warn(`skill-manager: lifecycle reconciliation failed: ${messageOf(error)}`)
+        }
+      })
+      queue = pass.then(() => undefined, () => undefined)
+      return pass
     },
 
     isPaused(workspaceRoot: string): boolean {

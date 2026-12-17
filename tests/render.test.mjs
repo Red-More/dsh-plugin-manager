@@ -11,6 +11,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import TestRenderer from 'react-test-renderer'
 import { SkillManagerPanel } from '../src/client/panel.js'
 import { SkillManagerPage } from '../src/client/page.js'
 import { EnablementSplit, applyCommand, rowActions, writesOf } from '../src/client/components/split-button.js'
@@ -35,6 +36,7 @@ import { DEFAULT_SETTINGS } from '../src/shared/settings.js'
 import { dictionaryFor, format } from '../src/client/hooks.js'
 import { zh, en } from '../src/client/i18n.js'
 import { CSS } from '../src/client/styles.js'
+import { DEFAULT_VIEW, normalizeInitialScope } from '../src/client/view-state.js'
 
 const tt = (key, values) => format(key, values, dictionaryFor('zh'))
 
@@ -1116,4 +1118,71 @@ test('module list entries are derived from the three real payload shapes', () =>
     ],
   })
   assert.deepEqual(agents, [{ key: 'global-dsh:reviewer', name: 'reviewer', description: 'R', enabled: true }])
+})
+
+test('a first visit starts on all sources so global skills are visible', () => {
+  // Regression: the default used to be the workspace bucket, which is empty
+  // for every workspace without workspace-scoped skills and made the panel
+  // look blank even though the host listed dozens of global skills.
+  assert.equal(DEFAULT_VIEW.scope, 'all')
+})
+
+test('a stale remembered workspace filter does not hide a catalog without workspace rows', () => {
+  assert.equal(normalizeInitialScope('workspace', false), 'all')
+  // A workspace that really has workspace rows keeps the remembered filter.
+  assert.equal(normalizeInitialScope('workspace', true), 'workspace')
+  assert.equal(normalizeInitialScope('global', true), 'global')
+  assert.equal(normalizeInitialScope('all', false), 'all')
+})
+
+test('a remembered workspace filter is normalized after the first payload loads', async () => {
+  const previous = { document: globalThis.document, window: globalThis.window, act: globalThis.IS_REACT_ACT_ENVIRONMENT, localStorage: globalThis.localStorage }
+  const target = { addEventListener() {}, removeEventListener() {} }
+  globalThis.document = { ...target, visibilityState: 'visible', documentElement: { lang: 'zh-CN' } }
+  globalThis.window = { ...target, innerHeight: 800, innerWidth: 1200 }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const memory = new Map([
+    ['dsh-plugin-manager:view.v1', JSON.stringify({ topTab: 'skills', scope: 'workspace', status: 'all', workspace: '/work/app', collapsed: {}, scrollTop: 0 })],
+  ])
+  globalThis.localStorage = {
+    getItem: (key) => memory.get(key) ?? null,
+    setItem: (key, value) => memory.set(key, String(value)),
+    removeItem: (key) => memory.delete(key),
+  }
+  const api = {
+    ...stubApi(),
+    // The catalog has global skills only; no workspace-scoped skills exist.
+    list: async () => payload(),
+  }
+  let renderer
+  try {
+    await TestRenderer.act(async () => {
+      renderer = TestRenderer.create(
+        createElement(SkillManagerPanel, {
+          api,
+          locale: 'zh-CN',
+          revision: 0,
+          onOpenDialog: () => {},
+          onPayload: () => {},
+          noticeEnabled: false,
+          previewLayering: 'squeeze',
+          onSilenceNotice: () => {},
+          onRestore: () => {},
+        }),
+      )
+    })
+    await TestRenderer.act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    const html = JSON.stringify(renderer.toJSON())
+    // The stale workspace filter was dropped and the global card is visible.
+    assert.ok(html.includes('alpha'))
+    assert.ok(html.includes('全局启用') || html.includes('当前工作区启用') || html.includes('全局禁用'))
+    // This test asserts the catalog is no longer hidden by the empty workspace bucket.
+    assert.ok(!html.includes('没有符合筛选条件的技能'))
+    await TestRenderer.act(async () => { renderer.unmount() })
+  } finally {
+    for (const [key, value] of [['document', previous.document], ['window', previous.window], ['IS_REACT_ACT_ENVIRONMENT', previous.act], ['localStorage', previous.localStorage]]) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
+  }
 })
