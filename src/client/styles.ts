@@ -412,6 +412,22 @@ export const CSS = `
 .dsm-agentNotes p{margin:0}
 .dsm-pre{max-height:46vh;overflow:auto;margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
 .dsm-agentWarnings{display:flex;flex-direction:column;gap:3px;min-width:0}
+
+/* module settings page (system settings.section) */
+.dsm-modulePage{--dsm-tool-h:24px;--dsm-stroke:var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:14px;min-width:0;padding:2px 0 8px;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family);font-size:13px;line-height:1.45}
+.dsm-moduleSection{min-width:0}
+.dsm-moduleHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.dsm-moduleTitleBlock{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 220px}
+.dsm-moduleRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dsm-switch{appearance:none;position:relative;width:38px;height:22px;padding:0;border-radius:11px;border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);cursor:pointer;flex:none;box-sizing:border-box}
+.dsm-switch[data-on="true"]{background:var(--dsw-alias-state-success-primary);border-color:transparent}
+.dsm-switch:disabled{opacity:.5;cursor:default}
+.dsm-switchKnob{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary));transition:transform .12s ease}
+.dsm-switch[data-on="true"] .dsm-switchKnob{transform:translateX(16px)}
+.dsm-moduleList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;max-height:240px;overflow-y:auto}
+.dsm-moduleItem{display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;min-width:0}
+.dsm-moduleItemName{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.dsm-moduleItemDesc{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary);font-size:12px}
 .dsm-agentWarningsTitle{font-weight:600}
 .dsm-agentWarningsList{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
 `

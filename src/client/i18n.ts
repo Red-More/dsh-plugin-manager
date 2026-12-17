@@ -26,6 +26,7 @@ export type MessageKey =
   | 'tab.empty.mcp'
   | 'tab.empty.agents'
   | 'tab.emptyHint'
+  | 'tab.disabledHint'
   // search and filters
   | 'search.placeholder'
   | 'search.label'
@@ -289,6 +290,33 @@ export type MessageKey =
   | 'agents.stats.line'
   | 'agents.emptyFiltered'
   | 'agents.bodySizeHint'
+  | 'modules.section'
+  | 'modules.title'
+  | 'modules.hint'
+  | 'modules.mcp'
+  | 'modules.agents'
+  | 'modules.skills'
+  | 'modules.mcpHint'
+  | 'modules.agentsHint'
+  | 'modules.skillsHint'
+  | 'modules.enabled'
+  | 'modules.disabled'
+  | 'modules.toggleOn'
+  | 'modules.toggleOff'
+  | 'modules.manage'
+  | 'modules.openPanel'
+  | 'modules.loading'
+  | 'modules.loadFailed'
+  | 'modules.saveFailed'
+  | 'modules.status.enabled'
+  | 'modules.status.disabled'
+  | 'modules.moduleDisabledHint'
+  | 'modules.mcpEmpty'
+  | 'modules.agentsEmpty'
+  | 'modules.skillsEmpty'
+  | 'modules.columns.name'
+  | 'modules.columns.status'
+  | 'modules.columns.action'
   // ---- MCP module --------------------------------------------------------
   | 'mcp.title'
   | 'mcp.add'
@@ -486,6 +514,7 @@ export const zh: Dictionary = {
   'tab.empty.mcp': 'MCP 服务器请在「设置 → MCP」中管理',
   'tab.empty.agents': '智能体请在会话的预设中管理',
   'tab.emptyHint': '该入口暂无可管理的内容。',
+  'tab.disabledHint': '该模块已在「设置 → 模块管理」中关闭',
 
   'search.placeholder': '搜索名称或描述',
   'search.label': '搜索技能',
@@ -927,6 +956,33 @@ export const zh: Dictionary = {
   'agents.stats.line': '子智能体总数 {total} · 已启用 {enabled} · 已禁用 {disabled}',
   'agents.emptyFiltered': '没有符合条件的子智能体',
   'agents.bodySizeHint': '正文只在角色被委派时注入子智能体，消耗的是子会话的上下文',
+  'modules.section': '模块管理',
+  'modules.title': '模块管理',
+  'modules.hint': '在这里单独启用或关闭 MCP、子智能体和技能模块，无需卸载整个插件；关闭只停用该模块，已保存的配置会保留。',
+  'modules.mcp': 'MCP 管理',
+  'modules.agents': '子智能体预设管理',
+  'modules.skills': 'Skill 管理',
+  'modules.mcpHint': '管理 MCP 服务器及其在全局/当前工作区的启用状态。',
+  'modules.agentsHint': '管理子智能体预设卡片及其在全局/当前工作区的启用状态。',
+  'modules.skillsHint': '管理技能及其在全局/当前工作区的启用状态。',
+  'modules.enabled': '已启用',
+  'modules.disabled': '已关闭',
+  'modules.toggleOn': '启用模块',
+  'modules.toggleOff': '关闭模块',
+  'modules.manage': '管理',
+  'modules.openPanel': '打开完整管理页',
+  'modules.loading': '加载中…',
+  'modules.loadFailed': '读取失败：{error}',
+  'modules.saveFailed': '保存失败：{error}',
+  'modules.status.enabled': '已启用',
+  'modules.status.disabled': '已禁用',
+  'modules.moduleDisabledHint': '该模块当前在设置中已关闭，重新启用后才会加载数据并生效。',
+  'modules.mcpEmpty': '还没有 MCP 服务器',
+  'modules.agentsEmpty': '还没有子智能体',
+  'modules.skillsEmpty': '还没有技能',
+  'modules.columns.name': '名称',
+  'modules.columns.status': '状态',
+  'modules.columns.action': '操作',
 
 }
 
@@ -947,6 +1003,7 @@ export const en: Dictionary = {
   'tab.empty.mcp': 'Manage MCP servers in Settings → MCP',
   'tab.empty.agents': 'Manage agents in the session preset',
   'tab.emptyHint': 'This entry has nothing to manage yet.',
+  'tab.disabledHint': 'This module is switched off in Settings → Modules',
 
   'search.placeholder': 'Search name or description',
   'search.label': 'Search skills',
@@ -1387,6 +1444,33 @@ export const en: Dictionary = {
   'agents.stats.line': 'Subagents total {total} · enabled {enabled} · disabled {disabled}',
   'agents.emptyFiltered': 'No subagents match the filters',
   'agents.bodySizeHint': 'The body is injected only when the role is delegated, costing the child session context',
+  'modules.section': 'Modules',
+  'modules.title': 'Module management',
+  'modules.hint': 'Enable or disable the MCP, subagent and skill modules individually without uninstalling the plugin. Disabling only stops that module; saved configuration is kept.',
+  'modules.mcp': 'MCP management',
+  'modules.agents': 'Subagent preset management',
+  'modules.skills': 'Skill management',
+  'modules.mcpHint': 'Manage MCP servers and their global/workspace enablement.',
+  'modules.agentsHint': 'Manage subagent preset cards and their global/workspace enablement.',
+  'modules.skillsHint': 'Manage skills and their global/workspace enablement.',
+  'modules.enabled': 'Enabled',
+  'modules.disabled': 'Disabled',
+  'modules.toggleOn': 'Enable module',
+  'modules.toggleOff': 'Disable module',
+  'modules.manage': 'Manage',
+  'modules.openPanel': 'Open full manager',
+  'modules.loading': 'Loading…',
+  'modules.loadFailed': 'Failed to load: {error}',
+  'modules.saveFailed': 'Failed to save: {error}',
+  'modules.status.enabled': 'Enabled',
+  'modules.status.disabled': 'Disabled',
+  'modules.moduleDisabledHint': 'This module is disabled in settings. Re-enable it to load data and take effect.',
+  'modules.mcpEmpty': 'No MCP servers yet',
+  'modules.agentsEmpty': 'No subagents yet',
+  'modules.skillsEmpty': 'No skills yet',
+  'modules.columns.name': 'Name',
+  'modules.columns.status': 'Status',
+  'modules.columns.action': 'Action',
 
 }
 

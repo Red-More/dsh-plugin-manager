@@ -41,6 +41,8 @@ export interface McpCatalogDeps {
   readonly restorable: (workspaceRoot: string) => RestorableInfo | null
   /** The workspace rows for the picker, mirroring the skills tab. */
   readonly workspaces: (activeRoot: string) => Promise<WorkspaceEntry[]>
+  /** Whether the MCP module is switched on in settings. */
+  readonly enabled?: (() => boolean) | undefined
 }
 
 /** The catalog builder bound to one host context. */
@@ -112,6 +114,19 @@ export function rowsByScope(rows: readonly McpRow[]): Record<McpScope, McpRow[]>
 export function createMcpCatalog(deps: McpCatalogDeps): McpCatalog {
   const build = async (workspaceRoot: string): Promise<McpListPayload> => {
     const warnings: string[] = []
+    // A module switched off in settings still answers the route (the settings
+    // page may call it), but exposes no servers so nothing can be acted on.
+    if (deps.enabled !== undefined && !deps.enabled()) {
+      return {
+        available: false,
+        workspace: workspaceRoot,
+        workspaces: await deps.workspaces(workspaceRoot),
+        stats: { total: 0, enabled: 0, disabled: 0 },
+        groups: [],
+        warnings: ['the MCP module is disabled in settings'],
+        restorable: null,
+      }
+    }
     // Override keys are canonical, so a workspace reached through a symlink reads
     // and writes the same records as its target.
     const scope = await canonicalWorkspaceRoot(workspaceRoot)

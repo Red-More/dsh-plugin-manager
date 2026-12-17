@@ -27,6 +27,7 @@ import {
   type InstallDefaultPatch,
   type InstallHome,
   type InstallMode,
+  type ModuleId,
   type PreviewLayering,
   type Settings,
   type SettingsPatch,
@@ -104,6 +105,8 @@ export interface SettingsFormProps {
   readonly onChange: (patch: SettingsPatch) => void
   /** The cleanup section, rendered before the storage hint. */
   readonly cleanup?: ReactNode
+  /** Open the full module-management page (optional). */
+  readonly onManageModules?: (() => void) | undefined
 }
 
 /** Props for the retention-days field. */
@@ -225,6 +228,8 @@ function InstallDefaultFields({ target, current, busy, tt, onChange }: InstallDe
 export function SettingsForm(props: SettingsFormProps): ReactNode {
   const { settings, busy, error, tt } = props
   const copy = RULE_COPY[settings.workspaceRule]
+  const moduleTitle = (id: ModuleId): MessageKey =>
+    id === 'mcp' ? 'modules.mcp' : id === 'agents' ? 'modules.agents' : 'modules.skills'
 
   return (
     <>
@@ -344,6 +349,53 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
       </section>
 
       {props.cleanup}
+
+      <section className="dsm-settingsSection">
+        <h4 className="dsm-settingsTitle">{tt('modules.section')}</h4>
+        <p className="dsm-hint">{tt('modules.hint')}</p>
+        {(['mcp', 'agents', 'skills'] as const).map((id) => {
+          const on = settings.modules?.[id] !== false
+          return (
+            <div key={id} className="dsm-moduleRow">
+              <span className="dsm-label">{tt(moduleTitle(id))}</span>
+              <span className="dsm-spacer" />
+              <button
+                type="button"
+                className="dsm-tabBtn"
+                data-active={on ? 'true' : undefined}
+                aria-pressed={on}
+                disabled={busy}
+                onClick={() =>
+                  props.onChange({
+                    modules: id === 'mcp' ? { mcp: true } : id === 'agents' ? { agents: true } : { skills: true },
+                  })
+                }
+              >
+                {tt('modules.enabled')}
+              </button>
+              <button
+                type="button"
+                className="dsm-tabBtn"
+                data-active={on ? undefined : 'true'}
+                aria-pressed={!on}
+                disabled={busy}
+                onClick={() =>
+                  props.onChange({
+                    modules: id === 'mcp' ? { mcp: false } : id === 'agents' ? { agents: false } : { skills: false },
+                  })
+                }
+              >
+                {tt('modules.disabled')}
+              </button>
+            </div>
+          )
+        })}
+        {props.onManageModules === undefined ? null : (
+          <button type="button" className="dsm-btn dsm-btnSm" onClick={props.onManageModules}>
+            {tt('modules.manage')}
+          </button>
+        )}
+      </section>
 
       <section className="dsm-settingsSection">
         <h4 className="dsm-settingsTitle">{tt('settings.install')}</h4>

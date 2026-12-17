@@ -72,6 +72,8 @@ export interface OverrideProviderOptions {
   readonly paused: (workspaceRoot: string) => boolean
   /** Await the store's initial load before the first lookup. */
   readonly ready: Promise<void>
+  /** Whether the skills module is switched on in settings. */
+  readonly enabled?: (() => boolean) | undefined
   readonly warn: (message: string) => void
 }
 
@@ -229,6 +231,7 @@ export function registerOverrideProvider(
     name: OVERRIDE_PROVIDER_NAME,
 
     async list(lookup) {
+      if (options.enabled !== undefined && !options.enabled()) return []
       const cwd = lookup.cwd
       // No workspace means no workspace overrides; stay silent rather than throw.
       if (typeof cwd !== 'string' || cwd === '') return []
@@ -265,6 +268,7 @@ export function registerOverrideProvider(
     },
 
     async get(candidate) {
+      if (options.enabled !== undefined && !options.enabled()) return undefined
       const locator = candidate.locator
       if (!isOverrideLocator(locator)) return undefined
       // A workspace override of "off" has no body to serve.

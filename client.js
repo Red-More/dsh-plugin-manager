@@ -384,6 +384,7 @@ var zh = {
   "tab.empty.mcp": "MCP \u670D\u52A1\u5668\u8BF7\u5728\u300C\u8BBE\u7F6E \u2192 MCP\u300D\u4E2D\u7BA1\u7406",
   "tab.empty.agents": "\u667A\u80FD\u4F53\u8BF7\u5728\u4F1A\u8BDD\u7684\u9884\u8BBE\u4E2D\u7BA1\u7406",
   "tab.emptyHint": "\u8BE5\u5165\u53E3\u6682\u65E0\u53EF\u7BA1\u7406\u7684\u5185\u5BB9\u3002",
+  "tab.disabledHint": "\u8BE5\u6A21\u5757\u5DF2\u5728\u300C\u8BBE\u7F6E \u2192 \u6A21\u5757\u7BA1\u7406\u300D\u4E2D\u5173\u95ED",
   "search.placeholder": "\u641C\u7D22\u540D\u79F0\u6216\u63CF\u8FF0",
   "search.label": "\u641C\u7D22\u6280\u80FD",
   "search.clear": "\u6E05\u7A7A\u641C\u7D22",
@@ -813,7 +814,34 @@ var zh = {
   "agents.title": "\u5B50\u667A\u80FD\u4F53",
   "agents.stats.line": "\u5B50\u667A\u80FD\u4F53\u603B\u6570 {total} \xB7 \u5DF2\u542F\u7528 {enabled} \xB7 \u5DF2\u7981\u7528 {disabled}",
   "agents.emptyFiltered": "\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u5B50\u667A\u80FD\u4F53",
-  "agents.bodySizeHint": "\u6B63\u6587\u53EA\u5728\u89D2\u8272\u88AB\u59D4\u6D3E\u65F6\u6CE8\u5165\u5B50\u667A\u80FD\u4F53\uFF0C\u6D88\u8017\u7684\u662F\u5B50\u4F1A\u8BDD\u7684\u4E0A\u4E0B\u6587"
+  "agents.bodySizeHint": "\u6B63\u6587\u53EA\u5728\u89D2\u8272\u88AB\u59D4\u6D3E\u65F6\u6CE8\u5165\u5B50\u667A\u80FD\u4F53\uFF0C\u6D88\u8017\u7684\u662F\u5B50\u4F1A\u8BDD\u7684\u4E0A\u4E0B\u6587",
+  "modules.section": "\u6A21\u5757\u7BA1\u7406",
+  "modules.title": "\u6A21\u5757\u7BA1\u7406",
+  "modules.hint": "\u5728\u8FD9\u91CC\u5355\u72EC\u542F\u7528\u6216\u5173\u95ED MCP\u3001\u5B50\u667A\u80FD\u4F53\u548C\u6280\u80FD\u6A21\u5757\uFF0C\u65E0\u9700\u5378\u8F7D\u6574\u4E2A\u63D2\u4EF6\uFF1B\u5173\u95ED\u53EA\u505C\u7528\u8BE5\u6A21\u5757\uFF0C\u5DF2\u4FDD\u5B58\u7684\u914D\u7F6E\u4F1A\u4FDD\u7559\u3002",
+  "modules.mcp": "MCP \u7BA1\u7406",
+  "modules.agents": "\u5B50\u667A\u80FD\u4F53\u9884\u8BBE\u7BA1\u7406",
+  "modules.skills": "Skill \u7BA1\u7406",
+  "modules.mcpHint": "\u7BA1\u7406 MCP \u670D\u52A1\u5668\u53CA\u5176\u5728\u5168\u5C40/\u5F53\u524D\u5DE5\u4F5C\u533A\u7684\u542F\u7528\u72B6\u6001\u3002",
+  "modules.agentsHint": "\u7BA1\u7406\u5B50\u667A\u80FD\u4F53\u9884\u8BBE\u5361\u7247\u53CA\u5176\u5728\u5168\u5C40/\u5F53\u524D\u5DE5\u4F5C\u533A\u7684\u542F\u7528\u72B6\u6001\u3002",
+  "modules.skillsHint": "\u7BA1\u7406\u6280\u80FD\u53CA\u5176\u5728\u5168\u5C40/\u5F53\u524D\u5DE5\u4F5C\u533A\u7684\u542F\u7528\u72B6\u6001\u3002",
+  "modules.enabled": "\u5DF2\u542F\u7528",
+  "modules.disabled": "\u5DF2\u5173\u95ED",
+  "modules.toggleOn": "\u542F\u7528\u6A21\u5757",
+  "modules.toggleOff": "\u5173\u95ED\u6A21\u5757",
+  "modules.manage": "\u7BA1\u7406",
+  "modules.openPanel": "\u6253\u5F00\u5B8C\u6574\u7BA1\u7406\u9875",
+  "modules.loading": "\u52A0\u8F7D\u4E2D\u2026",
+  "modules.loadFailed": "\u8BFB\u53D6\u5931\u8D25\uFF1A{error}",
+  "modules.saveFailed": "\u4FDD\u5B58\u5931\u8D25\uFF1A{error}",
+  "modules.status.enabled": "\u5DF2\u542F\u7528",
+  "modules.status.disabled": "\u5DF2\u7981\u7528",
+  "modules.moduleDisabledHint": "\u8BE5\u6A21\u5757\u5F53\u524D\u5728\u8BBE\u7F6E\u4E2D\u5DF2\u5173\u95ED\uFF0C\u91CD\u65B0\u542F\u7528\u540E\u624D\u4F1A\u52A0\u8F7D\u6570\u636E\u5E76\u751F\u6548\u3002",
+  "modules.mcpEmpty": "\u8FD8\u6CA1\u6709 MCP \u670D\u52A1\u5668",
+  "modules.agentsEmpty": "\u8FD8\u6CA1\u6709\u5B50\u667A\u80FD\u4F53",
+  "modules.skillsEmpty": "\u8FD8\u6CA1\u6709\u6280\u80FD",
+  "modules.columns.name": "\u540D\u79F0",
+  "modules.columns.status": "\u72B6\u6001",
+  "modules.columns.action": "\u64CD\u4F5C"
 };
 var en = {
   "entry.label": "Skill manager",
@@ -830,6 +858,7 @@ var en = {
   "tab.empty.mcp": "Manage MCP servers in Settings \u2192 MCP",
   "tab.empty.agents": "Manage agents in the session preset",
   "tab.emptyHint": "This entry has nothing to manage yet.",
+  "tab.disabledHint": "This module is switched off in Settings \u2192 Modules",
   "search.placeholder": "Search name or description",
   "search.label": "Search skills",
   "search.clear": "Clear search",
@@ -1259,7 +1288,34 @@ var en = {
   "agents.title": "Subagents",
   "agents.stats.line": "Subagents total {total} \xB7 enabled {enabled} \xB7 disabled {disabled}",
   "agents.emptyFiltered": "No subagents match the filters",
-  "agents.bodySizeHint": "The body is injected only when the role is delegated, costing the child session context"
+  "agents.bodySizeHint": "The body is injected only when the role is delegated, costing the child session context",
+  "modules.section": "Modules",
+  "modules.title": "Module management",
+  "modules.hint": "Enable or disable the MCP, subagent and skill modules individually without uninstalling the plugin. Disabling only stops that module; saved configuration is kept.",
+  "modules.mcp": "MCP management",
+  "modules.agents": "Subagent preset management",
+  "modules.skills": "Skill management",
+  "modules.mcpHint": "Manage MCP servers and their global/workspace enablement.",
+  "modules.agentsHint": "Manage subagent preset cards and their global/workspace enablement.",
+  "modules.skillsHint": "Manage skills and their global/workspace enablement.",
+  "modules.enabled": "Enabled",
+  "modules.disabled": "Disabled",
+  "modules.toggleOn": "Enable module",
+  "modules.toggleOff": "Disable module",
+  "modules.manage": "Manage",
+  "modules.openPanel": "Open full manager",
+  "modules.loading": "Loading\u2026",
+  "modules.loadFailed": "Failed to load: {error}",
+  "modules.saveFailed": "Failed to save: {error}",
+  "modules.status.enabled": "Enabled",
+  "modules.status.disabled": "Disabled",
+  "modules.moduleDisabledHint": "This module is disabled in settings. Re-enable it to load data and take effect.",
+  "modules.mcpEmpty": "No MCP servers yet",
+  "modules.agentsEmpty": "No subagents yet",
+  "modules.skillsEmpty": "No skills yet",
+  "modules.columns.name": "Name",
+  "modules.columns.status": "Status",
+  "modules.columns.action": "Action"
 };
 function format(key, values, dictionary) {
   const template = dictionary[key];
@@ -1289,6 +1345,7 @@ var WORKSPACE_RULES = ["registry-first", "latest-session"];
 var INSTALL_HOMES = ["dsh", "agents"];
 var INSTALL_MODES = ["copy", "link"];
 var PREVIEW_LAYERINGS = ["squeeze", "overlay"];
+var MODULE_IDS = ["mcp", "agents", "skills"];
 var RETENTION_DAYS_MIN = 1;
 var RETENTION_DAYS_MAX = 365;
 var RETENTION_PRESETS = [7, 30, 60];
@@ -1306,7 +1363,10 @@ var DEFAULT_SETTINGS = {
   // Squeezing is the default because it keeps the list fully usable beside the
   // preview; an overlay is the deliberate choice for someone who wants the list
   // untouched and reads the preview as a temporary look.
-  preview: { layering: "squeeze" }
+  preview: { layering: "squeeze" },
+  // All three modules start enabled; a user can switch any one off in Settings
+  // without uninstalling the whole plugin.
+  modules: { mcp: true, agents: true, skills: true }
 };
 function mergeSettings(base, patch) {
   return {
@@ -1317,7 +1377,8 @@ function mergeSettings(base, patch) {
       global: { ...base.install.global, ...patch.install?.global },
       workspace: { ...base.install.workspace, ...patch.install?.workspace }
     },
-    preview: { ...base.preview, ...patch.preview }
+    preview: { ...base.preview, ...patch.preview },
+    modules: { ...base.modules, ...patch.modules }
   };
 }
 function installDefaultFor(settings, target) {
@@ -3915,6 +3976,7 @@ function InstallDefaultFields({ target, current, busy, tt, onChange }) {
 function SettingsForm(props) {
   const { settings, busy, error, tt } = props;
   const copy = RULE_COPY[settings.workspaceRule];
+  const moduleTitle = (id) => id === "mcp" ? "modules.mcp" : id === "agents" ? "modules.agents" : "modules.skills";
   return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(import_jsx_runtime14.Fragment, { children: [
     error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }),
     /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("section", { className: "dsm-settingsSection", children: [
@@ -4029,6 +4091,46 @@ function SettingsForm(props) {
       /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("p", { className: "dsm-hint", children: tt("settings.retention.forever") })
     ] }),
     props.cleanup,
+    /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("section", { className: "dsm-settingsSection", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("h4", { className: "dsm-settingsTitle", children: tt("modules.section") }),
+      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("p", { className: "dsm-hint", children: tt("modules.hint") }),
+      ["mcp", "agents", "skills"].map((id) => {
+        const on = settings.modules?.[id] !== false;
+        return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: "dsm-moduleRow", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "dsm-label", children: tt(moduleTitle(id)) }),
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: "dsm-spacer" }),
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "dsm-tabBtn",
+              "data-active": on ? "true" : void 0,
+              "aria-pressed": on,
+              disabled: busy,
+              onClick: () => props.onChange({
+                modules: id === "mcp" ? { mcp: true } : id === "agents" ? { agents: true } : { skills: true }
+              }),
+              children: tt("modules.enabled")
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+            "button",
+            {
+              type: "button",
+              className: "dsm-tabBtn",
+              "data-active": on ? void 0 : "true",
+              "aria-pressed": !on,
+              disabled: busy,
+              onClick: () => props.onChange({
+                modules: id === "mcp" ? { mcp: false } : id === "agents" ? { agents: false } : { skills: false }
+              }),
+              children: tt("modules.disabled")
+            }
+          )
+        ] }, id);
+      }),
+      props.onManageModules === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("button", { type: "button", className: "dsm-btn dsm-btnSm", onClick: props.onManageModules, children: tt("modules.manage") })
+    ] }),
     /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("section", { className: "dsm-settingsSection", children: [
       /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("h4", { className: "dsm-settingsTitle", children: tt("settings.install") }),
       /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("p", { className: "dsm-hint", children: tt("settings.installHint") }),
@@ -6697,7 +6799,7 @@ var TOP_TABS2 = [
   { id: "skills", labelKey: "tab.skills" },
   { id: "agents", labelKey: "tab.agents" }
 ];
-function TopNav({ active, tt, onChange }) {
+function TopNav({ active, tt, onChange, disabled }) {
   return /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("div", { className: "dsm-segments", role: "tablist", "aria-label": tt("tab.skills"), children: TOP_TABS2.map((tab) => /* @__PURE__ */ (0, import_jsx_runtime26.jsx)(
     "button",
     {
@@ -6707,6 +6809,8 @@ function TopNav({ active, tt, onChange }) {
       "data-active": active === tab.id ? "true" : void 0,
       "aria-selected": active === tab.id,
       tabIndex: active === tab.id ? 0 : -1,
+      disabled: disabled?.includes(tab.id) === true,
+      title: disabled?.includes(tab.id) === true ? tt("tab.disabledHint") : void 0,
       onClick: () => onChange(tab.id),
       children: tt(tab.labelKey)
     },
@@ -6719,6 +6823,17 @@ function TabPlaceholder({ tab, tt }) {
     /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: "dsm-emptyTitle", children: tt(titleKey) }),
     /* @__PURE__ */ (0, import_jsx_runtime26.jsx)("span", { className: "dsm-emptyHint", children: tt("tab.emptyHint") })
   ] });
+}
+
+// src/client/panel-nav.ts
+var pending;
+function requestPanelTab(tab) {
+  pending = tab;
+}
+function consumePanelTab() {
+  const tab = pending;
+  pending = void 0;
+  return tab;
 }
 
 // src/client/workspace-sync.ts
@@ -6742,7 +6857,7 @@ function SkillManagerPanel(props) {
   const [loading, setLoading] = (0, import_react17.useState)(true);
   const [error, setError] = (0, import_react17.useState)(void 0);
   const [initialView] = (0, import_react17.useState)(() => loadViewState());
-  const [topTab, setTopTab] = (0, import_react17.useState)(initialView.topTab);
+  const [topTab, setTopTab] = (0, import_react17.useState)(() => consumePanelTab() ?? initialView.topTab);
   const [query, setQuery] = (0, import_react17.useState)("");
   const [scope, setScope] = (0, import_react17.useState)(initialView.scope);
   const [status, setStatus] = (0, import_react17.useState)(initialView.status);
@@ -7014,7 +7129,7 @@ function SkillManagerPanel(props) {
   }
   return /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { className: "dsm-root", children: [
     /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { className: "dsm-topbar", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime27.jsx)(TopNav, { active: topTab, tt, onChange: setTopTab }),
+      /* @__PURE__ */ (0, import_jsx_runtime27.jsx)(TopNav, { active: topTab, tt, onChange: setTopTab, disabled: props.disabledTabs }),
       /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { className: "dsm-spacer" }),
       /* @__PURE__ */ (0, import_jsx_runtime27.jsx)(
         "select",
@@ -7530,6 +7645,22 @@ var CSS = `
 .dsm-agentNotes p{margin:0}
 .dsm-pre{max-height:46vh;overflow:auto;margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
 .dsm-agentWarnings{display:flex;flex-direction:column;gap:3px;min-width:0}
+
+/* module settings page (system settings.section) */
+.dsm-modulePage{--dsm-tool-h:24px;--dsm-stroke:var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:14px;min-width:0;padding:2px 0 8px;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family);font-size:13px;line-height:1.45}
+.dsm-moduleSection{min-width:0}
+.dsm-moduleHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.dsm-moduleTitleBlock{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 220px}
+.dsm-moduleRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dsm-switch{appearance:none;position:relative;width:38px;height:22px;padding:0;border-radius:11px;border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);cursor:pointer;flex:none;box-sizing:border-box}
+.dsm-switch[data-on="true"]{background:var(--dsw-alias-state-success-primary);border-color:transparent}
+.dsm-switch:disabled{opacity:.5;cursor:default}
+.dsm-switchKnob{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary));transition:transform .12s ease}
+.dsm-switch[data-on="true"] .dsm-switchKnob{transform:translateX(16px)}
+.dsm-moduleList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;max-height:240px;overflow-y:auto}
+.dsm-moduleItem{display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;min-width:0}
+.dsm-moduleItemName{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.dsm-moduleItemDesc{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary);font-size:12px}
 .dsm-agentWarningsTitle{font-weight:600}
 .dsm-agentWarningsList{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
 `;
@@ -7641,6 +7772,11 @@ function SkillManagerPage({ api, locale }) {
         onSilenceNotice: () => saveSettings({ notices: { workspaceDisable: false } }),
         onRestore: answerRestore,
         previewLayering: settings?.preview.layering ?? DEFAULT_SETTINGS.preview.layering,
+        disabledTabs: [
+          ...settings?.modules.mcp === false ? ["mcp"] : [],
+          ...settings?.modules.agents === false ? ["agents"] : [],
+          ...settings?.modules.skills === false ? ["skills"] : []
+        ],
         mcpContent,
         agentContent,
         onTabChange: setTopTab
@@ -7728,10 +7864,206 @@ function SkillManagerPage({ api, locale }) {
   ] });
 }
 
-// src/client/index.tsx
+// src/client/components/module-settings.tsx
+var import_react19 = require("react");
 var import_jsx_runtime29 = require("react/jsx-runtime");
+var EMPTY_MODULE_LIST = { loading: true, error: void 0, entries: [] };
+function moduleCopy(id, tt) {
+  if (id === "mcp") return { title: tt("modules.mcp"), hint: tt("modules.mcpHint") };
+  if (id === "agents") return { title: tt("modules.agents"), hint: tt("modules.agentsHint") };
+  return { title: tt("modules.skills"), hint: tt("modules.skillsHint") };
+}
+function emptyCopy(id, tt) {
+  if (id === "mcp") return tt("modules.mcpEmpty");
+  if (id === "agents") return tt("modules.agentsEmpty");
+  return tt("modules.skillsEmpty");
+}
+function entriesFromSkills(payload) {
+  return payload.groups.flatMap(
+    (group) => group.skills.map((skill) => ({
+      key: `${group.source}:${skill.name}`,
+      name: skill.name,
+      description: skill.description,
+      enabled: skill.effectiveEnabled
+    }))
+  );
+}
+function entriesFromMcp(payload) {
+  return payload.groups.flatMap(
+    (group) => group.servers.map((row) => ({
+      key: `${group.scope}:${row.name}`,
+      name: row.name,
+      description: row.description,
+      enabled: row.effectiveEnabled
+    }))
+  );
+}
+function entriesFromAgents(payload) {
+  return payload.cards.filter((card) => card.shadowedBy === null).map((card) => ({
+    key: `${card.source}:${card.name}`,
+    name: card.name,
+    description: card.description,
+    enabled: card.effectiveEnabled ?? card.globalEnabled ?? !card.disabled
+  }));
+}
+function ModuleSettingsView(props) {
+  const { settings, lists, busy, error, tt } = props;
+  return /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)(import_jsx_runtime29.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("style", { children: CSS }),
+    /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { className: "dsm-modulePage", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("p", { className: "dsm-hint", children: tt("modules.hint") }),
+      error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }),
+      settings === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("p", { className: "dsm-hint", children: tt("modules.loading") }) : MODULE_IDS.map((id) => {
+        const on = settings.modules[id] !== false;
+        const copy = moduleCopy(id, tt);
+        const list = lists[id];
+        return /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("section", { className: "dsm-settingsSection dsm-moduleSection", "data-module": id, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { className: "dsm-moduleHead", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("div", { className: "dsm-moduleTitleBlock", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("h4", { className: "dsm-settingsTitle", children: copy.title }),
+              /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("p", { className: "dsm-hint", children: copy.hint })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsm-spacer" }),
+            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
+              "span",
+              {
+                className: "dsm-statusPill",
+                "data-on": on ? "true" : void 0,
+                children: on ? tt("modules.status.enabled") : tt("modules.status.disabled")
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
+              "button",
+              {
+                type: "button",
+                role: "switch",
+                "aria-checked": on,
+                "aria-label": `${copy.title} \xB7 ${on ? tt("modules.toggleOff") : tt("modules.toggleOn")}`,
+                title: on ? tt("modules.toggleOff") : tt("modules.toggleOn"),
+                className: "dsm-switch",
+                "data-on": on ? "true" : void 0,
+                disabled: busy === id,
+                onClick: () => props.onToggle(id, !on),
+                children: /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsm-switchKnob", "aria-hidden": "true" })
+              }
+            ),
+            props.onOpenPanel === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "dsm-btn dsm-btnSm",
+                title: tt("modules.openPanel"),
+                onClick: () => props.onOpenPanel?.(id),
+                children: tt("modules.manage")
+              }
+            )
+          ] }),
+          !on ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("p", { className: "dsm-hint", children: tt("modules.moduleDisabledHint") }) : list.loading ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("p", { className: "dsm-hint", children: tt("modules.loading") }) : list.error !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: tt("modules.loadFailed", { error: list.error }) }) : list.entries.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("p", { className: "dsm-hint", children: emptyCopy(id, tt) }) : /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("ul", { className: "dsm-moduleList", children: list.entries.map((entry) => /* @__PURE__ */ (0, import_jsx_runtime29.jsxs)("li", { className: "dsm-moduleItem", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsm-moduleItemName", title: entry.name, children: entry.name }),
+            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsm-moduleItemDesc", title: entry.description, children: entry.description }),
+            /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { className: "dsm-statusPill", "data-on": entry.enabled ? "true" : void 0, children: entry.enabled ? tt("modules.status.enabled") : tt("modules.status.disabled") })
+          ] }, entry.key)) })
+        ] }, id);
+      })
+    ] })
+  ] });
+}
+function ModuleSettingsPage({ api, mcpApi, tt, workspace, onOpenPanel }) {
+  const [settings, setSettings] = (0, import_react19.useState)(void 0);
+  const [error, setError] = (0, import_react19.useState)(void 0);
+  const [busy, setBusy] = (0, import_react19.useState)(null);
+  const [lists, setLists] = (0, import_react19.useState)({
+    mcp: EMPTY_MODULE_LIST,
+    agents: EMPTY_MODULE_LIST,
+    skills: EMPTY_MODULE_LIST
+  });
+  (0, import_react19.useEffect)(() => {
+    let alive = true;
+    api.settings().then((next) => {
+      if (alive) setSettings(next);
+    }).catch((caught) => {
+      if (alive) {
+        setError(tt("modules.loadFailed", { error: caught instanceof Error ? caught.message : String(caught) }));
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, tt]);
+  const loadList = (0, import_react19.useCallback)(
+    (id) => {
+      setLists((current) => ({ ...current, [id]: { ...current[id], loading: true, error: void 0 } }));
+      const fail = (caught) => {
+        setLists((current) => ({
+          ...current,
+          [id]: {
+            loading: false,
+            error: caught instanceof Error ? caught.message : String(caught),
+            entries: []
+          }
+        }));
+      };
+      const done = (entries) => {
+        setLists((current) => ({ ...current, [id]: { loading: false, error: void 0, entries } }));
+      };
+      if (id === "skills") {
+        api.list(workspace).then((payload) => done(entriesFromSkills(payload))).catch(fail);
+      } else if (id === "mcp") {
+        mcpApi.list(workspace).then((payload) => done(entriesFromMcp(payload))).catch(fail);
+      } else {
+        api.agents(workspace).then((payload) => done(entriesFromAgents(payload))).catch(fail);
+      }
+    },
+    [api, mcpApi, workspace]
+  );
+  (0, import_react19.useEffect)(() => {
+    if (settings === void 0) return;
+    for (const id of MODULE_IDS) {
+      if (settings.modules[id]) loadList(id);
+    }
+  }, [settings, loadList]);
+  const toggle = (0, import_react19.useCallback)(
+    (id, enabled) => {
+      if (settings === void 0) return;
+      const previous = settings;
+      const patch = {
+        modules: id === "mcp" ? { mcp: enabled } : id === "agents" ? { agents: enabled } : { skills: enabled }
+      };
+      setSettings(mergeSettings(settings, patch));
+      setBusy(id);
+      setError(void 0);
+      api.saveSettings(patch).then((saved) => {
+        setSettings(saved);
+        if (enabled) loadList(id);
+        else {
+          setLists((current) => ({ ...current, [id]: { loading: false, error: void 0, entries: [] } }));
+        }
+      }).catch((caught) => {
+        setSettings(previous);
+        setError(tt("modules.saveFailed", { error: caught instanceof Error ? caught.message : String(caught) }));
+      }).finally(() => setBusy(null));
+    },
+    [api, loadList, settings, tt]
+  );
+  return /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(
+    ModuleSettingsView,
+    {
+      settings,
+      lists,
+      busy,
+      error,
+      tt,
+      onToggle: toggle,
+      onOpenPanel
+    }
+  );
+}
+
+// src/client/index.tsx
+var import_jsx_runtime30 = require("react/jsx-runtime");
 var PANEL_ID = "skill-manager";
 var PANEL_ORDER = 40;
+var SETTINGS_SECTION_ID = "dsh-plugin-manager-modules";
 var NS = "dsh-plugin-manager";
 var inject = ["slots", "locale", "layout"];
 function activeLocale(ctx) {
@@ -7765,6 +8097,7 @@ function safeEffect(ctx, body, label) {
 }
 function apply(ctx) {
   const api = createApi();
+  const mcpApi = createMcpApi();
   safeEffect(
     ctx,
     () => {
@@ -7782,10 +8115,27 @@ function apply(ctx) {
   const openPanel = () => {
     layoutFace(ctx)?.selectPanel(PANEL_ID);
   };
-  const SidebarRow = ({ size }) => /* @__PURE__ */ (0, import_jsx_runtime29.jsx)("span", { "data-dsh-panel-entry": PANEL_ID, role: "presentation", children: /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(SidebarIcon, { size }) });
+  const SidebarRow = ({ size }) => /* @__PURE__ */ (0, import_jsx_runtime30.jsx)("span", { "data-dsh-panel-entry": PANEL_ID, role: "presentation", children: /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(SidebarIcon, { size }) });
   const Page = () => {
     const locale = activeLocale(ctx);
-    return /* @__PURE__ */ (0, import_jsx_runtime29.jsx)(SkillManagerPage, { api, locale });
+    return /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(SkillManagerPage, { api, locale });
+  };
+  const SettingsPage = () => {
+    const locale = activeLocale(ctx);
+    const dictionary = dictionaryFor(locale);
+    const tt = (key, values) => format(key, values, dictionary);
+    return /* @__PURE__ */ (0, import_jsx_runtime30.jsx)(
+      ModuleSettingsPage,
+      {
+        api,
+        mcpApi,
+        tt,
+        onOpenPanel: (tab) => {
+          requestPanelTab(tab);
+          openPanel();
+        }
+      }
+    );
   };
   safeEffect(
     ctx,
@@ -7814,6 +8164,23 @@ function apply(ctx) {
           ctx.slots.inject(
             "main",
             () => ctx.slots.register({ name: "main", key: PANEL_ID }, Page)
+          )
+        );
+      } catch {
+      }
+      try {
+        disposers.push(
+          ctx.slots.inject(
+            "settings.section",
+            () => ctx.slots.register(
+              {
+                name: "settings.section",
+                id: SETTINGS_SECTION_ID,
+                order: 60,
+                label: () => format("modules.title", void 0, dictionaryFor(activeLocale(ctx)))
+              },
+              SettingsPage
+            )
           )
         );
       } catch {

@@ -20,6 +20,12 @@ import { AgentWarningsBanner, AgentsPane, groupCards } from '../src/client/compo
 import { Dialog } from '../src/client/components/dialog.js'
 import { PanelHeader } from '../src/client/components/header.js'
 import { SettingsForm } from '../src/client/components/settings-dialog.js'
+import {
+  ModuleSettingsView,
+  entriesFromAgents,
+  entriesFromMcp,
+  entriesFromSkills,
+} from '../src/client/components/module-settings.js'
 import { WorkspaceDisableNotice } from '../src/client/components/notice-dialog.js'
 import { RestoreBanner } from '../src/client/components/restore-banner.js'
 import { RestoreDialog } from '../src/client/components/restore-dialog.js'
@@ -1040,4 +1046,74 @@ test('a custom agent directory gets its own group instead of being mixed into gl
   assert.deepEqual(groups.map((group) => group.title), ['工作区', '自定义目录', '全局'])
   assert.deepEqual(groups.find((group) => group.title === '自定义目录').cards.map((card) => card.name), ['custom'])
   assert.deepEqual(groups.find((group) => group.title === '全局').cards.map((card) => card.name), ['global'])
+})
+
+// ------------------------------------------------------- module settings page
+
+/** One module list state for the settings view. */
+const MODULE_LISTS = {
+  mcp: { loading: false, error: undefined, entries: [{ key: 'global:demo', name: 'demo', description: 'Demo MCP', enabled: true }] },
+  agents: { loading: false, error: undefined, entries: [{ key: 'global-dsh:reviewer', name: 'reviewer', description: 'Reviews a diff', enabled: true }] },
+  skills: { loading: false, error: undefined, entries: [{ key: 'global-dsh:alpha', name: 'alpha', description: 'Alpha skill', enabled: false }] },
+}
+
+test('the module settings page offers independent switches for all three modules', () => {
+  const html = renderToStaticMarkup(
+    createElement(ModuleSettingsView, {
+      settings: { ...DEFAULT_SETTINGS, modules: { mcp: true, agents: false, skills: true } },
+      lists: MODULE_LISTS,
+      busy: null,
+      error: undefined,
+      tt,
+      onToggle: () => {},
+      onOpenPanel: () => {},
+    }),
+  )
+  // The shell owns the page heading; the page itself explains what it does.
+  assert.ok(html.includes('在这里单独启用或关闭'))
+  assert.ok(html.includes('MCP 管理'))
+  assert.ok(html.includes('子智能体预设管理'))
+  assert.ok(html.includes('Skill 管理'))
+  // Three independent switches, and the disabled one is the only off switch.
+  assert.equal((html.match(/role="switch"/g) ?? []).length, 3)
+  assert.equal((html.match(/aria-checked="true"/g) ?? []).length, 2)
+  assert.equal((html.match(/aria-checked="false"/g) ?? []).length, 1)
+  // Enabled modules list their items; the disabled one explains why it is empty.
+  assert.ok(html.includes('Demo MCP'))
+  assert.ok(html.includes('Alpha skill'))
+  assert.ok(html.includes('该模块当前在设置中已关闭'))
+  // The manage links open the full panels.
+  assert.ok(html.includes('打开完整管理页'))
+})
+
+test('enabling or disabling modules round-trips through settings patches', async () => {
+  const { DEFAULT_SETTINGS, mergeSettings, parseSettingsPatch, sanitizeSettings } = await import('../src/shared/settings.js')
+  assert.deepEqual(DEFAULT_SETTINGS.modules, { mcp: true, agents: true, skills: true })
+  const parsed = parseSettingsPatch({ modules: { agents: false } })
+  assert.equal(parsed.ok, true)
+  assert.deepEqual(parsed.patch, { modules: { agents: false } })
+  assert.deepEqual(mergeSettings(DEFAULT_SETTINGS, parsed.patch).modules, { mcp: true, agents: false, skills: true })
+  assert.equal(parseSettingsPatch({ modules: { nope: true } }).ok, true)
+  assert.equal(parseSettingsPatch({ modules: { mcp: 'no' } }).ok, false)
+  assert.equal(parseSettingsPatch({ modules: [] }).ok, false)
+  assert.deepEqual(sanitizeSettings({ modules: { agents: false } }).modules, { mcp: true, agents: false, skills: true })
+  assert.deepEqual(sanitizeSettings({}).modules, DEFAULT_SETTINGS.modules)
+})
+
+test('module list entries are derived from the three real payload shapes', () => {
+  const skills = entriesFromSkills({
+    groups: [{ source: 'global-dsh', skills: [{ name: 'alpha', description: 'A', effectiveEnabled: true }] }],
+  })
+  assert.deepEqual(skills, [{ key: 'global-dsh:alpha', name: 'alpha', description: 'A', enabled: true }])
+  const mcp = entriesFromMcp({
+    groups: [{ scope: 'workspace', servers: [{ name: 'demo', description: 'D', effectiveEnabled: false }] }],
+  })
+  assert.deepEqual(mcp, [{ key: 'workspace:demo', name: 'demo', description: 'D', enabled: false }])
+  const agents = entriesFromAgents({
+    cards: [
+      agentCard({ name: 'reviewer', description: 'R', effectiveEnabled: true }),
+      agentCard({ name: 'hidden', description: 'H', effectiveEnabled: false, shadowedBy: 'workspace-dsh' }),
+    ],
+  })
+  assert.deepEqual(agents, [{ key: 'global-dsh:reviewer', name: 'reviewer', description: 'R', enabled: true }])
 })

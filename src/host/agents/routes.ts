@@ -46,6 +46,8 @@ export interface AgentRouteDeps {
   readonly overrides?: OverrideStore | undefined
   /** The workspace lifecycle, for the paused/restore state shared by all modules. */
   readonly lifecycle?: Lifecycle | undefined
+  /** Whether the agents module is switched on in settings. */
+  readonly enabled?: (() => boolean) | undefined
 }
 
 /** Resolve an absolute workspace from a caller-supplied value. */
@@ -110,6 +112,10 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
     // body-bearing methods, so there is no second local copy of that check.
     if (!isLoopbackRequest(request)) {
       writeJson(response, 403, { error: 'forbidden: this route only accepts local same-origin requests' })
+      return
+    }
+    if (deps.enabled !== undefined && !deps.enabled()) {
+      writeJson(response, 403, { error: 'the agents module is disabled in settings' })
       return
     }
     try {

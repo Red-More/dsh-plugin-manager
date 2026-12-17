@@ -40,6 +40,8 @@ export interface McpRouteDeps {
   /** Drop every derived cache and tell observers the roster changed. */
   readonly invalidate: () => void
   readonly warn: (message: unknown) => void
+  /** Whether the MCP module is switched on in settings. */
+  readonly enabled?: (() => boolean) | undefined
 }
 
 /** Resolve an absolute workspace from a caller-supplied value. */
@@ -102,6 +104,10 @@ export function createMcpRoutes(deps: McpRouteDeps): Route[] {
     // never reach either.
     if (!isLoopbackRequest(request)) {
       writeJson(response, 403, { error: 'forbidden: this route only accepts local same-origin requests' })
+      return
+    }
+    if (deps.enabled !== undefined && !deps.enabled()) {
+      writeJson(response, 403, { error: 'the MCP module is disabled in settings' })
       return
     }
     try {

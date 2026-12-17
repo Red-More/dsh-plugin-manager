@@ -205,6 +205,11 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
         onSilenceNotice={() => saveSettings({ notices: { workspaceDisable: false } })}
         onRestore={answerRestore}
         previewLayering={settings?.preview.layering ?? DEFAULT_SETTINGS.preview.layering}
+        disabledTabs={[
+          ...(settings?.modules.mcp === false ? (['mcp'] as const) : []),
+          ...(settings?.modules.agents === false ? (['agents'] as const) : []),
+          ...(settings?.modules.skills === false ? (['skills'] as const) : []),
+        ]}
         mcpContent={mcpContent}
         agentContent={agentContent}
         onTabChange={setTopTab}

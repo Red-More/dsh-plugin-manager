@@ -250,6 +250,25 @@ Lower rank wins a duplicate name. The panel shows shadowed rows greyed with the
 winning source named, so a project copy overriding a global skill is visible
 rather than mysterious.
 
+## Settings → Module management
+
+An independent **Module management** page is registered in DSH's Settings
+navigation (`settings.section` slot, `order: 60`) so one feature module can be
+stopped without uninstalling the whole plugin:
+
+| Module | Switch (`settings.json`) | Effect when off |
+| --- | --- | --- |
+| MCP management | `modules.mcp` | MCP routes answer 403; the runtime stops mounting custom servers |
+| Subagent preset management | `modules.agents` | Agent routes answer 403; the model catalog and `delegate_agent` pause |
+| Skill management | `modules.skills` | Skill routes answer 403; the override provider serves no candidates |
+
+All three switches default to on. Turning one off only stops that module; saved
+MCP definitions, agent cards and skill configuration are kept. Each row carries a
+status pill, a compact live list (name / description / enablement) and a
+**Manage** button that opens the matching tab of the main panel. The same module
+switches also appear in the original settings dialog, and the settings route
+stays reachable while any module is off.
+
 ## MCP servers
 
 The **MCP** tab lists custom MCP servers. Custom servers declared in the profile

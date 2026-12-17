@@ -24,6 +24,7 @@ import { applyCommand, writesOf, type RowCommand } from './components/split-butt
 import { TabPlaceholder, TopNav } from './components/top-nav.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
 import { loadViewState, saveViewState, type ViewState } from './view-state.js'
+import { consumePanelTab } from './panel-nav.js'
 import { nextSelection } from './workspace-sync.js'
 
 /** Which dialog is open, and for which row. */
@@ -76,6 +77,8 @@ export interface SkillManagerPanelProps {
    * would go stale the moment the dialog wrote the file.
    */
   readonly previewLayering: PreviewLayering
+  /** Tabs whose module is switched off in settings. */
+  readonly disabledTabs?: readonly TopTab[] | undefined
 }
 
 /** Counters shown before the first load. */
@@ -99,7 +102,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   // snapping back to the workspace bucket.
   const [initialView] = useState<ViewState>(() => loadViewState())
 
-  const [topTab, setTopTab] = useState<TopTab>(initialView.topTab)
+  const [topTab, setTopTab] = useState<TopTab>(() => consumePanelTab() ?? initialView.topTab)
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<ScopeFilter>(initialView.scope)
   const [status, setStatus] = useState<StatusFilter>(initialView.status)
@@ -576,7 +579,7 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   return (
     <div className="dsm-root">
       <div className="dsm-topbar">
-        <TopNav active={topTab} tt={tt} onChange={setTopTab} />
+        <TopNav active={topTab} tt={tt} onChange={setTopTab} disabled={props.disabledTabs} />
         <span className="dsm-spacer" />
         <select
           className="dsm-select"

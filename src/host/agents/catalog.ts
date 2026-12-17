@@ -54,6 +54,8 @@ export interface AgentCatalogDeps {
   } | undefined
   /** Whether the workspace's configuration is paused awaiting a restore answer. */
   readonly paused?: ((workspaceRoot: string) => boolean) | undefined
+  /** Whether the agents module is switched on in settings. */
+  readonly enabled?: (() => boolean) | undefined
 }
 
 /** The catalog interface the rest of the plugin programs against. */

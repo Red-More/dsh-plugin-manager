@@ -107,6 +107,32 @@ export interface Settings {
   readonly retention: RetentionSettings
   readonly install: InstallSettings
   readonly preview: PreviewSettings
+  /** Per-module enable/disable switches: no plugin uninstall needed. */
+  readonly modules: ModuleSettings
+}
+
+/**
+ * The feature modules this plugin can switch off independently.
+ *
+ * Turning one off only hides that module's routes/UI in this plugin; its stored
+ * configuration (MCP definitions, agent cards, skill overrides) is kept, so it
+ * can be switched back on without losing work.
+ */
+export type ModuleId = 'mcp' | 'agents' | 'skills'
+
+/** Every module, in display order. */
+export const MODULE_IDS: readonly ModuleId[] = ['mcp', 'agents', 'skills']
+
+/** Per-module switches. */
+export interface ModuleSettings {
+  readonly mcp: boolean
+  readonly agents: boolean
+  readonly skills: boolean
+}
+
+/** True when a value names a known module. */
+export function isModuleId(value: unknown): value is ModuleId {
+  return typeof value === 'string' && (MODULE_IDS as readonly string[]).includes(value)
 }
 
 /** A partial update; omitted sections and fields keep their current value. */
@@ -119,10 +145,11 @@ export interface SettingsPatch {
     readonly workspace?: InstallDefaultPatch
   }
   readonly preview?: Partial<PreviewSettings>
+  readonly modules?: Partial<ModuleSettings>
 }
 
 /** Version of the durable `settings.json` document. */
-export const SETTINGS_VERSION = 2
+export const SETTINGS_VERSION = 3
 
 /** Retention bounds. A day is the smallest meaningful unit. */
 export const RETENTION_DAYS_MIN = 1
@@ -154,6 +181,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // preview; an overlay is the deliberate choice for someone who wants the list
   // untouched and reads the preview as a temporary look.
   preview: { layering: 'squeeze' },
+  // All three modules start enabled; a user can switch any one off in Settings
+  // without uninstalling the whole plugin.
+  modules: { mcp: true, agents: true, skills: true },
 }
 
 /** True when a value names a known workspace rule. */
@@ -205,6 +235,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   const retention = recordOf(source['retention'])
   const install = recordOf(source['install'])
   const preview = recordOf(source['preview'])
+  const modules = recordOf(source['modules'])
   const days = daysOf(retention['days'])
 
   return {
@@ -233,6 +264,11 @@ export function sanitizeSettings(raw: unknown): Settings {
         ? preview['layering']
         : DEFAULT_SETTINGS.preview.layering,
     },
+    modules: {
+      mcp: typeof modules['mcp'] === 'boolean' ? modules['mcp'] : DEFAULT_SETTINGS.modules.mcp,
+      agents: typeof modules['agents'] === 'boolean' ? modules['agents'] : DEFAULT_SETTINGS.modules.agents,
+      skills: typeof modules['skills'] === 'boolean' ? modules['skills'] : DEFAULT_SETTINGS.modules.skills,
+    },
   }
 }
 
@@ -247,6 +283,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch): Settings {
       workspace: { ...base.install.workspace, ...patch.install?.workspace },
     },
     preview: { ...base.preview, ...patch.preview },
+    modules: { ...base.modules, ...patch.modules },
   }
 }
 
@@ -283,6 +320,7 @@ export function parseSettingsPatch(raw: unknown): SettingsPatchResult {
       workspace?: InstallDefaultPatch
     }
     preview?: { layering?: PreviewLayering }
+    modules?: Partial<ModuleSettings>
   } = {}
 
   if (source['workspaceRule'] !== undefined) {
@@ -357,6 +395,23 @@ export function parseSettingsPatch(raw: unknown): SettingsPatchResult {
       }
       patch.preview = { layering: preview['layering'] }
     }
+  }
+
+  if (source['modules'] !== undefined) {
+    const modules = source['modules']
+    if (typeof modules !== 'object' || modules === null || Array.isArray(modules)) {
+      return { ok: false, error: 'modules must be an object' }
+    }
+    const parsed: Partial<Record<ModuleId, boolean>> = {}
+    for (const id of MODULE_IDS) {
+      const value = (modules as Record<string, unknown>)[id]
+      if (value === undefined) continue
+      if (typeof value !== 'boolean') {
+        return { ok: false, error: `modules.${id} must be a boolean` }
+      }
+      parsed[id] = value
+    }
+    if (Object.keys(parsed).length > 0) patch.modules = parsed
   }
 
   return { ok: true, patch }

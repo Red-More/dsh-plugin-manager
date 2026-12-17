@@ -8,6 +8,14 @@
 - **修正**：`source` 改为 `'own' | 'profile'`，profile 声明行以 `source: 'profile'` 合并；`official.ts` 更名为 `profile.ts`（`readProfileMcpRows` / `definitionOfProfile`），界面文案改为「配置档案」「配置档案（只读）」，只读原因如实说明为 profile 配置的写入方拥有写操作，而不是标为官方组件。`source: 'official'` 不再存在。
 - **测试**：单测、e2e 与渲染测试均断言 profile 行 `source === 'profile'` 且不出现「官方 MCP」「由官方管理」文案。
 
+### 新增（系统设置 · 模块管理）
+
+- **独立的系统设置管理页**：通过 shell 的 `settings.section` slot 注册「模块管理」页（`client/index.tsx`），出现在系统设置导航中，无需卸载插件。
+- **三个独立开关**：`settings.json` 新增 `modules.mcp` / `modules.agents` / `modules.skills`（默认均开启，`SETTINGS_VERSION` 升到 3）；设置页每行提供开关与状态胶囊，保存走既有 `POST /settings` 路由。
+- **宿主侧模块停用**：关闭某模块后，其路由返回 403（设置路由保持可达），MCP 目录/运行时不再挂载，子智能体目录与模型目录、`delegate_agent` 暂停，技能覆盖 provider 不再提供候选；已保存的 MCP 定义、子智能体卡片与技能配置全部保留。
+- **内置管理入口**：设置页内嵌各模块的条目列表（名称/描述/启用状态）和「管理」按钮，跳转到主面板对应标签页（`panel-nav.ts` 在页面间传递目标标签）；原设置对话框也增加同一组模块开关作为快捷入口。
+- **测试**：新增设置页渲染与开关往返测试、模块条目映射测试、e2e 模块开关路由测试。
+
 ### 优化（统一 subagent 与 MCP、skill 模块的交互）
 
 - **数据模型对齐**：`AgentCard` 增加 `globalEnabled` / `override` / `effectiveEnabled` / `paused`，与技能和 MCP 行同构；工作区层复用共享 `overrides.json`（键 `agent:<name>`），`AgentsPayload` 增加 `restorable`。

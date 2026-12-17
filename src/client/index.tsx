@@ -11,13 +11,18 @@
 import type { ReactNode } from 'react'
 import { createApi } from './api.js'
 import { SidebarIcon } from './components/icons.js'
-import { dictionaryFor, format } from './hooks.js'
+import { dictionaryFor, format, type Translate } from './hooks.js'
 import { SkillManagerPage } from './page.js'
+import { ModuleSettingsPage } from './components/module-settings.js'
+import { createMcpApi } from './mcp-api.js'
+import { requestPanelTab } from './panel-nav.js'
 
 /** Stable id shared by the sidebar row and the main-slot page. */
 const PANEL_ID = 'skill-manager'
 /** Row order among the shell's global panel rows. */
 const PANEL_ORDER = 40
+/** The id of our page in the system settings navigation. */
+const SETTINGS_SECTION_ID = 'dsh-plugin-manager-modules'
 /** The locale namespace this plugin owns. */
 const NS = 'dsh-plugin-manager'
 
@@ -25,6 +30,9 @@ const NS = 'dsh-plugin-manager'
 interface LayoutFace {
   selectPanel(panelId: string | null): void
 }
+
+/** A slot registration option bag. */
+type SlotOptions = Record<string, unknown>
 
 /** The slice of the client context used here. */
 interface ClientContext {
@@ -84,6 +92,7 @@ function safeEffect(ctx: ClientContext, body: () => () => void, label: string): 
 /** Mount the plugin. */
 export function apply(ctx: ClientContext): void {
   const api = createApi()
+  const mcpApi = createMcpApi()
 
   safeEffect(
     ctx,
@@ -119,6 +128,24 @@ export function apply(ctx: ClientContext): void {
     return <SkillManagerPage api={api} locale={locale} />
   }
 
+  /** The system-settings page: module switches plus inline management lists. */
+  const SettingsPage = (): ReactNode => {
+    const locale = activeLocale(ctx)
+    const dictionary = dictionaryFor(locale)
+    const tt: Translate = (key, values) => format(key, values, dictionary)
+    return (
+      <ModuleSettingsPage
+        api={api}
+        mcpApi={mcpApi}
+        tt={tt}
+        onOpenPanel={(tab) => {
+          requestPanelTab(tab)
+          openPanel()
+        }}
+      />
+    )
+  }
+
   safeEffect(
     ctx,
     () => {
@@ -151,6 +178,27 @@ export function apply(ctx: ClientContext): void {
         )
       } catch {
         // A shell without the main seat leaves the page absent.
+      }
+
+      // The independent module-management page in the system settings. The slot
+      // is guarded the same way as the sidebar/main seats: a shell without a
+      // settings section simply does not show the page.
+      try {
+        disposers.push(
+          ctx.slots.inject('settings.section', () =>
+            ctx.slots.register(
+              {
+                name: 'settings.section',
+                id: SETTINGS_SECTION_ID,
+                order: 60,
+                label: () => format('modules.title', undefined, dictionaryFor(activeLocale(ctx))),
+              } satisfies SlotOptions,
+              SettingsPage as (props: never) => ReactNode,
+            ),
+          ),
+        )
+      } catch {
+        // A shell without a settings section leaves the page absent.
       }
 
       return () => {

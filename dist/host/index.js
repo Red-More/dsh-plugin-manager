@@ -1334,6 +1334,7 @@ function registerOverrideProvider(ctx, options) {
   const provider = {
     name: OVERRIDE_PROVIDER_NAME,
     async list(lookup) {
+      if (options.enabled !== void 0 && !options.enabled()) return [];
       const cwd = lookup.cwd;
       if (typeof cwd !== "string" || cwd === "") return [];
       try {
@@ -1361,6 +1362,7 @@ function registerOverrideProvider(ctx, options) {
       return candidates;
     },
     async get(candidate) {
+      if (options.enabled !== void 0 && !options.enabled()) return void 0;
       const locator = candidate.locator;
       if (!isOverrideLocator(locator)) return void 0;
       if (locator.value === "disabled" || locator.filePath === null) return void 0;
@@ -1784,6 +1786,17 @@ function rowsByScope(rows) {
 function createMcpCatalog(deps) {
   const build = async (workspaceRoot) => {
     const warnings = [];
+    if (deps.enabled !== void 0 && !deps.enabled()) {
+      return {
+        available: false,
+        workspace: workspaceRoot,
+        workspaces: await deps.workspaces(workspaceRoot),
+        stats: { total: 0, enabled: 0, disabled: 0 },
+        groups: [],
+        warnings: ["the MCP module is disabled in settings"],
+        restorable: null
+      };
+    }
     const scope = await canonicalWorkspaceRoot(workspaceRoot);
     const paused = deps.paused(scope);
     const records = definitionsFor(deps.store.globals(), deps.store.forWorkspace(scope));
@@ -2363,6 +2376,10 @@ function createMcpRoutes(deps) {
   const wrap = (handler) => async (request, response) => {
     if (!isLoopbackRequest(request)) {
       writeJson(response, 403, { error: "forbidden: this route only accepts local same-origin requests" });
+      return;
+    }
+    if (deps.enabled !== void 0 && !deps.enabled()) {
+      writeJson(response, 403, { error: "the MCP module is disabled in settings" });
       return;
     }
     try {
@@ -4057,6 +4074,10 @@ function createAgentRoutes(deps) {
       writeJson(response, 403, { error: "forbidden: this route only accepts local same-origin requests" });
       return;
     }
+    if (deps.enabled !== void 0 && !deps.enabled()) {
+      writeJson(response, 403, { error: "the agents module is disabled in settings" });
+      return;
+    }
     try {
       await handler(request, response, new URL(request.url ?? "/", "http://localhost"));
     } catch (error) {
@@ -4222,7 +4243,8 @@ var WORKSPACE_RULES = ["registry-first", "latest-session"];
 var INSTALL_HOMES = ["dsh", "agents"];
 var INSTALL_MODES = ["copy", "link"];
 var PREVIEW_LAYERINGS = ["squeeze", "overlay"];
-var SETTINGS_VERSION = 2;
+var MODULE_IDS = ["mcp", "agents", "skills"];
+var SETTINGS_VERSION = 3;
 var RETENTION_DAYS_MIN = 1;
 var RETENTION_DAYS_MAX = 365;
 var RETENTION_PRESETS = [7, 30, 60];
@@ -4240,7 +4262,10 @@ var DEFAULT_SETTINGS = {
   // Squeezing is the default because it keeps the list fully usable beside the
   // preview; an overlay is the deliberate choice for someone who wants the list
   // untouched and reads the preview as a temporary look.
-  preview: { layering: "squeeze" }
+  preview: { layering: "squeeze" },
+  // All three modules start enabled; a user can switch any one off in Settings
+  // without uninstalling the whole plugin.
+  modules: { mcp: true, agents: true, skills: true }
 };
 function isWorkspaceRule(value) {
   return typeof value === "string" && WORKSPACE_RULES.includes(value);
@@ -4276,6 +4301,7 @@ function sanitizeSettings(raw) {
   const retention = recordOf2(source["retention"]);
   const install = recordOf2(source["install"]);
   const preview = recordOf2(source["preview"]);
+  const modules = recordOf2(source["modules"]);
   const days = daysOf(retention["days"]);
   return {
     workspaceRule: isWorkspaceRule(source["workspaceRule"]) ? source["workspaceRule"] : DEFAULT_SETTINGS.workspaceRule,
@@ -4292,6 +4318,11 @@ function sanitizeSettings(raw) {
     },
     preview: {
       layering: isPreviewLayering(preview["layering"]) ? preview["layering"] : DEFAULT_SETTINGS.preview.layering
+    },
+    modules: {
+      mcp: typeof modules["mcp"] === "boolean" ? modules["mcp"] : DEFAULT_SETTINGS.modules.mcp,
+      agents: typeof modules["agents"] === "boolean" ? modules["agents"] : DEFAULT_SETTINGS.modules.agents,
+      skills: typeof modules["skills"] === "boolean" ? modules["skills"] : DEFAULT_SETTINGS.modules.skills
     }
   };
 }
@@ -4304,7 +4335,8 @@ function mergeSettings(base, patch) {
       global: { ...base.install.global, ...patch.install?.global },
       workspace: { ...base.install.workspace, ...patch.install?.workspace }
     },
-    preview: { ...base.preview, ...patch.preview }
+    preview: { ...base.preview, ...patch.preview },
+    modules: { ...base.modules, ...patch.modules }
   };
 }
 function installDefaultFor(settings, target) {
@@ -4384,6 +4416,22 @@ function parseSettingsPatch(raw) {
       }
       patch.preview = { layering: preview["layering"] };
     }
+  }
+  if (source["modules"] !== void 0) {
+    const modules = source["modules"];
+    if (typeof modules !== "object" || modules === null || Array.isArray(modules)) {
+      return { ok: false, error: "modules must be an object" };
+    }
+    const parsed = {};
+    for (const id of MODULE_IDS) {
+      const value = modules[id];
+      if (value === void 0) continue;
+      if (typeof value !== "boolean") {
+        return { ok: false, error: `modules.${id} must be a boolean` };
+      }
+      parsed[id] = value;
+    }
+    if (Object.keys(parsed).length > 0) patch.modules = parsed;
   }
   return { ok: true, patch };
 }
@@ -4950,7 +4998,13 @@ function createRoutes(deps) {
       writeJson(response, 500, { error: messageOf3(error) });
     }
   };
+  const requireSkills = () => {
+    if (deps.skillsEnabled !== void 0 && !deps.skillsEnabled()) {
+      throw new RouteError(403, "the skills module is disabled in settings");
+    }
+  };
   const list = wrap(async (_request, response, url) => {
+    requireSkills();
     await deps.settingsReady;
     deps.invalidate();
     await deps.lifecycle.run();
@@ -4959,6 +5013,7 @@ function createRoutes(deps) {
     writeJson(response, 200, await deps.catalog.build(workspace));
   });
   const workspaces = wrap(async (_request, response, url) => {
+    requireSkills();
     await deps.settingsReady;
     deps.invalidate();
     const workspace = await resolveWorkspace3(deps, queryParam(url.searchParams, "workspace"));
@@ -4974,7 +5029,9 @@ function createRoutes(deps) {
       if (body === null) throw new RouteError(400, "invalid JSON body");
       const parsed = parseSettingsPatch(body);
       if (!parsed.ok) throw new RouteError(400, parsed.error);
-      writeJson(response, 200, await deps.settingsStore.update(parsed.patch));
+      const saved = await deps.settingsStore.update(parsed.patch);
+      deps.onSettingsChange?.(saved);
+      writeJson(response, 200, saved);
       return;
     }
     await deps.lifecycle.run();
@@ -5014,6 +5071,7 @@ function createRoutes(deps) {
     writeJson(response, 200, await deps.cleanup.report());
   });
   const read = wrap(async (_request, response, url) => {
+    requireSkills();
     const name2 = queryParam(url.searchParams, "name");
     const skillPath = queryParam(url.searchParams, "path");
     if (name2 === void 0 || !isSkillName(name2) || skillPath === void 0) {
@@ -5036,6 +5094,7 @@ function createRoutes(deps) {
     writeJson(response, 200, payload);
   });
   const browse = wrap(async (_request, response, url) => {
+    requireSkills();
     const requested = queryParam(url.searchParams, "path");
     const target = requested === void 0 ? process.env["USERPROFILE"] ?? process.env["HOME"] ?? process.cwd() : asWorkspace3(requested);
     if (target === void 0) throw new RouteError(400, "path must be absolute");
@@ -5078,6 +5137,7 @@ function createRoutes(deps) {
     return skill;
   };
   const setGlobal = wrap(async (request, response) => {
+    requireSkills();
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const { name: name2, path: skillPath, enabled } = body;
@@ -5091,6 +5151,7 @@ function createRoutes(deps) {
     writeJson(response, 200, { ok: true, name: skill.name, path: skill.path, enabled });
   });
   const setOverride = wrap(async (request, response) => {
+    requireSkills();
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const { name: name2, override } = body;
@@ -5132,6 +5193,7 @@ function createRoutes(deps) {
     writeJson(response, 200, { ok: true, name: name2, workspace, override });
   });
   const create = wrap(async (request, response) => {
+    requireSkills();
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const { target, name: name2, description, whenToUse, content } = body;
@@ -5169,6 +5231,7 @@ ${description.trim()}
     writeJson(response, 200, { ok: true, name: name2, path: filePath, root });
   });
   const update = wrap(async (request, response) => {
+    requireSkills();
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const { name: name2, description, whenToUse, content } = body;
@@ -5187,6 +5250,7 @@ ${description.trim()}
     writeJson(response, 200, { ok: true, name: skill.name, path: skill.path });
   });
   const remove = wrap(async (request, response) => {
+    requireSkills();
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const { name: name2 } = body;
@@ -5235,6 +5299,7 @@ ${description.trim()}
     return items;
   };
   const detect = wrap(async (request, response) => {
+    requireSkills();
     await deps.settingsReady;
     const body = await readJsonBody(request, INSTALL_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body, or the archive exceeds the size limit");
@@ -5268,6 +5333,7 @@ ${description.trim()}
     writeJson(response, 200, payload);
   });
   const install = wrap(async (request, response) => {
+    requireSkills();
     await deps.settingsReady;
     const body = await readJsonBody(request, INSTALL_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body, or the archive exceeds the size limit");
@@ -5502,6 +5568,13 @@ function apply(ctx, config = {}) {
   const settingsReady = settingsStore.load().catch(
     (error) => warn(`skill-manager: cannot load settings: ${messageOf9(error)}`)
   );
+  const moduleOn = (id) => settingsStore.get().modules[id] !== false;
+  const notifyModuleChange = () => {
+    try {
+      ctx.emit("skills/change");
+    } catch {
+    }
+  };
   const customSkillDirs = () => {
     const collected = /* @__PURE__ */ new Set();
     for (const dir of config.customSkillDirs ?? []) {
@@ -5677,6 +5750,7 @@ function apply(ctx, config = {}) {
     warn
   });
   const mcpVisibleIn = (record, workspaceRoot) => {
+    if (!moduleOn("mcp")) return false;
     const scope = canonicalWorkspaceRootSync(workspaceRoot);
     const paused = lifecycle.isPaused(scope);
     return visibleOf(record, scope, mcpOverrideIn(scope, record.name), paused);
@@ -5698,9 +5772,9 @@ function apply(ctx, config = {}) {
     agents: getAgents(ctx),
     sessions: ctx.sessions,
     workingDirectory: getWorkingDirectory(ctx),
-    definitions: () => mcpStore.all(),
+    definitions: () => moduleOn("mcp") ? mcpStore.all() : [],
     visibleIn: mcpVisibleIn,
-    forcedAnywhere: mcpForcedAnywhere,
+    forcedAnywhere: (record) => moduleOn("mcp") && mcpForcedAnywhere(record),
     paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
     warn,
     onStateChange: () => {
@@ -5714,6 +5788,7 @@ function apply(ctx, config = {}) {
     store: mcpStore,
     overrides: store,
     runtime: mcpRuntime,
+    enabled: () => moduleOn("mcp"),
     // Custom servers declared in the profile composition (the MCP manager's
     // server rows and dictionary) are shown read-only here so the MCP tab is not
     // empty for a user who never added anything through this plugin. They are
@@ -5789,6 +5864,7 @@ function apply(ctx, config = {}) {
           homes: skillHomes,
           paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
           ready: lifecycleReady,
+          enabled: () => moduleOn("skills"),
           warn
         }
       );
@@ -5826,7 +5902,8 @@ function apply(ctx, config = {}) {
     roots: agentRoots,
     warn,
     overrides: store,
-    paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot)
+    paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
+    enabled: () => moduleOn("agents")
   });
   const agentStore = createAgentStore({
     catalog: agentCatalog,
@@ -5848,7 +5925,7 @@ function apply(ctx, config = {}) {
   if (systemPrompt !== void 0) {
     ctx.effect(
       () => registerAgentCatalogSection(systemPrompt, {
-        cachedFor: (workspaceRoot) => agentCatalog.cachedFor(workspaceRoot),
+        cachedFor: (workspaceRoot) => moduleOn("agents") ? agentCatalog.cachedFor(workspaceRoot) : [],
         workspaceOf: workspaceOfAgent,
         fallbackWorkspace: defaultWorkspace,
         maxChars: config.agentsPromptMaxChars,
@@ -5878,6 +5955,7 @@ function apply(ctx, config = {}) {
         if (tools === void 0 || subagents === void 0) return;
         child.effect(
           () => {
+            if (!moduleOn("agents")) return () => void 0;
             const definition = createDelegateTool({
               cardsFor: (workspaceRoot) => agentCatalog.cardsFor(workspaceRoot),
               bodyOf: (workspaceRoot, cardName) => agentCatalog.bodyOf(workspaceRoot, cardName),
@@ -5921,6 +5999,11 @@ function apply(ctx, config = {}) {
       dshHome,
       agentsHome,
       defaultWorkspace,
+      skillsEnabled: () => moduleOn("skills"),
+      onSettingsChange: () => {
+        notifyModuleChange();
+        invalidate();
+      },
       invalidate,
       warn
     });
@@ -5936,7 +6019,8 @@ function apply(ctx, config = {}) {
       // caches, so the MCP routes share the same single hook rather than repeating
       // the refresh.
       invalidate,
-      warn
+      warn,
+      enabled: () => moduleOn("mcp")
     });
     const agentRoutes = createAgentRoutes({
       catalog: agentCatalog,
@@ -5946,7 +6030,8 @@ function apply(ctx, config = {}) {
       defaultWorkspace,
       overrides: store,
       lifecycle,
-      warn
+      warn,
+      enabled: () => moduleOn("agents")
     });
     const disposers = [...routes, ...mcpRoutes, ...agentRoutes].map((route) => ctx.webServer.register(route));
     return () => {

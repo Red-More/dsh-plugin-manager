@@ -35,6 +35,7 @@ import {
   isInstallMode,
   parseSettingsPatch,
   type InstallDefault,
+  type Settings,
 } from '../../shared/settings.js'
 import { parseFrontmatter, serializeFrontmatter, withModelInvocation } from '../frontmatter/index.js'
 import {
@@ -77,6 +78,10 @@ export interface RouteDeps {
   readonly agentsHome: string
   /** The workspace the panel is showing, before an explicit override. */
   readonly defaultWorkspace: () => string
+  /** Whether the skills module is switched on in settings. */
+  readonly skillsEnabled?: (() => boolean) | undefined
+  /** Called after preferences were saved, so host modules can react. */
+  readonly onSettingsChange?: ((settings: Settings) => void) | undefined
   /**
    * Drop every skill cache and tell observers the catalog changed.
    *
@@ -142,9 +147,17 @@ export function createRoutes(deps: RouteDeps): Route[] {
     }
   }
 
+  /** Refuse skill-specific routes while the skills module is switched off. */
+  const requireSkills = (): void => {
+    if (deps.skillsEnabled !== undefined && !deps.skillsEnabled()) {
+      throw new RouteError(403, 'the skills module is disabled in settings')
+    }
+  }
+
   // ------------------------------------------------------------------ catalog
 
   const list = wrap(async (_request, response, url) => {
+    requireSkills()
     await deps.settingsReady
     // A list call is a request for the current state, not the last one this
     // process happened to compute: drop the discovery cache first.
@@ -158,6 +171,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
   })
 
   const workspaces = wrap(async (_request, response, url) => {
+    requireSkills()
     await deps.settingsReady
     deps.invalidate()
     const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, 'workspace'))
@@ -182,7 +196,9 @@ export function createRoutes(deps: RouteDeps): Route[] {
       if (body === null) throw new RouteError(400, 'invalid JSON body')
       const parsed = parseSettingsPatch(body)
       if (!parsed.ok) throw new RouteError(400, parsed.error)
-      writeJson(response, 200, await deps.settingsStore.update(parsed.patch))
+      const saved = await deps.settingsStore.update(parsed.patch)
+      deps.onSettingsChange?.(saved)
+      writeJson(response, 200, saved)
       return
     }
     await deps.lifecycle.run()
@@ -237,6 +253,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
   })
 
   const read = wrap(async (_request, response, url) => {
+    requireSkills()
     const name = queryParam(url.searchParams, 'name')
     const skillPath = queryParam(url.searchParams, 'path')
     if (name === undefined || !isSkillName(name) || skillPath === undefined) {
@@ -261,6 +278,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
   })
 
   const browse = wrap(async (_request, response, url) => {
+    requireSkills()
     const requested = queryParam(url.searchParams, 'path')
     const target = requested === undefined
       ? process.env['USERPROFILE'] ?? process.env['HOME'] ?? process.cwd()
@@ -314,6 +332,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
   }
 
   const setGlobal = wrap(async (request, response) => {
+    requireSkills()
     const body = await readJsonBody(request, JSON_BODY_MAX)
     if (body === null) throw new RouteError(400, 'invalid JSON body')
     const { name, path: skillPath, enabled } = body
@@ -330,6 +349,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
   })
 
   const setOverride = wrap(async (request, response) => {
+    requireSkills()
     const body = await readJsonBody(request, JSON_BODY_MAX)
     if (body === null) throw new RouteError(400, 'invalid JSON body')
     const { name, override } = body
@@ -382,6 +402,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
   })
 
   const create = wrap(async (request, response) => {
+    requireSkills()
     const body = await readJsonBody(request, JSON_BODY_MAX)
     if (body === null) throw new RouteError(400, 'invalid JSON body')
     const { target, name, description, whenToUse, content } = body
@@ -421,6 +442,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
   })
 
   const update = wrap(async (request, response) => {
+    requireSkills()
     const body = await readJsonBody(request, JSON_BODY_MAX)
     if (body === null) throw new RouteError(400, 'invalid JSON body')
     const { name, description, whenToUse, content } = body
@@ -443,6 +465,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
   })
 
   const remove = wrap(async (request, response) => {
+    requireSkills()
     const body = await readJsonBody(request, JSON_BODY_MAX)
     if (body === null) throw new RouteError(400, 'invalid JSON body')
     const { name } = body
@@ -526,6 +549,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
    * 400 and no cleanup.
    */
   const detect = wrap(async (request, response) => {
+    requireSkills()
     await deps.settingsReady
     const body = await readJsonBody(request, INSTALL_BODY_MAX)
     if (body === null) throw new RouteError(400, 'invalid JSON body, or the archive exceeds the size limit')
@@ -562,6 +586,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
   })
 
   const install = wrap(async (request, response) => {
+    requireSkills()
     await deps.settingsReady
     const body = await readJsonBody(request, INSTALL_BODY_MAX)
     if (body === null) throw new RouteError(400, 'invalid JSON body, or the archive exceeds the size limit')

@@ -26,10 +26,12 @@ export interface TopNavProps {
   readonly active: TopTab
   readonly tt: Translate
   readonly onChange: (tab: TopTab) => void
+  /** Tabs whose module is switched off in settings; they stay visible but cannot be opened. */
+  readonly disabled?: readonly TopTab[] | undefined
 }
 
 /** Render the segmented control. */
-export function TopNav({ active, tt, onChange }: TopNavProps): ReactNode {
+export function TopNav({ active, tt, onChange, disabled }: TopNavProps): ReactNode {
   return (
     <div className="dsm-segments" role="tablist" aria-label={tt('tab.skills')}>
       {TOP_TABS.map((tab) => (
@@ -41,6 +43,8 @@ export function TopNav({ active, tt, onChange }: TopNavProps): ReactNode {
           data-active={active === tab.id ? 'true' : undefined}
           aria-selected={active === tab.id}
           tabIndex={active === tab.id ? 0 : -1}
+          disabled={disabled?.includes(tab.id) === true}
+          title={disabled?.includes(tab.id) === true ? tt('tab.disabledHint') : undefined}
           onClick={() => onChange(tab.id)}
         >
           {tt(tab.labelKey)}

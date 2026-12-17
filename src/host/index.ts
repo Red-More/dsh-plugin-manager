@@ -132,6 +132,26 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     warn(`skill-manager: cannot load settings: ${messageOf(error)}`),
   )
 
+  /**
+   * Whether a feature module is switched on in the plugin's own settings.
+   *
+   * Module switches are the plugin's independent on/off configuration, so a
+   * user can stop MCP, subagents or skills without uninstalling the whole
+   * bundle. The configuration is default-on, so a missing settings document
+   * keeps every module working.
+   */
+  const moduleOn = (id: 'mcp' | 'agents' | 'skills'): boolean => settingsStore.get().modules[id] !== false
+
+  // Every module toggle change is broadcast so the panel and the MCP runtime
+  // can react later, and switching MCP off must unmount what it started.
+  const notifyModuleChange = (): void => {
+    try {
+      ctx.emit('skills/change')
+    } catch {
+      // A stale panel costs a refresh, never the plugin.
+    }
+  }
+
   /** Custom skill roots: this plugin's own config plus live filesystem rows. */
   const customSkillDirs = (): string[] => {
     const collected = new Set<string>()
@@ -407,6 +427,8 @@ export function apply(ctx: HostContext, config: Config = {}): void {
    * a workspace-owned server from leaking into other workspaces.
    */
   const mcpVisibleIn = (record: McpServerRecord, workspaceRoot: string): boolean => {
+    // A module switched off in settings hides every server from the model.
+    if (!moduleOn('mcp')) return false
     // One canonical spelling for every comparison in the rule: the override
     // lookup, the pause check and the ownership check then all agree on a
     // symlink/junction spelling of the same directory.
@@ -447,9 +469,9 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     agents: getAgents(ctx),
     sessions: ctx.sessions,
     workingDirectory: getWorkingDirectory(ctx),
-    definitions: () => mcpStore.all(),
+    definitions: () => (moduleOn('mcp') ? mcpStore.all() : []),
     visibleIn: mcpVisibleIn,
-    forcedAnywhere: mcpForcedAnywhere,
+    forcedAnywhere: (record) => moduleOn('mcp') && mcpForcedAnywhere(record),
     paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
     warn,
     onStateChange: () => {
@@ -465,6 +487,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     store: mcpStore,
     overrides: store,
     runtime: mcpRuntime,
+    enabled: () => moduleOn('mcp'),
     // Custom servers declared in the profile composition (the MCP manager's
     // server rows and dictionary) are shown read-only here so the MCP tab is not
     // empty for a user who never added anything through this plugin. They are
@@ -602,6 +625,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
           homes: skillHomes,
           paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
           ready: lifecycleReady,
+          enabled: () => moduleOn('skills'),
           warn,
         },
       )
@@ -663,6 +687,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     warn,
     overrides: store,
     paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
+    enabled: () => moduleOn('agents'),
   })
 
   const agentStore = createAgentStore({
@@ -701,7 +726,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   if (systemPrompt !== undefined) {
     ctx.effect(
       () => registerAgentCatalogSection(systemPrompt, {
-        cachedFor: (workspaceRoot) => agentCatalog.cachedFor(workspaceRoot),
+        cachedFor: (workspaceRoot) => (moduleOn('agents') ? agentCatalog.cachedFor(workspaceRoot) : []),
         workspaceOf: workspaceOfAgent,
         fallbackWorkspace: defaultWorkspace,
         maxChars: config.agentsPromptMaxChars,
@@ -735,6 +760,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
 
         child.effect(
           () => {
+            if (!moduleOn('agents')) return () => undefined
             const definition = createDelegateTool({
               cardsFor: (workspaceRoot) => agentCatalog.cardsFor(workspaceRoot),
               bodyOf: (workspaceRoot, cardName) => agentCatalog.bodyOf(workspaceRoot, cardName),
@@ -784,6 +810,11 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       dshHome,
       agentsHome,
       defaultWorkspace,
+      skillsEnabled: () => moduleOn('skills'),
+      onSettingsChange: () => {
+        notifyModuleChange()
+        invalidate()
+      },
       invalidate,
       warn,
     })
@@ -805,6 +836,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       // the refresh.
       invalidate,
       warn,
+      enabled: () => moduleOn('mcp'),
     })
 
     // The agent module owns its own table for the same reason MCP does: a card
@@ -818,6 +850,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       overrides: store,
       lifecycle,
       warn,
+      enabled: () => moduleOn('agents'),
     })
 
     const disposers = [...routes, ...mcpRoutes, ...agentRoutes].map((route) => ctx.webServer.register(route))
