@@ -587,9 +587,9 @@ var zh = {
   "mcp.row.lazyHint": "\u5DE5\u5177\u4E0D\u5168\u90E8\u4E0B\u53D1\uFF0C\u6A21\u578B\u9700\u8981\u65F6\u518D\u52A0\u8F7D",
   "mcp.row.noDescription": "\uFF08\u65E0\u63CF\u8FF0\uFF09",
   "mcp.row.pausedPill": "\u914D\u7F6E\u5DF2\u6682\u505C",
-  "mcp.row.officialTag": "\u5B98\u65B9 MCP",
-  "mcp.row.officialHint": "\u5728\u5B98\u65B9\u8FDE\u63A5\u5668\u9875\u914D\u7F6E\uFF0C\u672C\u9762\u677F\u53EA\u8BFB\u663E\u793A\u72B6\u6001",
-  "mcp.statusPill.official": "\u7531\u5B98\u65B9\u7BA1\u7406",
+  "mcp.row.profileTag": "\u914D\u7F6E\u6863\u6848",
+  "mcp.row.profileHint": "\u5728 profile \u914D\u7F6E\u4E2D\u58F0\u660E\u7684\u81EA\u5B9A\u4E49 MCP \u670D\u52A1\u5668\uFF08\u7531 MCP \u7BA1\u7406\u5668\u8FD0\u884C\uFF09\uFF0C\u672C\u9762\u677F\u53EA\u8BFB\u663E\u793A\u72B6\u6001",
+  "mcp.statusPill.profile": "\u914D\u7F6E\u6863\u6848\uFF08\u53EA\u8BFB\uFF09",
   "mcp.split.enable": "\u542F\u7528",
   "mcp.split.disable": "\u7981\u7528",
   "mcp.split.enableWorkspace": "\u542F\u7528\uFF08\u5DE5\u4F5C\u533A\uFF09",
@@ -1029,9 +1029,9 @@ var en = {
   "mcp.row.lazyHint": "Tools are not all declared up front; the model loads them when needed",
   "mcp.row.noDescription": "(no description)",
   "mcp.row.pausedPill": "Configuration paused",
-  "mcp.row.officialTag": "Official MCP",
-  "mcp.row.officialHint": "Configured in the official Connectors page; this panel shows its state read-only",
-  "mcp.statusPill.official": "Managed officially",
+  "mcp.row.profileTag": "Profile config",
+  "mcp.row.profileHint": "Custom MCP server declared in the profile composition (run by the MCP manager); this panel shows its state read-only",
+  "mcp.statusPill.profile": "Profile config (read-only)",
   "mcp.split.enable": "Enable",
   "mcp.split.disable": "Disable",
   "mcp.split.enableWorkspace": "Enable (workspace)",
@@ -4153,12 +4153,12 @@ function McpCard(props) {
   const endpoint = endpointOf(row.definition);
   const workspaceScoped = row.scope === "workspace";
   const overrideScoped = row.override !== "default";
-  const official = row.source === "official";
+  const profileScoped = row.source === "profile";
   const overrideMenu = usePopover();
   const moreMenu = usePopover();
   const caretRef = (0, import_react11.useRef)(null);
   const moreRef = (0, import_react11.useRef)(null);
-  const statusLabel = official ? row.effectiveEnabled ? tt("mcp.statusPill.official") : tt("mcp.statusPill.globalDisabled") : overrideScoped ? row.effectiveEnabled ? tt("mcp.statusPill.workspaceEnabled") : tt("mcp.statusPill.workspaceDisabled") : row.globalEnabled ? tt("mcp.statusPill.globalEnabled") : tt("mcp.statusPill.globalDisabled");
+  const statusLabel = profileScoped ? row.effectiveEnabled ? tt("mcp.statusPill.profile") : tt("mcp.statusPill.globalDisabled") : overrideScoped ? row.effectiveEnabled ? tt("mcp.statusPill.workspaceEnabled") : tt("mcp.statusPill.workspaceDisabled") : row.globalEnabled ? tt("mcp.statusPill.globalEnabled") : tt("mcp.statusPill.globalDisabled");
   const actions = mcpRowActions(row, tt);
   const connectionKey = runtimeLabelKey(row.runtime.state);
   const connectionTone = runtimeTone(row.runtime.state);
@@ -4192,7 +4192,7 @@ function McpCard(props) {
             /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)("span", { className: "dsm-tags", children: [
               workspaceScoped ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: row.workspaceRoot ?? "", children: tt("mcp.row.workspaceTag") }) : null,
               /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: endpoint, children: tt(transportKey(row)) }),
-              official ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: tt("mcp.row.officialHint"), children: tt("mcp.row.officialTag") }) : null,
+              profileScoped ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: tt("mcp.row.profileHint"), children: tt("mcp.row.profileTag") }) : null,
               row.definition.toolLoading === "on-demand" ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-tag", "data-tone": "muted", title: tt("mcp.row.lazyHint"), children: tt("mcp.row.lazyTag") }) : null
             ] })
           ] }),
@@ -4221,7 +4221,7 @@ function McpCard(props) {
             ) : null,
             reason === "" ? null : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-cardNote", title: reason, children: reason }),
             /* @__PURE__ */ (0, import_jsx_runtime15.jsx)("span", { className: "dsm-spacer" }),
-            official ? null : /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(import_jsx_runtime15.Fragment, { children: [
+            profileScoped ? null : /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(import_jsx_runtime15.Fragment, { children: [
               /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
                 EnablementSplit,
                 {
@@ -4238,7 +4238,7 @@ function McpCard(props) {
               moreButton
             ] })
           ] }),
-          official ? null : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+          profileScoped ? null : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
             AnchoredMenu,
             {
               anchor: caretRef,
@@ -4263,7 +4263,7 @@ function McpCard(props) {
               ))
             }
           ),
-          official ? null : /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(AnchoredMenu, { anchor: moreRef, open: moreMenu.open, onClose: moreMenu.close, label: tt("action.more"), children: [
+          profileScoped ? null : /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(AnchoredMenu, { anchor: moreRef, open: moreMenu.open, onClose: moreMenu.close, label: tt("action.more"), children: [
             /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
               "button",
               {

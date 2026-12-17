@@ -15,7 +15,7 @@ import type { RestorableInfo, WorkspaceEntry } from '../../shared/types.js'
 import { canonicalWorkspaceRoot, type OverrideStore } from '../store/override-store.js'
 import type { McpRuntime } from './runtime.js'
 import { MCP_SCOPE_LABELS, decorateMcpRow, definitionsFor, resolveMcpEnablement } from './resolve.js'
-import type { OfficialMcpRow } from './official.js'
+import type { ProfileMcpRow } from './profile.js'
 import type { McpStore } from './store.js'
 
 /** Everything the catalog needs from its host. */
@@ -25,13 +25,16 @@ export interface McpCatalogDeps {
   readonly overrides: OverrideStore
   readonly runtime: McpRuntime
   /**
-   * Servers the official DSH MCP manager owns, read-only here.
+   * Custom servers declared in the profile composition, read-only here.
    *
-   * They live in the profile composition, not in this plugin's `mcp.json`, and
-   * the official plugin owns their writes. Without them the list is empty for a
-   * user who only configured servers through the official Connectors page.
+   * They live in the profile composition rather than in this plugin's `mcp.json`;
+   * the composition (official MCP manager) owns their writes. They are custom
+   * servers, not official connector components, so they are merged with
+   * `source: 'profile'` rather than `source: 'official'`. Without them the list
+   * is empty for a user who only configured servers through profile rows or the
+   * official Connectors page.
    */
-  readonly official?: (() => readonly OfficialMcpRow[]) | undefined
+  readonly profile?: (() => readonly ProfileMcpRow[]) | undefined
   /** Whether this workspace's configuration is paused pending a restore answer. */
   readonly paused: (workspaceRoot: string) => boolean
   /** The restore question for a workspace, when one is pending. */
@@ -129,13 +132,13 @@ export function createMcpCatalog(deps: McpCatalogDeps): McpCatalog {
       rows.push(decorateMcpRow(record, resolved, deps.runtime.info(record.name), available))
     }
 
-    let official: readonly OfficialMcpRow[] = []
+    let profile: readonly ProfileMcpRow[] = []
     try {
-      official = deps.official?.() ?? []
+      profile = deps.profile?.() ?? []
     } catch (error) {
-      warnings.push(`cannot read the official MCP manager: ${error instanceof Error ? error.message : String(error)}`)
+      warnings.push(`cannot read profile MCP configuration: ${error instanceof Error ? error.message : String(error)}`)
     }
-    for (const entry of official) {
+    for (const entry of profile) {
       // This plugin's own definition wins if both sources somehow carry one name.
       if (names.has(entry.record.name)) continue
       const resolved = resolveMcpEnablement({
@@ -145,9 +148,10 @@ export function createMcpCatalog(deps: McpCatalogDeps): McpCatalog {
         // server keeps running and is reported as the official manager sees it.
         paused: false,
       })
-      // The official manager owns mounting these rows; this plugin's own client
-      // host being absent must not label them unsupported.
-      rows.push(decorateMcpRow(entry.record, resolved, entry.runtime, true, 'official'))
+      // These are custom profile rows, not official connectors. The MCP manager
+      // owns mounting them; this plugin's own client host being absent must not
+      // label them unsupported.
+      rows.push(decorateMcpRow(entry.record, resolved, entry.runtime, true, 'profile'))
     }
 
     if (!available) {

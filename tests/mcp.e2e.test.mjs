@@ -1626,12 +1626,12 @@ test('setGlobal refuses a workspace definition driven from another workspace', a
   assert.equal(own.status, 200)
 })
 
-// ----------------------------------------- official MCP manager rows (host wiring)
+// ----------------------------- profile-composition custom rows (host wiring)
 
-test('the MCP list includes the official manager server row through the real host wiring', async () => {
+test('the MCP list includes the profile server row as a custom profile row through the real host wiring', async () => {
   // The user's CodeGraph server is configured in the official plugin, not in
   // this plugin's mcp.json. The list route must show it instead of an empty tab.
-  const app = await hostComposition('official-row', {
+  const app = await hostComposition('profile-row', {
     loader: {
       entries: () => [
         {
@@ -1661,17 +1661,19 @@ test('the MCP list includes the official manager server row through the real hos
   assert.equal(listed.status, 200)
   assert.equal(listed.body.stats.total, 1)
   const row = listed.body.groups.flatMap((group) => group.servers).find((entry) => entry.name === 'codegraph')
-  assert.ok(row, 'the official CodeGraph server is listed')
-  assert.equal(row.source, 'official')
+  assert.ok(row, 'the profile CodeGraph server is listed')
+  // A custom server in the profile must not be mislabelled as an official component.
+  assert.equal(row.source, 'profile')
+  assert.notEqual(row.source, 'official')
   assert.equal(row.runtime.state, 'connected')
   assert.equal(row.runtime.toolCount, 2)
   assert.equal(row.effectiveEnabled, true)
-  // Reading the list must not mount the official server through this plugin.
+  // Reading the list must not mount the profile server through this plugin.
   assert.equal(app.mountCalls.length, 0)
 })
 
-test('the MCP list reads the official manager dictionary row too', async () => {
-  const app = await hostComposition('official-dict', {
+test('the MCP list reads the profile manager dictionary row as a custom profile row too', async () => {
+  const app = await hostComposition('profile-dict', {
     loader: {
       entries: () => [
         {
@@ -1693,7 +1695,7 @@ test('the MCP list reads the official manager dictionary row too', async () => {
   assert.equal(listed.status, 200)
   const row = listed.body.groups.flatMap((group) => group.servers).find((entry) => entry.name === 'web')
   assert.ok(row)
-  assert.equal(row.source, 'official')
+  assert.equal(row.source, 'profile')
   assert.equal(row.definition.transport, 'streamable-http')
 })
 

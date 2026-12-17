@@ -1794,13 +1794,13 @@ function createMcpCatalog(deps) {
       const resolved = resolveMcpEnablement({ record, override, paused });
       rows.push(decorateMcpRow(record, resolved, deps.runtime.info(record.name), available));
     }
-    let official = [];
+    let profile = [];
     try {
-      official = deps.official?.() ?? [];
+      profile = deps.profile?.() ?? [];
     } catch (error) {
-      warnings.push(`cannot read the official MCP manager: ${error instanceof Error ? error.message : String(error)}`);
+      warnings.push(`cannot read profile MCP configuration: ${error instanceof Error ? error.message : String(error)}`);
     }
-    for (const entry of official) {
+    for (const entry of profile) {
       if (names.has(entry.record.name)) continue;
       const resolved = resolveMcpEnablement({
         record: entry.record,
@@ -1809,7 +1809,7 @@ function createMcpCatalog(deps) {
         // server keeps running and is reported as the official manager sees it.
         paused: false
       });
-      rows.push(decorateMcpRow(entry.record, resolved, entry.runtime, true, "official"));
+      rows.push(decorateMcpRow(entry.record, resolved, entry.runtime, true, "profile"));
     }
     if (!available) {
       warnings.push("this composition cannot mount MCP servers, so nothing here can run");
@@ -2979,7 +2979,7 @@ function visibleOf(record, workspaceRoot, override, paused) {
   return record.enabled;
 }
 
-// src/host/mcp/official.ts
+// src/host/mcp/profile.ts
 var SERVER_ROW = "@deepseek-ai/dsh-mcp-manager/server";
 var MANAGER_ROW = "@deepseek-ai/dsh-mcp-manager";
 function messageOf6(error) {
@@ -3020,7 +3020,7 @@ function keyValuesOf2(raw) {
 function toolLoadingOf(raw) {
   return raw["toolLoading"] === "on-demand" ? "on-demand" : "eager";
 }
-function definitionOfOfficial(raw) {
+function definitionOfProfile(raw) {
   const transport = raw["transport"];
   if (transport === "stdio") {
     const command = typeof raw["command"] === "string" ? raw["command"].trim() : "";
@@ -3095,7 +3095,7 @@ function entriesOf(deps) {
   }
   return rows;
 }
-function readOfficialMcpRows(deps) {
+function readProfileMcpRows(deps) {
   let views = [];
   try {
     views = deps.manager?.list() ?? [];
@@ -3127,7 +3127,7 @@ function readOfficialMcpRows(deps) {
       const config = options.config;
       if (config === void 0) continue;
       const serverName = typeof config["serverName"] === "string" ? config["serverName"].trim() : "";
-      add(serverName, definitionOfOfficial(config), !options.disabled);
+      add(serverName, definitionOfProfile(config), !options.disabled);
       continue;
     }
     if (options.name === MANAGER_ROW) {
@@ -3136,7 +3136,7 @@ function readOfficialMcpRows(deps) {
       for (const [name2, value] of Object.entries(servers)) {
         const config = recordOf(value);
         if (config === void 0) continue;
-        add(name2, definitionOfOfficial(config), !options.disabled && config["enabled"] !== false);
+        add(name2, definitionOfProfile(config), !options.disabled && config["enabled"] !== false);
       }
     }
   }
@@ -5619,10 +5619,11 @@ function apply(ctx, config = {}) {
     store: mcpStore,
     overrides: store,
     runtime: mcpRuntime,
-    // The official MCP manager owns the servers configured through the official
-    // Connectors page; they are shown here read-only so the MCP tab is not empty
-    // for a user who never added anything through this plugin.
-    official: () => readOfficialMcpRows({
+    // Custom servers declared in the profile composition (the MCP manager's
+    // server rows and dictionary) are shown read-only here so the MCP tab is not
+    // empty for a user who never added anything through this plugin. They are
+    // user custom servers, not official connectors.
+    profile: () => readProfileMcpRows({
       loader: getLoader(ctx),
       configEditor: getConfigEditor(ctx),
       manager: getMcpManager(ctx),

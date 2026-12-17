@@ -2,6 +2,12 @@
 
 本文件记录面向用户的变更。版本号遵循语义化版本；更早的版本未单独记录。
 
+### 修复（MCP 自定义组件被误标为官方组件）
+
+- **定位**：此前 `src/host/mcp/official.ts` 把所有来自 profile 的 `@deepseek-ai/dsh-mcp-manager/server` 行与 `@deepseek-ai/dsh-mcp-manager` 的 `servers` 字典都当作「官方 MCP」来源（`source: 'official'`），卡片因此显示「官方 MCP」「由官方管理」并隐藏全部写操作。根因是把「来源为 MCP 管理器 / profile 配置」错误等同于「官方组件」；官方连接器是在运行时由各自 Host 行 `ctx.mcpManager.register()` 注册的，根本没有 profile 配置行。
+- **修正**：`source` 改为 `'own' | 'profile'`，profile 声明行以 `source: 'profile'` 合并；`official.ts` 更名为 `profile.ts`（`readProfileMcpRows` / `definitionOfProfile`），界面文案改为「配置档案」「配置档案（只读）」，只读原因如实说明为 profile 配置的写入方拥有写操作，而不是标为官方组件。`source: 'official'` 不再存在。
+- **测试**：单测、e2e 与渲染测试均断言 profile 行 `source === 'profile'` 且不出现「官方 MCP」「由官方管理」文案。
+
 ### 修复（MCP 列表为空）
 
 - **官方 MCP 服务器现在会显示在 MCP 标签页**：此前列表只读取本插件自己的 `mcp.json`，因此只在官方连接器页（profile 的 `@deepseek-ai/dsh-mcp-manager/server` 行或 `@deepseek-ai/dsh-mcp-manager` 的 `servers` 字典）配置的服务器（例如 CodeGraph）会让列表完全为空。现在目录会只读地合并官方 `mcpManager` 拥有的服务器行，并从 `ctx.mcpManager.list()` 读取它们的连接状态与工具数；官方行带「官方 MCP」标记，不提供本插件的编辑 / 启停 / 删除操作，写入仍归官方插件。同名时本插件自己的定义优先。

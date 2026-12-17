@@ -1,18 +1,20 @@
 /**
- * Read-only view of the MCP servers the official DSH MCP manager owns.
+ * Read-only view of MCP servers declared in the profile composition.
  *
- * The official plugin stores custom MCP servers in the profile composition:
+ * The DSH MCP manager stores its servers in the profile:
  * either as an `@deepseek-ai/dsh-mcp-manager/server` row or in the `servers`
- * dictionary of the `@deepseek-ai/dsh-mcp-manager` row. This plugin's own
- * definitions live in `mcp.json`, so without this reader the MCP tab showed an
- * empty list whenever the user had only configured servers in the official
- * Connectors page.
+ * dictionary of the `@deepseek-ai/dsh-mcp-manager` row. Those servers are
+ * custom servers configured by the user in the profile composition, not
+ * official connectors: official connectors are registered at runtime by their
+ * own Host rows through `ctx.mcpManager.register()` and have no composition
+ * row. This reader exposes the composition rows read-only so the MCP tab can
+ * show them alongside the definitions stored in this plugin's `mcp.json`.
  *
- * The rows are intentionally read-only here: the official manager owns their
- * lifecycle and writes. The catalog reports their live connection state from
- * `ctx.mcpManager.list()` so the panel and the official page agree.
+ * A row is owned by the official MCP manager and written through the profile
+ * composition (for example the official Connectors page). This plugin only
+ * reads the row and its live status; it never writes the row.
  *
- * @module dsh-plugin-manager/host/mcp/official
+ * @module dsh-plugin-manager/host/mcp/profile
  */
 
 import { mcpToolPrefix } from '../../shared/mcp-constants.js'
@@ -27,14 +29,14 @@ import type {
 } from '../cordis.js'
 import { runtimeStateOf } from './resolve.js'
 
-/** The module name of the official per-server row plugin. */
+/** The module name of the profile per-server row plugin. */
 const SERVER_ROW = '@deepseek-ai/dsh-mcp-manager/server'
 
-/** The module name of the official MCP manager row. */
+/** The module name of the profile MCP manager row. */
 const MANAGER_ROW = '@deepseek-ai/dsh-mcp-manager'
 
-/** Everything the official reader consumes. */
-export interface OfficialMcpDeps {
+/** Everything the profile reader consumes. */
+export interface ProfileMcpDeps {
   readonly loader?: LoaderService | undefined
   readonly configEditor?: ConfigEditorService | undefined
   readonly manager?: McpManagerService | undefined
@@ -42,8 +44,8 @@ export interface OfficialMcpDeps {
   readonly warn?: ((message: unknown) => void) | undefined
 }
 
-/** One official server plus the live state the official manager reports for it. */
-export interface OfficialMcpRow {
+/** One profile server plus the live state the official manager reports for it. */
+export interface ProfileMcpRow {
   readonly record: McpServerRecord
   readonly runtime: McpRuntimeInfo
 }
@@ -83,7 +85,7 @@ function optionsOf(entry: LoaderEntryLike): {
   }
 }
 
-/** Turn an official key/value map into the form the definition type uses. */
+/** Turn a profile key/value map into the form the definition type uses. */
 function keyValuesOf(raw: unknown): McpKeyValue[] {
   const map = recordOf(raw)
   if (map === undefined) return []
@@ -105,13 +107,13 @@ function toolLoadingOf(raw: Record<string, unknown>): McpToolLoading {
 }
 
 /**
- * Convert one official server config into the shared definition shape.
+ * Convert one profile server config into the shared definition shape.
  *
- * The official schema is flat and per-transport fields are optional, while the
+ * The profile schema is flat and per-transport fields are optional, while the
  * panel's definition carries only the fields its transport can use. A config
  * this plugin cannot represent is skipped rather than shown as a broken row.
  */
-export function definitionOfOfficial(raw: Record<string, unknown>): McpDefinition | null {
+export function definitionOfProfile(raw: Record<string, unknown>): McpDefinition | null {
   const transport = raw['transport']
   if (transport === 'stdio') {
     const command = typeof raw['command'] === 'string' ? raw['command'].trim() : ''
@@ -142,7 +144,7 @@ export function definitionOfOfficial(raw: Record<string, unknown>): McpDefinitio
   return null
 }
 
-/** The last error an official status carries, including a cleanup failure. */
+/** The last error a profile status carries, including a cleanup failure. */
 function lastErrorOf(status: unknown): string | null {
   const record = recordOf(status)
   if (record === undefined) return null
@@ -152,7 +154,7 @@ function lastErrorOf(status: unknown): string | null {
   return null
 }
 
-/** The public tool names currently registered for one official server. */
+/** The public tool names currently registered for one profile server. */
 function toolNamesOf(name: string, tools: ToolsService | undefined): string[] {
   const prefix = mcpToolPrefix(name)
   try {
@@ -166,7 +168,7 @@ function toolNamesOf(name: string, tools: ToolsService | undefined): string[] {
   }
 }
 
-/** Build the runtime summary for one official server from `mcpManager.list()`. */
+/** Build the runtime summary for one profile server from `mcpManager.list()`. */
 function runtimeOf(
   name: string,
   enabled: boolean,
@@ -183,7 +185,7 @@ function runtimeOf(
 }
 
 /** Collect entries from the configuration editor and the loader without duplicates. */
-function entriesOf(deps: OfficialMcpDeps): LoaderEntryLike[] {
+function entriesOf(deps: ProfileMcpDeps): LoaderEntryLike[] {
   const seen = new Set<object>()
   const rows: LoaderEntryLike[] = []
   const push = (entry: LoaderEntryLike | undefined): void => {
@@ -205,15 +207,19 @@ function entriesOf(deps: OfficialMcpDeps): LoaderEntryLike[] {
 }
 
 /**
- * Read the servers the official MCP manager owns.
+ * Read the servers the profile's MCP manager owns.
  *
  * A server row contributes its `serverName` and connection fields. The manager
  * row's `servers` dictionary contributes one entry per key. The manager's live
- * list only supplies status: a row registered by an official connector is not a
- * custom server row and stays out of this list, exactly as on the official
- * Connectors page.
+ * list only supplies status: a connector registered by its own Host row has no
+ * composition row and stays out of this list.
+ *
+ * These rows are user-authored profile declarations. They are not official
+ * connector components: the caller labels them as profile composition rows
+ * (`source: 'profile'`), read-only here because the official MCP manager owns
+ * their writes.
  */
-export function readOfficialMcpRows(deps: OfficialMcpDeps): OfficialMcpRow[] {
+export function readProfileMcpRows(deps: ProfileMcpDeps): ProfileMcpRow[] {
   let views: readonly McpManagedServerViewLike[] = []
   try {
     views = deps.manager?.list() ?? []
@@ -225,7 +231,7 @@ export function readOfficialMcpRows(deps: OfficialMcpDeps): OfficialMcpRow[] {
     if (typeof view?.name === 'string' && view.name !== '') viewByName.set(view.name, view)
   }
 
-  const rows = new Map<string, OfficialMcpRow>()
+  const rows = new Map<string, ProfileMcpRow>()
   const add = (name: string, definition: McpDefinition | null, enabled: boolean): void => {
     if (definition === null || name === '' || rows.has(name)) return
     const record: McpServerRecord = {
@@ -247,7 +253,7 @@ export function readOfficialMcpRows(deps: OfficialMcpDeps): OfficialMcpRow[] {
       const config = options.config
       if (config === undefined) continue
       const serverName = typeof config['serverName'] === 'string' ? config['serverName'].trim() : ''
-      add(serverName, definitionOfOfficial(config), !options.disabled)
+      add(serverName, definitionOfProfile(config), !options.disabled)
       continue
     }
     if (options.name === MANAGER_ROW) {
@@ -256,7 +262,7 @@ export function readOfficialMcpRows(deps: OfficialMcpDeps): OfficialMcpRow[] {
       for (const [name, value] of Object.entries(servers)) {
         const config = recordOf(value)
         if (config === undefined) continue
-        add(name, definitionOfOfficial(config), !options.disabled && config['enabled'] !== false)
+        add(name, definitionOfProfile(config), !options.disabled && config['enabled'] !== false)
       }
     }
   }

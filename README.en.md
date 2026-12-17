@@ -252,15 +252,16 @@ rather than mysterious.
 
 ## MCP servers
 
-The **MCP** tab lists custom MCP servers. Servers configured in the official
-Connectors page (the profile's `@deepseek-ai/dsh-mcp-manager/server` rows or the
-`servers` dictionary of `@deepseek-ai/dsh-mcp-manager`) also appear there, tagged
-**Official MCP** and shown read-only: their connection state and tool count come
-from the official `mcpManager.list()`, while editing, enabling and deleting stay
-with the official plugin. When both sources carry the same name, this plugin's
-own definition wins. Connector bundles (Feishu, WeCom, DingTalk, Tencent
-Meeting, Notion, Tencent Docs, Linear) are registered by their own Host rows and
-are not listed here.
+The **MCP** tab lists custom MCP servers. Custom servers declared in the profile
+composition (the profile's `@deepseek-ai/dsh-mcp-manager/server` rows or the
+`servers` dictionary of `@deepseek-ai/dsh-mcp-manager`, for example CodeGraph)
+also appear there, tagged **Profile config** and shown read-only. They are user
+custom servers, not official connector components: their connection state and
+tool count come from `mcpManager.list()`, while editing, enabling and deleting
+stay with the profile composition's writer. When both sources carry the same
+name, this plugin's own definition wins. Official connector bundles (Feishu,
+WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs, Linear) are registered
+by their own Host rows and are not listed here.
 
 ### Credentials and template expansion
 

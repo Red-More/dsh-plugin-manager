@@ -38,7 +38,7 @@ import { createLifecycle } from './lifecycle.js'
 import { createMcpCatalog } from './mcp/catalog.js'
 import { createMcpRoutes } from './mcp/routes.js'
 import { createMcpRuntime, visibleOf } from './mcp/runtime.js'
-import { readOfficialMcpRows } from './mcp/official.js'
+import { readProfileMcpRows } from './mcp/profile.js'
 import { McpStore } from './mcp/store.js'
 import {
   createAgentCatalog,
@@ -465,11 +465,12 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     store: mcpStore,
     overrides: store,
     runtime: mcpRuntime,
-    // The official MCP manager owns the servers configured through the official
-    // Connectors page; they are shown here read-only so the MCP tab is not empty
-    // for a user who never added anything through this plugin.
-    official: () =>
-      readOfficialMcpRows({
+    // Custom servers declared in the profile composition (the MCP manager's
+    // server rows and dictionary) are shown read-only here so the MCP tab is not
+    // empty for a user who never added anything through this plugin. They are
+    // user custom servers, not official connectors.
+    profile: () =>
+      readProfileMcpRows({
         loader: getLoader(ctx),
         configEditor: getConfigEditor(ctx),
         manager: getMcpManager(ctx),

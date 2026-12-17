@@ -162,7 +162,7 @@ export function decorateMcpRow(
   resolved: ResolvedMcp,
   runtime: McpRuntimeInfo,
   available: boolean,
-  source: 'own' | 'official' = 'own',
+  source: 'own' | 'profile' = 'own',
 ): McpRow {
   return {
     name: record.name,

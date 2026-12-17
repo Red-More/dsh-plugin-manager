@@ -3,7 +3,10 @@
  *
  * The MCP module manages **custom** MCP servers only: an official connector is
  * registered by its own Host row and never has a definition here, so nothing in
- * this file describes one.
+ * this file describes one. A custom server declared in the profile composition
+ * (through the official MCP manager's server row or its `servers` dictionary)
+ * is still a user custom server; it is listed read-only with `source: 'profile'`
+ * because the profile composition owns its writes.
  *
  * Two layers decide whether a server reaches the model, and they mirror the
  * skill module exactly:
@@ -141,11 +144,14 @@ export interface McpRow {
    * Where the definition comes from.
    *
    * `own` rows are stored in this plugin's `mcp.json` and fully managed here.
-   * `official` rows are read from the official MCP manager's profile rows; the
-   * official plugin owns their writes, so this panel shows them read-only.
+   * `profile` rows are user-authored custom servers declared in the profile
+   * composition (the official MCP manager's server rows or `servers` dictionary),
+   * not official connector components. That composition owns their writes, so
+   * this panel shows them read-only. An official connector itself is registered
+   * by its own Host row at runtime and is never listed here.
    * Absent means `own` so older payloads keep working.
    */
-  readonly source?: 'own' | 'official'
+  readonly source?: 'own' | 'profile'
   readonly scope: McpScope
   readonly workspaceRoot: string | null
   /** The global layer: the definition's own switch. */

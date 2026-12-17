@@ -180,12 +180,12 @@ test('a card renders its identity, endpoint and controls', () => {
   assert.match(html, /dsm-toolBtn/)
 })
 
-test('an official MCP row is shown read-only without this panel\'s switches', () => {
+test('a profile MCP row is shown as custom profile config, never official, and read-only', () => {
   const html = renderToStaticMarkup(
     createElement(McpCard, {
       row: row({
         name: 'codegraph',
-        source: 'official',
+        source: 'profile',
         definition: { transport: 'stdio', command: 'node.exe', args: ['serve', '--mcp'], env: [], cwd: '' },
         runtime: { state: 'connected', toolCount: 2, lastError: null, tools: [] },
       }),
@@ -203,10 +203,13 @@ test('an official MCP row is shown read-only without this panel\'s switches', ()
 
   // Identity and live state are still visible.
   assert.match(html, /codegraph/)
-  assert.match(html, /官方 MCP/)
+  assert.match(html, /配置档案/)
+  // A custom server from the profile composition must never carry the official label.
+  assert.doesNotMatch(html, /官方 MCP/)
+  assert.doesNotMatch(html, /由官方管理/)
   assert.match(html, /已连接 · 2 个工具/)
-  assert.match(html, /由官方管理/)
-  // The official plugin owns the row's writes: no split button, no more menu.
+  assert.match(html, /配置档案（只读）/)
+  // The profile composition owns the row's writes: no split button, no more menu.
   assert.doesNotMatch(html, /dsm-splitMain/)
   assert.doesNotMatch(html, /dsm-toolBtn/)
 })

@@ -301,9 +301,9 @@ export type MessageKey =
   | 'mcp.row.lazyHint'
   | 'mcp.row.noDescription'
   | 'mcp.row.pausedPill'
-  | 'mcp.row.officialTag'
-  | 'mcp.row.officialHint'
-  | 'mcp.statusPill.official'
+  | 'mcp.row.profileTag'
+  | 'mcp.row.profileHint'
+  | 'mcp.statusPill.profile'
   | 'mcp.split.enable'
   | 'mcp.split.disable'
   | 'mcp.split.enableWorkspace'
@@ -710,9 +710,9 @@ export const zh: Dictionary = {
   'mcp.row.lazyHint': '工具不全部下发，模型需要时再加载',
   'mcp.row.noDescription': '（无描述）',
   'mcp.row.pausedPill': '配置已暂停',
-  'mcp.row.officialTag': '官方 MCP',
-  'mcp.row.officialHint': '在官方连接器页配置，本面板只读显示状态',
-  'mcp.statusPill.official': '由官方管理',
+  'mcp.row.profileTag': '配置档案',
+  'mcp.row.profileHint': '在 profile 配置中声明的自定义 MCP 服务器（由 MCP 管理器运行），本面板只读显示状态',
+  'mcp.statusPill.profile': '配置档案（只读）',
   'mcp.split.enable': '启用',
   'mcp.split.disable': '禁用',
   'mcp.split.enableWorkspace': '启用（工作区）',
@@ -1167,9 +1167,9 @@ export const en: Dictionary = {
   'mcp.row.lazyHint': 'Tools are not all declared up front; the model loads them when needed',
   'mcp.row.noDescription': '(no description)',
   'mcp.row.pausedPill': 'Configuration paused',
-  'mcp.row.officialTag': 'Official MCP',
-  'mcp.row.officialHint': 'Configured in the official Connectors page; this panel shows its state read-only',
-  'mcp.statusPill.official': 'Managed officially',
+  'mcp.row.profileTag': 'Profile config',
+  'mcp.row.profileHint': 'Custom MCP server declared in the profile composition (run by the MCP manager); this panel shows its state read-only',
+  'mcp.statusPill.profile': 'Profile config (read-only)',
   'mcp.split.enable': 'Enable',
   'mcp.split.disable': 'Disable',
   'mcp.split.enableWorkspace': 'Enable (workspace)',

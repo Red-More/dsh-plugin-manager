@@ -43,7 +43,7 @@ import {
 } from '../src/host/mcp/resolve.js'
 import { belongsTo, statsOf } from '../src/host/mcp/catalog.js'
 import { configOf, visibleOf } from '../src/host/mcp/runtime.js'
-import { definitionOfOfficial, readOfficialMcpRows } from '../src/host/mcp/official.js'
+import { definitionOfProfile, readProfileMcpRows } from '../src/host/mcp/profile.js'
 import { createMcpCatalog } from '../src/host/mcp/catalog.js'
 import { OverrideStore } from '../src/host/store/override-store.js'
 
@@ -564,9 +564,9 @@ test('a definition is complete when its transport has what it needs', () => {
   assert.equal(definitionComplete({ transport: 'streamable-http', url: '' }), false)
 })
 
-// --------------------------------------------------- official MCP manager rows
+// ---------------------------------------- profile-composition custom MCP rows
 
-test('the official server row and manager dictionary are read as global rows', () => {
+test('the profile server row and manager dictionary are read as custom rows', () => {
   // The user's CodeGraph server lives in the profile's
   // `@deepseek-ai/dsh-mcp-manager/server` row, not in this plugin's mcp.json.
   const entries = [
@@ -596,7 +596,7 @@ test('the official server row and manager dictionary are read as global rows', (
       },
     },
   ]
-  const rows = readOfficialMcpRows({
+  const rows = readProfileMcpRows({
     loader: { entries: () => entries },
     manager: {
       list: () => [
@@ -623,8 +623,8 @@ test('the official server row and manager dictionary are read as global rows', (
   assert.deepEqual(remote.record.definition.headers, [{ key: 'X-Key', value: '', secret: true }])
 })
 
-test('a disabled official server row is reported as disabled', () => {
-  const rows = readOfficialMcpRows({
+test('a disabled profile server row is reported as disabled', () => {
+  const rows = readProfileMcpRows({
     loader: {
       entries: () => [
         {
@@ -642,11 +642,11 @@ test('a disabled official server row is reported as disabled', () => {
   assert.equal(rows[0].runtime.state, 'disabled')
 })
 
-test('an unrepresentable official config is skipped, not shown as broken', () => {
-  assert.equal(definitionOfOfficial({ transport: 'stdio', command: '  ' }), null)
-  assert.equal(definitionOfOfficial({ transport: 'streamable-http', url: '' }), null)
-  assert.equal(definitionOfOfficial({ transport: 'grpc' }), null)
-  const rows = readOfficialMcpRows({
+test('an unrepresentable profile config is skipped, not shown as broken', () => {
+  assert.equal(definitionOfProfile({ transport: 'stdio', command: '  ' }), null)
+  assert.equal(definitionOfProfile({ transport: 'streamable-http', url: '' }), null)
+  assert.equal(definitionOfProfile({ transport: 'grpc' }), null)
+  const rows = readProfileMcpRows({
     loader: {
       entries: () => [
         { options: { name: '@deepseek-ai/dsh-mcp-manager/server', config: { serverName: 'bad', transport: 'grpc' } } },
@@ -656,8 +656,8 @@ test('an unrepresentable official config is skipped, not shown as broken', () =>
   assert.deepEqual(rows, [])
 })
 
-test('the catalog merges official rows read-only and lets own definitions win', async () => {
-  const dir = await tempDir('official-catalog')
+test('the catalog merges profile rows read-only as custom-profile, never official, and lets own definitions win', async () => {
+  const dir = await tempDir('profile-catalog')
   const store = new McpStore({ filePath: nodePath.join(dir, 'mcp.json') })
   await store.load()
   const overrides = new OverrideStore({ filePath: nodePath.join(dir, 'overrides.json') })
@@ -667,7 +667,7 @@ test('the catalog merges official rows read-only and lets own definitions win', 
     available: () => true,
     info: () => emptyRuntime('disabled'),
   }
-  const officialRecord = record({ name: 'codegraph', definition: stdio({ command: 'node.exe' }) })
+  const profileRecord = record({ name: 'codegraph', definition: stdio({ command: 'node.exe' }) })
   const catalog = createMcpCatalog({
     store,
     overrides,
@@ -675,9 +675,9 @@ test('the catalog merges official rows read-only and lets own definitions win', 
     paused: () => false,
     restorable: () => null,
     workspaces: async () => [],
-    official: () => [
+    profile: () => [
       {
-        record: officialRecord,
+        record: profileRecord,
         runtime: { state: 'connected', toolCount: 3, lastError: null, tools: [] },
       },
       {
@@ -691,8 +691,10 @@ test('the catalog merges official rows read-only and lets own definitions win', 
   const payload = await catalog.build(dir)
   const servers = payload.groups.flatMap((group) => group.servers)
   const codegraph = servers.find((row) => row.name === 'codegraph')
-  assert.ok(codegraph, 'the official server is listed')
-  assert.equal(codegraph.source, 'official')
+  assert.ok(codegraph, 'the profile server is listed')
+  // A custom server from the profile composition is NOT an official component.
+  assert.equal(codegraph.source, 'profile')
+  assert.notEqual(codegraph.source, 'official')
   assert.equal(codegraph.effectiveEnabled, true)
   assert.equal(codegraph.runtime.state, 'connected')
   assert.equal(codegraph.runtime.toolCount, 3)
@@ -705,8 +707,8 @@ test('the catalog merges official rows read-only and lets own definitions win', 
   assert.equal(payload.stats.total, 2)
 })
 
-test('an official row is not shadowed by this plugin\'s definition in another workspace', async () => {
-  const dir = await tempDir('official-own-names')
+test('a profile row is not shadowed by this plugin\'s definition in another workspace', async () => {
+  const dir = await tempDir('profile-own-names')
   const store = new McpStore({ filePath: nodePath.join(dir, 'mcp.json') })
   await store.load()
   const overrides = new OverrideStore({ filePath: nodePath.join(dir, 'overrides.json') })
@@ -728,7 +730,7 @@ test('an official row is not shadowed by this plugin\'s definition in another wo
     paused: () => false,
     restorable: () => null,
     workspaces: async () => [],
-    official: () => [
+    profile: () => [
       {
         record: record({ name: 'codegraph', definition: stdio({ command: 'node.exe' }) }),
         runtime: { state: 'connected', toolCount: 2, lastError: null, tools: [] },
@@ -742,12 +744,12 @@ test('an official row is not shadowed by this plugin\'s definition in another wo
   assert.equal(rowA.length, 1)
   assert.equal(rowA[0].source, 'own')
 
-  // In B the workspace definition does not apply, so the official server shows
+  // In B the workspace definition does not apply, so the profile server shows
   // through; its state does not depend on this plugin's own client host.
   const inB = await catalog.build(workspaceB)
   const rowB = inB.groups.flatMap((group) => group.servers).find((row) => row.name === 'codegraph')
   assert.ok(rowB)
-  assert.equal(rowB.source, 'official')
+  assert.equal(rowB.source, 'profile')
   assert.equal(rowB.runtime.state, 'connected')
   assert.equal(rowB.reason, null)
 })

@@ -65,10 +65,11 @@ export function McpCard(props: McpCardProps): ReactNode {
   const endpoint = endpointOf(row.definition)
   const workspaceScoped = row.scope === 'workspace'
   const overrideScoped = row.override !== 'default'
-  // Rows read from the official MCP manager are owned by the official plugin:
-  // this panel shows their state but must not offer writes this plugin cannot
-  // perform (the official manager owns those profile rows).
-  const official = row.source === 'official'
+  // Rows declared in the profile composition are user custom servers, not
+  // official connector components. The profile composition owns their writes:
+  // this panel shows their state read-only because it must not offer writes it
+  // cannot perform.
+  const profileScoped = row.source === 'profile'
 
   const overrideMenu = usePopover()
   const moreMenu = usePopover()
@@ -77,9 +78,9 @@ export function McpCard(props: McpCardProps): ReactNode {
 
   // The status line names the layer that currently decides the row, exactly as the
   // skill card does, so "why is this on/off" answers in the same words in both tabs.
-  const statusLabel = official
+  const statusLabel = profileScoped
     ? row.effectiveEnabled
-      ? tt('mcp.statusPill.official')
+      ? tt('mcp.statusPill.profile')
       : tt('mcp.statusPill.globalDisabled')
     : overrideScoped
     ? row.effectiveEnabled
@@ -135,9 +136,9 @@ export function McpCard(props: McpCardProps): ReactNode {
             <span className="dsm-tag" data-tone="muted" title={endpoint}>
               {tt(transportKey(row))}
             </span>
-            {official ? (
-              <span className="dsm-tag" data-tone="muted" title={tt('mcp.row.officialHint')}>
-                {tt('mcp.row.officialTag')}
+            {profileScoped ? (
+              <span className="dsm-tag" data-tone="muted" title={tt('mcp.row.profileHint')}>
+                {tt('mcp.row.profileTag')}
               </span>
             ) : null}
             {row.definition.toolLoading === 'on-demand' ? (
@@ -184,7 +185,7 @@ export function McpCard(props: McpCardProps): ReactNode {
             </span>
           )}
           <span className="dsm-spacer" />
-          {official ? null : (
+          {profileScoped ? null : (
             <>
               <EnablementSplit
                 main={actions.main}
@@ -201,7 +202,7 @@ export function McpCard(props: McpCardProps): ReactNode {
           )}
         </div>
 
-        {official ? null : (
+        {profileScoped ? null : (
           <AnchoredMenu
             anchor={caretRef}
             open={overrideMenu.open}
@@ -227,7 +228,7 @@ export function McpCard(props: McpCardProps): ReactNode {
           </AnchoredMenu>
         )}
 
-        {official ? null : (
+        {profileScoped ? null : (
           <AnchoredMenu anchor={moreRef} open={moreMenu.open} onClose={moreMenu.close} label={tt('action.more')}>
             <button
               type="button"
