@@ -1,24 +1,34 @@
 /**
  * One agent card in the panel.
  *
- * The card shows routing metadata only — that is all the model ever sees of a
- * card, so showing exactly the same fields keeps the panel honest about what a
- * role is worth. The prompt body is reachable through Preview, and its size is
- * shown as a hint because that size is the cost the mode exists to defer.
+ * Unified with the skills and MCP cards: the same three-region card (identity,
+ * description, one action bar) and the same four-cell enablement split plus
+ * more menu. The differences are the ones an agent genuinely needs:
+ *
+ * - the tile uses the skill glyph;
+ * - the description region also names `whenToUse` and team members;
+ * - the connection capsule becomes the body-size pill, because prompt size is
+ *   the cost this module exists to defer;
+ * - the more menu carries preview, edit/copy and delete.
  *
  * @module dsh-plugin-manager/client/components/agent-card
  */
 
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import type { AgentCard } from '../../shared/agent-types.js'
-import type { Translate } from '../hooks.js'
+import { agentEnabledOf, agentRowActions, type AgentAction } from '../agent-view.js'
+import { usePopover, type Translate } from '../hooks.js'
+import { AnchoredMenu } from './anchored-menu.js'
 import { SkillGlyph } from './icons.js'
+import { EnablementSplit } from './split-button.js'
 
 /** Props for {@link AgentRow}. */
 export interface AgentRowProps {
   readonly card: AgentCard
   readonly busy: boolean
   readonly tt: Translate
+  readonly error?: string | undefined
+  readonly onCommand: (card: AgentCard, action: AgentAction) => void
   readonly onPreview: (card: AgentCard) => void
   readonly onEdit: (card: AgentCard) => void
   readonly onCopy: (card: AgentCard) => void
@@ -40,10 +50,37 @@ export function AgentRow(props: AgentRowProps): ReactNode {
   const { card, busy, tt } = props
   const shadowed = card.shadowedBy !== null
   const route = card.model
+  const overrideScoped = (card.override ?? 'default') !== 'default'
+  const enabled = agentEnabledOf(card)
+
+  const overrideMenu = usePopover()
+  const moreMenu = usePopover()
+  const caretRef = useRef<HTMLButtonElement | null>(null)
+  const moreRef = useRef<HTMLButtonElement | null>(null)
+
+  // The status line names the layer that decides the card, in the same words
+  // the skill and MCP cards use.
+  const statusLabel = overrideScoped
+    ? enabled
+      ? tt('statusPill.workspaceEnabled')
+      : tt('statusPill.workspaceDisabled')
+    : (card.globalEnabled ?? !card.disabled)
+      ? tt('statusPill.globalEnabled')
+      : tt('statusPill.globalDisabled')
+
+  const actions = agentRowActions(card, tt)
+  const canDelete = card.bodyWritable && !shadowed
+  const canEdit = card.bodyWritable && !shadowed
+  const canCopy = !card.bodyWritable && !shadowed
 
   return (
     <div className="dsm-cardWrap">
-      <div className="dsm-card" data-shadowed={shadowed ? 'true' : undefined}>
+      <div
+        className="dsm-card"
+        data-shadowed={shadowed ? 'true' : undefined}
+        data-enabled={enabled ? 'true' : undefined}
+        data-paused={card.paused === true ? 'true' : undefined}
+      >
         <div className="dsm-cardHead">
           <span className="dsm-tile" aria-hidden="true">
             <SkillGlyph size={8} />
@@ -57,8 +94,12 @@ export function AgentRow(props: AgentRowProps): ReactNode {
                 {tt('agents.shadowedTag')}
               </span>
             ) : null}
+            {card.category === 'workspace' ? (
+              <span className="dsm-tag" data-tone="muted" title={card.workspaceRoot ?? ''}>
+                {tt('row.workspaceTag')}
+              </span>
+            ) : null}
             {card.team ? <span className="dsm-tag" data-tone="muted">{tt('agents.teamTag')}</span> : null}
-            {card.disabled ? <span className="dsm-tag" data-tone="warn">{tt('agents.disabledTag')}</span> : null}
             {card.bodyWritable ? null : (
               <span className="dsm-tag" data-tone="muted" title={tt('agents.readonlyHint')}>
                 {tt('agents.readonlyTag')}
@@ -89,33 +130,143 @@ export function AgentRow(props: AgentRowProps): ReactNode {
         ) : null}
 
         <div className="dsm-cardFoot">
-          <span className="dsm-statusPill" data-on={!shadowed && !card.disabled ? 'true' : undefined}>
+          <span
+            className="dsm-statusPill"
+            data-on={!shadowed && enabled ? 'true' : undefined}
+            data-scoped={!shadowed && overrideScoped ? 'true' : undefined}
+            data-tone={card.paused === true ? 'warn' : undefined}
+            title={card.paused === true ? tt('mcp.reason.paused') : statusLabel}
+          >
+            {card.paused === true ? tt('mcp.row.pausedPill') : statusLabel}
+          </span>
+          <span className="dsm-callChip" title={tt('agents.bodySizeHint')}>
             {tt('agents.bodySize', { size: sizeLabel(card.bodyBytes) })}
           </span>
+          {card.disabled && !card.paused ? (
+            <span className="dsm-cardNote" title={tt('agents.disabledTag')}>
+              {tt('agents.disabledTag')}
+            </span>
+          ) : null}
           <span className="dsm-spacer" />
-          <button type="button" className="dsm-btn dsm-btnSm" disabled={busy} onClick={() => props.onPreview(card)}>
-            {tt('agents.preview')}
-          </button>
-          {shadowed ? null : card.bodyWritable ? (
-            <button type="button" className="dsm-btn dsm-btnSm" disabled={busy} onClick={() => props.onEdit(card)}>
-              {tt('agents.edit')}
-            </button>
-          ) : (
-            <button type="button" className="dsm-btn dsm-btnSm" disabled={busy} onClick={() => props.onCopy(card)}>
-              {tt('agents.copy')}
-            </button>
+          {shadowed ? null : (
+            <>
+              <EnablementSplit
+                main={actions.main}
+                busy={busy}
+                tt={tt}
+                caretRef={caretRef}
+                menuOpen={overrideMenu.open}
+                onMenuToggle={overrideMenu.toggle}
+                onRun={(action) => props.onCommand(card, action)}
+                showCaret={actions.choices.length > 0}
+              />
+              <button
+                ref={moreRef}
+                type="button"
+                className="dsm-toolBtn"
+                aria-label={tt('action.more')}
+                aria-haspopup="menu"
+                aria-expanded={moreMenu.open}
+                title={tt('action.more')}
+                disabled={busy}
+                onClick={moreMenu.toggle}
+              >
+                ⋯
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            className="dsm-btn dsm-btnSm dsm-btnDanger"
-            disabled={busy || !card.bodyWritable || shadowed}
-            title={card.bodyWritable ? (shadowed ? tt('agents.shadowedHint', { source: card.shadowedBy ?? '' }) : undefined) : tt('agents.readonlyHint')}
-            onClick={() => props.onDelete(card)}
-          >
-            {tt('agents.delete')}
-          </button>
         </div>
+
+        {shadowed ? null : (
+          <AnchoredMenu
+            anchor={caretRef}
+            open={overrideMenu.open}
+            onClose={overrideMenu.close}
+            label={tt('switch.submenu')}
+          >
+            {actions.choices.map((choice) => (
+              <button
+                key={choice.key}
+                type="button"
+                role="menuitem"
+                className="dsm-menuItem"
+                title={choice.title}
+                disabled={busy || choice.disabled}
+                onClick={() => {
+                  overrideMenu.close()
+                  props.onCommand(card, choice)
+                }}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </AnchoredMenu>
+        )}
+
+        {shadowed ? null : (
+          <AnchoredMenu anchor={moreRef} open={moreMenu.open} onClose={moreMenu.close} label={tt('action.more')}>
+            <button
+              type="button"
+              role="menuitem"
+              className="dsm-menuItem"
+              onClick={() => {
+                moreMenu.close()
+                props.onPreview(card)
+              }}
+            >
+              {tt('agents.preview')}
+            </button>
+            {canEdit ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="dsm-menuItem"
+                disabled={busy}
+                onClick={() => {
+                  moreMenu.close()
+                  props.onEdit(card)
+                }}
+              >
+                {tt('action.edit')}
+              </button>
+            ) : null}
+            {canCopy ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="dsm-menuItem"
+                disabled={busy}
+                onClick={() => {
+                  moreMenu.close()
+                  props.onCopy(card)
+                }}
+              >
+                {tt('agents.copy')}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              role="menuitem"
+              className="dsm-menuItem"
+              data-danger="true"
+              disabled={busy || !canDelete}
+              title={canDelete ? undefined : tt('agents.readonlyHint')}
+              onClick={() => {
+                moreMenu.close()
+                props.onDelete(card)
+              }}
+            >
+              {tt('action.delete')}
+            </button>
+          </AnchoredMenu>
+        )}
       </div>
+
+      {props.error === undefined ? null : (
+        <div className="dsm-banner" data-tone="error">
+          {props.error}
+        </div>
+      )}
     </div>
   )
 }

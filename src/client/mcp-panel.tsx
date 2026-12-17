@@ -65,6 +65,8 @@ export interface McpPanelProps {
   readonly onOpenDialog: (dialog: McpDialogState) => void
   readonly onPayload: (payload: McpListPayload | undefined) => void
   readonly onRestore: (root: string, restore: boolean) => void
+  /** Open the shared settings dialog from the header. */
+  readonly onOpenSettings?: (() => void) | undefined
 }
 
 /**
@@ -424,6 +426,16 @@ export function McpPanel(props: McpPanelProps): ReactNode {
             {loading ? <span className="dsm-spinner" /> : null}
             <span>{loading ? tt('refreshing') : tt('refresh')}</span>
           </button>
+          {props.onOpenSettings === undefined ? null : (
+            <button
+              type="button"
+              className="dsm-btn"
+              title={tt('settings.title')}
+              onClick={props.onOpenSettings}
+            >
+              {tt('settings.title')}
+            </button>
+          )}
           <button
             type="button"
             className="dsm-btn dsm-btnPrimary"

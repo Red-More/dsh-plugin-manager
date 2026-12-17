@@ -390,6 +390,13 @@ It works differently from the "generate a preset" approach on purpose:
   parent's current composition, so it keeps the parent's tool surface.
 - **A recommended model is a pair** `provider/model`; a bare model name is
   ignored with a warning instead of guessing a provider.
+- **Two enablement layers, the same as skills and MCP**: the card's own
+  `disabled` frontmatter is the global layer, and each workspace has an override
+  in the shared `overrides.json` (`agent:<name>`). Only enabled cards enter the
+  model catalog, the `delegate_agent` available list, and routing.
+- **The same page structure as the other two tabs**: the same header (refresh /
+  settings / add), stats line, search, scope and status filters, collapsible
+  groups, card split button and more menu (preview / edit or copy / delete).
 
 Three limits are shown at the bottom of the panel: `tools` / `disallowedTools`
 are recorded and **not enforced**; the body is the first instruction and **not a

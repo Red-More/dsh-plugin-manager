@@ -51,6 +51,8 @@ export const ROUTES = {
   agentSave: `${API_PREFIX}/agent-save`,
   agentDelete: `${API_PREFIX}/agent-delete`,
   agentCopy: `${API_PREFIX}/agent-copy`,
+  agentSetGlobal: `${API_PREFIX}/agent-set-global`,
+  agentSetOverride: `${API_PREFIX}/agent-set-override`,
 } as const
 
 /** A kebab-case skill identity, the only form the harness accepts. */

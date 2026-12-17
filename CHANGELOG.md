@@ -8,6 +8,13 @@
 - **修正**：`source` 改为 `'own' | 'profile'`，profile 声明行以 `source: 'profile'` 合并；`official.ts` 更名为 `profile.ts`（`readProfileMcpRows` / `definitionOfProfile`），界面文案改为「配置档案」「配置档案（只读）」，只读原因如实说明为 profile 配置的写入方拥有写操作，而不是标为官方组件。`source: 'official'` 不再存在。
 - **测试**：单测、e2e 与渲染测试均断言 profile 行 `source === 'profile'` 且不出现「官方 MCP」「由官方管理」文案。
 
+### 优化（统一 subagent 与 MCP、skill 模块的交互）
+
+- **数据模型对齐**：`AgentCard` 增加 `globalEnabled` / `override` / `effectiveEnabled` / `paused`，与技能和 MCP 行同构；工作区层复用共享 `overrides.json`（键 `agent:<name>`），`AgentsPayload` 增加 `restorable`。
+- **启停流程对齐**：新增 `/agent-set-global` 与 `/agent-set-override` 路由；全局层写入 frontmatter `disabled` 并清除覆盖，工作区层写覆盖；卡片、模型目录、`delegate_agent` 与 `routableCards` 均按有效层过滤。
+- **UI 与操作流程对齐**：`AgentsPane` 改为与 MCP/skill 相同的标题行（刷新/设置/新建）、统计行、搜索、范围与状态筛选、可折叠分组、持久化视图状态；`AgentRow` 改为同样的卡片 + 四态分割按钮 + 更多菜单（预览 / 编辑或复制 / 删除），并显示状态胶囊与正文大小胶囊；恢复询问与设置入口与另两个标签页共用。
+- **测试**：新增启用层解析、只读卡片仅写工作区层、路由与目录覆盖率测试，并更新渲染测试。
+
 ### 修复（MCP 列表为空）
 
 - **官方 MCP 服务器现在会显示在 MCP 标签页**：此前列表只读取本插件自己的 `mcp.json`，因此只在官方连接器页（profile 的 `@deepseek-ai/dsh-mcp-manager/server` 行或 `@deepseek-ai/dsh-mcp-manager` 的 `servers` 字典）配置的服务器（例如 CodeGraph）会让列表完全为空。现在目录会只读地合并官方 `mcpManager` 拥有的服务器行，并从 `ctx.mcpManager.list()` 读取它们的连接状态与工具数；官方行带「官方 MCP」标记，不提供本插件的编辑 / 启停 / 删除操作，写入仍归官方插件。同名时本插件自己的定义优先。

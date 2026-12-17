@@ -19,7 +19,9 @@
 
 import path from 'node:path'
 import { readFile } from 'node:fs/promises'
+import { agentOverrideKey } from '../../shared/agent-constants.js'
 import type { AgentCard } from '../../shared/agent-types.js'
+import type { OverrideValue } from '../../shared/types.js'
 import { parseFrontmatter } from '../frontmatter/index.js'
 import { mergeAgentCards, type MergedAgents } from './merge.js'
 import { scanAgentRoot } from './scan.js'
@@ -41,6 +43,17 @@ const EMPTY: CacheEntry = { cards: [], warnings: [], shadowedCount: 0, loaded: f
 export interface AgentCatalogDeps {
   readonly roots: (workspaceRoot: string | null) => readonly AgentRootSpec[]
   readonly warn: (message: unknown) => void
+  /**
+   * The shared override store, read for the workspace layer.
+   *
+   * Optional so a composition (and a unit test) without overrides keeps the
+   * card's own `disabled` frontmatter as the only switch.
+   */
+  readonly overrides?: {
+    get(workspaceRoot: string, name: string): OverrideValue | undefined
+  } | undefined
+  /** Whether the workspace's configuration is paused awaiting a restore answer. */
+  readonly paused?: ((workspaceRoot: string) => boolean) | undefined
 }
 
 /** The catalog interface the rest of the plugin programs against. */
@@ -94,13 +107,39 @@ export function createAgentCatalog(deps: AgentCatalogDeps): AgentCatalog {
     const cards: AgentCard[] = results.flatMap((result) => result.cards)
     const warnings: string[] = results.flatMap((result) => result.warnings)
     const merged = mergeAgentCards(cards)
+    const decorated = merged.cards.map((card) => withEnablement(card, workspaceRoot))
     entries.set(cacheKey(workspaceRoot), {
-      cards: merged.cards,
+      cards: decorated,
       warnings: [...warnings, ...merged.warnings],
       shadowedCount: merged.shadowedCount,
       loaded: true,
     })
-    return merged
+    return { ...merged, cards: decorated }
+  }
+
+  /**
+   * Apply both enablement layers to one card.
+   *
+   * Mirrors the skill and MCP modules: a workspace override wins over the
+   * card's global switch (`disabled` in frontmatter), and a workspace whose
+   * configuration is paused resolves as if no override existed.
+   */
+  const withEnablement = (card: AgentCard, workspaceRoot: string | null): AgentCard => {
+    const globalEnabled = !card.disabled
+    let override: OverrideValue = 'default'
+    if (workspaceRoot !== null && workspaceRoot !== '' && deps.overrides !== undefined) {
+      const paused = deps.paused?.(workspaceRoot) === true
+      override = paused ? 'default' : (deps.overrides.get(workspaceRoot, agentOverrideKey(card.name)) ?? 'default')
+    }
+    const effectiveEnabled =
+      override === 'enabled' ? true : override === 'disabled' ? false : globalEnabled
+    return {
+      ...card,
+      globalEnabled,
+      override,
+      effectiveEnabled,
+      paused: deps.paused?.(workspaceRoot ?? '') === true,
+    }
   }
 
   const refresh = (workspaceRoot: string | null): Promise<MergedAgents> => {

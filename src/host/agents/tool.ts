@@ -273,7 +273,7 @@ export function createDelegateTool(deps: DelegateDeps): unknown {
 
       const workspace = deps.workspaceFor(exec) ?? deps.fallbackWorkspace()
       const cards = await deps.cardsFor(workspace)
-      const available = cards.filter((card) => card.shadowedBy === null && !card.disabled)
+      const available = cards.filter((card) => card.shadowedBy === null && (card.effectiveEnabled ?? !card.disabled))
       const card = available.find((candidate) => candidate.name === requested)
       if (card === undefined) {
         const names = available.map((candidate) => candidate.name).sort()

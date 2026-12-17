@@ -35,3 +35,23 @@ export const AGENT_ROUTING_DESCRIPTION_MAX = 160
 
 /** The name the delegation tool registers under. */
 export const DELEGATE_TOOL_NAME = 'delegate_agent'
+
+/**
+ * The prefix a workspace override uses for an agent card.
+ *
+ * Overrides share one store with the skill and MCP modules, so an agent
+ * override has to be unable to collide with a skill name. Skill names are
+ * kebab-case and therefore never contain a colon, which makes `agent:<name>`
+ * unambiguous.
+ */
+export const AGENT_OVERRIDE_PREFIX = 'agent:'
+
+/** The override record name for one agent card. */
+export function agentOverrideKey(name: string): string {
+  return `${AGENT_OVERRIDE_PREFIX}${name}`
+}
+
+/** True when an override record name belongs to this module. */
+export function isAgentOverrideKey(value: string): boolean {
+  return value.startsWith(AGENT_OVERRIDE_PREFIX)
+}

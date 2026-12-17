@@ -93,6 +93,20 @@ export interface AgentCard {
   readonly team: boolean
   /** Listed in the panel but absent from the catalog and undelegatable. */
   readonly disabled: boolean
+  /**
+   * The global layer: whether the card's own frontmatter allows it to be used.
+   *
+   * Mirrors the skill and MCP rows: the global switch is derived from the
+   * card file (`disabled: true` turns it off), and the workspace layer is an
+   * override recorded against one workspace in the shared override store.
+   */
+  readonly globalEnabled: boolean
+  /** The workspace layer for the workspace being viewed. */
+  readonly override: import('./types.js').OverrideValue
+  /** What the model actually gets in this workspace. */
+  readonly effectiveEnabled: boolean
+  /** The workspace's configuration is paused awaiting a restore decision. */
+  readonly paused?: boolean
 
   readonly path: string
   readonly dir: string | null
@@ -120,6 +134,8 @@ export interface AgentsPayload {
   readonly warnings: readonly string[]
   /** Cards hidden behind a same-named winner, for the panel's notice. */
   readonly shadowedCount: number
+  /** The same pending restore question the skills and MCP tabs show. */
+  readonly restorable?: import('./types.js').RestorableInfo | null
   /** False when the composition has no subagent service, so delegation is off. */
   readonly delegationReady: boolean
   /**

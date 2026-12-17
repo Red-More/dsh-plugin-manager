@@ -68,7 +68,9 @@ var ROUTES = {
   agentRead: `${API_PREFIX}/agent`,
   agentSave: `${API_PREFIX}/agent-save`,
   agentDelete: `${API_PREFIX}/agent-delete`,
-  agentCopy: `${API_PREFIX}/agent-copy`
+  agentCopy: `${API_PREFIX}/agent-copy`,
+  agentSetGlobal: `${API_PREFIX}/agent-set-global`,
+  agentSetOverride: `${API_PREFIX}/agent-set-override`
 };
 var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function isSkillName(value) {
@@ -3147,6 +3149,21 @@ function readProfileMcpRows(deps) {
 import path10 from "node:path";
 import { readFile as readFile5 } from "node:fs/promises";
 
+// src/shared/agent-constants.ts
+var AGENT_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function isAgentName(value) {
+  return typeof value === "string" && AGENT_NAME_RE.test(value);
+}
+var AGENT_FILE = "AGENT.md";
+var AGENT_BODY_MAX = 64 * 1024;
+var AGENTS_PROMPT_MAX_CHARS = 4e3;
+var AGENT_ROUTING_DESCRIPTION_MAX = 160;
+var DELEGATE_TOOL_NAME = "delegate_agent";
+var AGENT_OVERRIDE_PREFIX = "agent:";
+function agentOverrideKey(name2) {
+  return `${AGENT_OVERRIDE_PREFIX}${name2}`;
+}
+
 // src/host/agents/merge.ts
 function mergeAgentCards(rows) {
   const ordered = [...rows].sort((a, b) => {
@@ -3203,17 +3220,6 @@ function mergeAgentCards(rows) {
 // src/host/agents/scan.ts
 import { readdir as readdir2, readFile as readFile4, stat as stat6 } from "node:fs/promises";
 import path9 from "node:path";
-
-// src/shared/agent-constants.ts
-var AGENT_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-function isAgentName(value) {
-  return typeof value === "string" && AGENT_NAME_RE.test(value);
-}
-var AGENT_FILE = "AGENT.md";
-var AGENT_BODY_MAX = 64 * 1024;
-var AGENTS_PROMPT_MAX_CHARS = 4e3;
-var AGENT_ROUTING_DESCRIPTION_MAX = 160;
-var DELEGATE_TOOL_NAME = "delegate_agent";
 
 // src/host/agents/parse-card.ts
 import path8 from "node:path";
@@ -3328,6 +3334,11 @@ function parseAgentDocument(absolutePath, text2, origin) {
     members: team ? listOf("members") : [],
     team,
     disabled,
+    // The workspace layer (`override`, `effectiveEnabled`, `paused`) is filled
+    // by the catalog, which knows the workspace in view and the override store.
+    globalEnabled: !disabled,
+    override: "default",
+    effectiveEnabled: !disabled,
     path: absolutePath,
     dir: deriveDir(absolutePath),
     source: origin.source,
@@ -3447,13 +3458,30 @@ function createAgentCatalog(deps) {
     const cards = results.flatMap((result) => result.cards);
     const warnings = results.flatMap((result) => result.warnings);
     const merged = mergeAgentCards(cards);
+    const decorated = merged.cards.map((card) => withEnablement(card, workspaceRoot));
     entries.set(cacheKey(workspaceRoot), {
-      cards: merged.cards,
+      cards: decorated,
       warnings: [...warnings, ...merged.warnings],
       shadowedCount: merged.shadowedCount,
       loaded: true
     });
-    return merged;
+    return { ...merged, cards: decorated };
+  };
+  const withEnablement = (card, workspaceRoot) => {
+    const globalEnabled = !card.disabled;
+    let override = "default";
+    if (workspaceRoot !== null && workspaceRoot !== "" && deps.overrides !== void 0) {
+      const paused = deps.paused?.(workspaceRoot) === true;
+      override = paused ? "default" : deps.overrides.get(workspaceRoot, agentOverrideKey(card.name)) ?? "default";
+    }
+    const effectiveEnabled = override === "enabled" ? true : override === "disabled" ? false : globalEnabled;
+    return {
+      ...card,
+      globalEnabled,
+      override,
+      effectiveEnabled,
+      paused: deps.paused?.(workspaceRoot ?? "") === true
+    };
   };
   const refresh = (workspaceRoot) => {
     const key = cacheKey(workspaceRoot);
@@ -3543,7 +3571,7 @@ function renderLine(card, options) {
 }
 function renderCatalog(cards, options = {}) {
   const maxChars = options.maxChars ?? AGENTS_PROMPT_MAX_CHARS;
-  const usable = cards.filter((card) => card.shadowedBy === null && !card.disabled).slice().sort((left, right) => left.name.localeCompare(right.name));
+  const usable = cards.filter((card) => card.shadowedBy === null && (card.effectiveEnabled ?? !card.disabled)).slice().sort((left, right) => left.name.localeCompare(right.name));
   if (usable.length === 0) return "";
   const header = `\u53EF\u7528\u5B50\u667A\u80FD\u4F53\uFF08\u7528 \`${DELEGATE_TOOL_NAME}\` \u7684 \`agent\` \u53C2\u6570\u6307\u5B9A\u4E0B\u5217\u540D\u5B57\uFF09\uFF1A`;
   const lines = [header];
@@ -3755,7 +3783,7 @@ function createDelegateTool(deps) {
       if (task === "") throw new Error(`\`${DELEGATE_TOOL_NAME}\` \u9700\u8981\u4E00\u4E2A \`task\` \u4EFB\u52A1\u63CF\u8FF0`);
       const workspace = deps.workspaceFor(exec) ?? deps.fallbackWorkspace();
       const cards = await deps.cardsFor(workspace);
-      const available = cards.filter((card2) => card2.shadowedBy === null && !card2.disabled);
+      const available = cards.filter((card2) => card2.shadowedBy === null && (card2.effectiveEnabled ?? !card2.disabled));
       const card = available.find((candidate) => candidate.name === requested);
       if (card === void 0) {
         const names = available.map((candidate) => candidate.name).sort();
@@ -3969,6 +3997,25 @@ ${draft.body.trim()}
       if (scope === "global" || card.category === "global") deps.catalog.invalidate();
       else deps.catalog.invalidate(workspaceRoot);
       return { name: card.name, path: target };
+    },
+    async setGlobal(workspaceRoot, name2, enabled) {
+      const cards = await deps.catalog.cardsFor(workspaceRoot);
+      const card = requireCard(cards, name2);
+      if (!card.bodyWritable) {
+        throw new AgentStoreError(
+          "read-only",
+          `"${card.name}" \u6765\u81EA\u5916\u90E8\u76EE\u5F55\uFF08${card.source}\uFF09\uFF0C\u8FD9\u91CC\u4E0D\u80FD\u7F16\u8F91\uFF1B\u8BF7\u6539\u7528\u300C\u590D\u5236\u5230\u6211\u7684\u76EE\u5F55\u300D`
+        );
+      }
+      const raw = await io("read the agent card", () => readFile6(card.path, "utf8"));
+      const parsed = parseFrontmatter(raw);
+      const data = { ...parsed.data };
+      if (enabled) delete data["disabled"];
+      else data["disabled"] = true;
+      const text2 = serializeFrontmatter({ data, body: parsed.body, hasFrontmatter: true });
+      await io("write the agent card", () => writeDocumentAtomic(card.path, text2));
+      invalidateFor(card.category, workspaceRoot);
+      return { name: card.name, path: card.path, enabled };
     }
   };
 }
@@ -4023,6 +4070,9 @@ function createAgentRoutes(deps) {
   };
   const list = wrap(async (_request, response, url) => {
     const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
+    const scope = await canonicalWorkspaceRoot(workspace);
+    const paused = deps.lifecycle?.isPaused(scope) === true;
+    if (paused) deps.catalog.invalidate(workspace);
     deps.catalog.invalidate(workspace);
     const merged = await deps.catalog.inspectFor(workspace);
     const payload = {
@@ -4031,7 +4081,8 @@ function createAgentRoutes(deps) {
       warnings: merged.warnings,
       shadowedCount: merged.shadowedCount,
       delegationReady: deps.delegationReady(),
-      ...deps.delegationNotes === void 0 ? {} : { delegationNotes: deps.delegationNotes() }
+      ...deps.delegationNotes === void 0 ? {} : { delegationNotes: deps.delegationNotes() },
+      ...deps.lifecycle === void 0 ? {} : { restorable: deps.lifecycle.restorable(scope) }
     };
     writeJson(response, 200, payload);
   });
@@ -4102,12 +4153,56 @@ function createAgentRoutes(deps) {
       throw error;
     }
   });
+  const setGlobal = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = String(body["name"] ?? "");
+    if (!isAgentName(name2)) throw new RouteError(400, "name must be kebab-case");
+    const enabled = body["enabled"];
+    if (typeof enabled !== "boolean") throw new RouteError(400, "expected { name, enabled }");
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const scope = await canonicalWorkspaceRoot(workspace);
+    if (deps.lifecycle?.isPaused(scope) === true) {
+      throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
+    }
+    try {
+      const result = await deps.store.setGlobal(workspace, name2, enabled);
+      if (deps.overrides !== void 0) {
+        await deps.overrides.set(scope, agentOverrideKey(name2), "default");
+      }
+      writeJson(response, 200, { ok: true, ...result, workspace });
+    } catch (error) {
+      if (error instanceof AgentStoreError) throw new RouteError(statusOf(error), error.message);
+      throw error;
+    }
+  });
+  const setOverride = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = String(body["name"] ?? "");
+    if (!isAgentName(name2)) throw new RouteError(400, "name must be kebab-case");
+    const override = body["override"];
+    if (override !== "enabled" && override !== "disabled" && override !== "default") {
+      throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'");
+    }
+    if (deps.overrides === void 0) throw new RouteError(503, "the override store is unavailable in this composition");
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const scope = await canonicalWorkspaceRoot(workspace);
+    if (deps.lifecycle?.isPaused(scope) === true) {
+      throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
+    }
+    await deps.overrides.set(scope, agentOverrideKey(name2), override);
+    deps.catalog.invalidate(workspace);
+    writeJson(response, 200, { ok: true, name: name2, override, workspace });
+  });
   const table = [
     { path: ROUTES.agents, handler: list },
     { path: ROUTES.agentRead, handler: read },
     { path: ROUTES.agentSave, handler: save },
     { path: ROUTES.agentDelete, handler: remove },
-    { path: ROUTES.agentCopy, handler: copy }
+    { path: ROUTES.agentCopy, handler: copy },
+    { path: ROUTES.agentSetGlobal, handler: setGlobal },
+    { path: ROUTES.agentSetOverride, handler: setOverride }
   ];
   return table.map((route) => ({
     kind: "exact",
@@ -5727,7 +5822,12 @@ function apply(ctx, config = {}) {
     ...config.claudeHome === void 0 ? {} : { claudeHome: config.claudeHome },
     workspaceRoot
   });
-  const agentCatalog = createAgentCatalog({ roots: agentRoots, warn });
+  const agentCatalog = createAgentCatalog({
+    roots: agentRoots,
+    warn,
+    overrides: store,
+    paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot)
+  });
   const agentStore = createAgentStore({
     catalog: agentCatalog,
     rootFor: (scope, workspaceRoot) => writableRootFor(scope, { dshHome, workspaceRoot })
@@ -5844,6 +5944,8 @@ function apply(ctx, config = {}) {
       delegationReady: () => delegationReady,
       delegationNotes: () => [...delegationNotes],
       defaultWorkspace,
+      overrides: store,
+      lifecycle,
       warn
     });
     const disposers = [...routes, ...mcpRoutes, ...agentRoutes].map((route) => ctx.webServer.register(route));

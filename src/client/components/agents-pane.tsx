@@ -1,20 +1,36 @@
 /**
- * The agent pane: grouped cards, the three disclaimers, and the editor dialogs.
+ * The agent pane: data flow and composition.
  *
- * The disclaimers are not decoration. Each one names something a user moving from
- * a preset-based agent manager would reasonably assume and that this mode does
- * **not** do. Saying so up front is cheaper than supporting the assumption
- * afterwards, and it keeps the panel from over-promising what a "role" is here.
+ * Unified with the skills and MCP tabs: the same header (title, counters,
+ * refresh, settings, primary add), the same search and filter row, collapsible
+ * card grids, and the same four-cell enablement split on every card. The pane
+ * does not render the top bar (segmented control + workspace picker): that
+ * belongs to the shared panel so switching tabs never changes the workspace.
  *
  * @module dsh-plugin-manager/client/components/agents-pane
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react'
 import type { AgentCard, AgentCategory, AgentDetail, AgentsPayload } from '../../shared/agent-types.js'
+import type { ScopeFilter, StatusFilter } from '../../shared/types.js'
 import type { AgentSaveRequest, Api } from '../api.js'
+import {
+  AGENT_SCOPE_FILTERS,
+  agentRowActions,
+  agentScopeOf,
+  agentStatsOf,
+  countAgentCards,
+  filterAgentGroups,
+  groupAgentCards,
+  type AgentGroup,
+} from '../agent-view.js'
 import type { Translate } from '../hooks.js'
+import { loadViewState, saveViewState } from '../view-state.js'
 import { AgentRow } from './agent-card.js'
 import { Dialog } from './dialog.js'
+import { FilterRow, SearchBox } from './filters.js'
+import { RestoreBanner } from './restore-banner.js'
+import { RestoreDialog } from './restore-dialog.js'
 
 /** Props for {@link AgentsPane}. */
 export interface AgentsPaneProps {
@@ -24,6 +40,12 @@ export interface AgentsPaneProps {
   readonly workspace: string | undefined
   /** Bumped by the page after a dialog finishes, to force a refetch. */
   readonly revision: number
+  /** Answer the restore question, shared with the skills and MCP tabs. */
+  readonly onRestore?: (root: string, restore: boolean) => void
+  /** Open the shared settings dialog. */
+  readonly onOpenSettings?: () => void
+  /** Asked when the host resolves a different workspace than the one requested. */
+  readonly onWorkspaceSettled?: (root: string) => void
 }
 
 /** Which dialog is open. */
@@ -35,17 +57,16 @@ type PaneDialog =
 
 /** Group cards by category, keeping source order inside each group. */
 export function groupCards(cards: readonly AgentCard[], tt: Translate): Array<{ title: string; cards: AgentCard[] }> {
-  const workspace = cards.filter((card) => card.category === 'workspace')
-  // A configured custom directory is global in reach but not part of the DSH
-  // home, so it gets its own group instead of being mixed into "Global".
-  const custom = cards.filter((card) => card.category === 'global' && card.source === 'custom')
-  const global = cards.filter((card) => card.category === 'global' && card.source !== 'custom')
-  const groups: Array<{ title: string; cards: AgentCard[] }> = []
-  if (workspace.length > 0) groups.push({ title: tt('agents.groupWorkspace'), cards: workspace })
-  if (custom.length > 0) groups.push({ title: tt('agents.groupCustom'), cards: custom })
-  if (global.length > 0) groups.push({ title: tt('agents.groupGlobal'), cards: global })
-  return groups
+  return groupAgentCards(cards, tt).map((group) => ({ title: group.title, cards: [...group.cards] }))
 }
+
+/** Stable key for one card in the list. */
+export function agentRowKey(card: AgentCard): string {
+  return `${card.source}\u0000${card.name}\u0000${card.path}`
+}
+
+/** Counters shown before the first load. */
+const EMPTY_STATS = { total: 0, enabled: 0, disabled: 0 } as const
 
 /**
  * Render the agent pane.
@@ -55,31 +76,116 @@ export function groupCards(cards: readonly AgentCard[], tt: Translate): Array<{ 
 export function AgentsPane(props: AgentsPaneProps): ReactNode {
   const { api, tt, workspace, revision } = props
   const [payload, setPayload] = useState<AgentsPayload | undefined>(undefined)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
   const [busy, setBusy] = useState(false)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
   const [dialog, setDialog] = useState<PaneDialog>({ kind: 'none' })
   const [detail, setDetail] = useState<AgentDetail | undefined>(undefined)
 
+  const [initialView] = useState(() => loadViewState())
+  const [query, setQuery] = useState('')
+  const [scope, setScope] = useState<ScopeFilter>(() => agentScopeOf(initialView.scope))
+  const [status, setStatus] = useState<StatusFilter>(initialView.status)
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(initialView.collapsed)
+  const [restoreOpen, setRestoreOpen] = useState(false)
+
+  const generation = useRef(0)
+  const remembered = useRef(initialView.scrollTop)
+  const listNode = useRef<HTMLDivElement | null>(null)
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const restorable = payload?.restorable ?? null
+
+  /** Ask when a pending restore question appears, sharing the skills/MCP rule. */
   useEffect(() => {
-    let alive = true
+    if (restorable !== null) setRestoreOpen(true)
+    else setRestoreOpen(false)
+  }, [restorable])
+
+  /** Load the catalog for the workspace in view. */
+  const { onWorkspaceSettled } = props
+  const fill = useCallback(async (): Promise<void> => {
+    generation.current += 1
+    const mine = generation.current
+    setLoading(true)
     setError(undefined)
-    // Switching workspace must not leave the previous workspace's cards on
-    // screen while the new list is loading.
-    setPayload(undefined)
-    setNotice(undefined)
-    api
-      .agents(workspace)
-      .then((next) => {
-        if (alive) setPayload(next)
-      })
-      .catch((caught: unknown) => {
-        if (alive) setError(tt('agents.loadFailed', { error: caught instanceof Error ? caught.message : String(caught) }))
-      })
-    return () => {
-      alive = false
+    try {
+      const next = await api.agents(workspace)
+      if (mine !== generation.current) return
+      setPayload(next)
+      if (workspace !== undefined && next.workspace !== workspace && next.workspace !== '') {
+        onWorkspaceSettled?.(next.workspace)
+      }
+    } catch (caught: unknown) {
+      if (mine !== generation.current) return
+      setError(tt('agents.loadFailed', { error: caught instanceof Error ? caught.message : String(caught) }))
+    } finally {
+      if (mine === generation.current) setLoading(false)
     }
-  }, [api, workspace, revision, tt])
+  }, [api, workspace, tt, onWorkspaceSettled])
+
+  const fillRef = useRef(fill)
+  fillRef.current = fill
+
+  // Switching workspace starts at the top, exactly as the skills and MCP tabs do.
+  useEffect(() => {
+    remembered.current = 0
+    if (listNode.current !== null) listNode.current.scrollTop = 0
+    void fillRef.current()
+  }, [workspace])
+
+  // Re-read on an explicit revision bump or when the tab becomes visible again.
+  useEffect(() => {
+    void fillRef.current()
+  }, [revision])
+
+  useEffect(() => {
+    const onVisible = (): void => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      void fillRef.current()
+    }
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+    if (typeof window !== 'undefined') window.addEventListener('pageshow', onVisible)
+    return () => {
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+      if (typeof window !== 'undefined') window.removeEventListener('pageshow', onVisible)
+    }
+  }, [])
+
+  /** Persist the filters and collapsed groups, like the sibling tabs. */
+  useEffect(() => {
+    saveViewState({ scope, status, collapsed })
+  }, [scope, status, collapsed])
+
+  /** Restore the remembered offset as soon as the list exists. */
+  const listRef = useCallback((node: HTMLDivElement | null): void => {
+    listNode.current = node
+    if (node === null) return
+    if (remembered.current > 0) node.scrollTop = remembered.current
+  }, [])
+
+  /** Track the offset; the write is trailing so scrolling stays cheap. */
+  const onListScroll = useCallback((event: UIEvent<HTMLDivElement>): void => {
+    remembered.current = event.currentTarget.scrollTop
+    if (scrollTimer.current !== null) return
+    scrollTimer.current = setTimeout(() => {
+      scrollTimer.current = null
+      saveViewState({ scrollTop: remembered.current })
+    }, 200)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (scrollTimer.current === null) return
+      clearTimeout(scrollTimer.current)
+      scrollTimer.current = null
+      saveViewState({ scrollTop: remembered.current })
+    },
+    [],
+  )
 
   /** Reload the pane from disk. */
   const refresh = useCallback((): void => {
@@ -100,6 +206,70 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
     setError(undefined)
   }, [])
 
+  /** Patch one card in place so a toggle does not refetch the whole catalog. */
+  const patchCard = useCallback((key: string, patch: Partial<AgentCard>): void => {
+    setPayload((current) => {
+      if (current === undefined) return current
+      const cards = current.cards.map((card) => (agentRowKey(card) === key ? { ...card, ...patch } : card))
+      return { ...current, cards }
+    })
+  }, [])
+
+  /**
+   * Run one enablement action for a card, optimistically, rolling back when the
+   * host refuses -- identical to the skills and MCP panels.
+   */
+  const runCommand = useCallback(
+    (card: AgentCard, action: ReturnType<typeof agentRowActions>['main']): void => {
+      if (restorable !== null) {
+        setRestoreOpen(true)
+        return
+      }
+      const key = agentRowKey(card)
+      const original = { ...card }
+      const nextOverride = action.override ?? card.override ?? 'default'
+      const givesBack = action.override === 'default' && action.global === undefined
+      const nextGlobal = action.global ?? (givesBack ? true : (card.globalEnabled ?? !card.disabled))
+      const effective = nextOverride === 'enabled' ? true : nextOverride === 'disabled' ? false : nextGlobal
+      setBusyKey(key)
+      setRowErrors((current) => {
+        const next = { ...current }
+        delete next[key]
+        return next
+      })
+      patchCard(key, {
+        override: nextOverride,
+        globalEnabled: nextGlobal,
+        effectiveEnabled: effective,
+        disabled: !nextGlobal,
+      })
+      void (async () => {
+        try {
+          if (action.global !== undefined) {
+            await api.agentSetGlobal(card.name, action.global, workspace)
+          } else if (action.override !== undefined) {
+            await api.agentSetOverride(card.name, action.override, workspace)
+          }
+          await fillRef.current()
+        } catch (caught: unknown) {
+          patchCard(key, {
+            override: original.override,
+            globalEnabled: original.globalEnabled,
+            effectiveEnabled: original.effectiveEnabled,
+            disabled: original.disabled,
+          })
+          setRowErrors((current) => ({
+            ...current,
+            [key]: caught instanceof Error ? caught.message : String(caught),
+          }))
+        } finally {
+          setBusyKey(null)
+        }
+      })()
+    },
+    [api, patchCard, restorable, workspace],
+  )
+
   /** Open the preview dialog and load the card's body. */
   const openPreview = useCallback(
     (card: AgentCard): void => {
@@ -110,8 +280,6 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
         .agentRead(card.name, workspace)
         .then(setDetail)
         .catch((caught: unknown) => {
-          // Without this the dialog would sit on "loading" forever: the body
-          // read failing is exactly what the user needs to be told.
           setError(caught instanceof Error ? caught.message : String(caught))
         })
     },
@@ -120,11 +288,11 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
 
   const copy = useCallback(
     (card: AgentCard): void => {
-      const scope: AgentCategory = 'workspace'
+      const targetScope: AgentCategory = 'workspace'
       setBusy(true)
       setNotice(undefined)
       api
-        .agentCopy(card.name, scope, workspace)
+        .agentCopy(card.name, targetScope, workspace)
         .then(() => {
           announce(tt('agents.copied'))
           refresh()
@@ -155,10 +323,161 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
     [announce, api, refresh, workspace],
   )
 
-  const groups = useMemo(() => groupCards(payload?.cards ?? [], tt), [payload, tt])
+  const allGroups = useMemo(
+    () => groupAgentCards(payload?.cards ?? [], tt),
+    [payload, tt],
+  ) as readonly AgentGroup[]
+  const groups = useMemo(
+    () => filterAgentGroups(allGroups, { query, scope, status }),
+    [allGroups, query, scope, status],
+  )
+  const shown = countAgentCards(groups)
+  const stats = payload === undefined ? EMPTY_STATS : agentStatsOf(payload.cards)
+
+  const toggleGroup = useCallback((key: string): void => {
+    setCollapsed((current) => ({ ...current, [key]: current[key] !== true }))
+  }, [])
+
+  const clearFilters = useCallback((): void => {
+    setQuery('')
+    setStatus('all')
+    setScope('all')
+  }, [])
+
+  const decideRestore = useCallback(
+    (root: string, restore: boolean): void => {
+      setRestoreOpen(false)
+      props.onRestore?.(root, restore)
+    },
+    [props],
+  )
+
+  let listArea: ReactNode
+  if (error !== undefined && payload === undefined) {
+    listArea = (
+      <div className="dsm-empty">
+        <span className="dsm-emptyTitle">{error}</span>
+        <button type="button" className="dsm-btn" onClick={() => void fillRef.current()}>
+          {tt('list.retry')}
+        </button>
+      </div>
+    )
+  } else if (payload === undefined && loading) {
+    listArea = (
+      <div className="dsm-empty">
+        <span className="dsm-emptyTitle">{tt('browse.loading')}</span>
+      </div>
+    )
+  } else if (shown === 0) {
+    const filtered = query !== '' || scope !== 'all' || status !== 'all'
+    listArea = (
+      <div className="dsm-empty dsm-emptyPanel">
+        <span className="dsm-emptyTitle">{filtered ? tt('agents.emptyFiltered') : tt('agents.empty')}</span>
+        <span className="dsm-emptyHint">{filtered ? '' : tt('agents.emptyHint')}</span>
+        {filtered ? (
+          <button type="button" className="dsm-btn" onClick={clearFilters}>
+            {tt('list.clearFilters')}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="dsm-btn dsm-btnPrimary"
+            onClick={() => setDialog({ kind: 'edit', card: undefined })}
+          >
+            {tt('agents.new')}
+          </button>
+        )}
+      </div>
+    )
+  } else {
+    listArea = (
+      <div className="dsm-list" ref={listRef} onScroll={onListScroll}>
+        {groups.map((group) => (
+          <section key={group.key} className="dsm-group">
+            <button
+              type="button"
+              className="dsm-groupHead"
+              aria-expanded={collapsed[group.key] !== true}
+              title={group.title}
+              onClick={() => toggleGroup(group.key)}
+            >
+              <span className="dsm-caret" aria-hidden="true" />
+              <span className="dsm-groupTitle">{group.title}</span>
+              <span className="dsm-groupCount">{tt('list.count', { count: group.cards.length })}</span>
+              <span className="dsm-groupRule" aria-hidden="true" />
+            </button>
+            {collapsed[group.key] === true ? null : (
+              <div className="dsm-grid">
+                {group.cards.map((card) => {
+                  const key = agentRowKey(card)
+                  return (
+                    <AgentRow
+                      key={`${card.source}:${card.path}`}
+                      card={card}
+                      busy={busy || busyKey === key}
+                      tt={tt}
+                      error={rowErrors[key]}
+                      onCommand={runCommand}
+                      onPreview={openPreview}
+                      onEdit={(target) => setDialog({ kind: 'edit', card: target })}
+                      onCopy={copy}
+                      onDelete={(target) => setDialog({ kind: 'delete', card: target })}
+                    />
+                  )
+                })}
+              </div>
+            )}
+          </section>
+        ))}
+      </div>
+    )
+  }
 
   return (
-    <div className="dsm-agentPane">
+    <>
+      <div className="dsm-titleRow">
+        <h2 className="dsm-title">{tt('agents.title')}</h2>
+        <span className="dsm-spacer" />
+        <div className="dsm-actions">
+          <button
+            type="button"
+            className="dsm-btn"
+            disabled={loading}
+            aria-busy={loading}
+            title={tt('refresh')}
+            onClick={() => void fillRef.current()}
+          >
+            {loading ? <span className="dsm-spinner" /> : null}
+            <span>{loading ? tt('refreshing') : tt('refresh')}</span>
+          </button>
+          {props.onOpenSettings === undefined ? null : (
+            <button
+              type="button"
+              className="dsm-btn"
+              title={tt('settings.title')}
+              onClick={props.onOpenSettings}
+            >
+              {tt('settings.title')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="dsm-btn dsm-btnPrimary"
+            disabled={busy}
+            onClick={() => {
+              setNotice(undefined)
+              setDialog({ kind: 'edit', card: undefined })
+            }}
+          >
+            {tt('agents.new')}
+          </button>
+        </div>
+      </div>
+
+      <p className="dsm-stats">
+        {tt('agents.stats.line', { total: stats.total, enabled: stats.enabled, disabled: stats.disabled })}
+      </p>
+
       <div className="dsm-banner" data-tone="info">
         {tt('agents.intro')}
       </div>
@@ -185,56 +504,26 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
           {tt('agents.shadowedCount', { count: payload.shadowedCount })}
         </div>
       ) : null}
-
-      <div className="dsm-agentToolbar">
-        <span className="dsm-spacer" />
-        <button
-          type="button"
-          className="dsm-btn dsm-btnPrimary"
-          disabled={busy}
-          onClick={() => {
-            setNotice(undefined)
-            setDialog({ kind: 'edit', card: undefined })
-          }}
-        >
-          {tt('agents.new')}
-        </button>
-      </div>
-
-      {payload === undefined ? (
-        <div className="dsm-empty">
-          <span className="dsm-emptyHint">{tt('browse.loading')}</span>
-        </div>
-      ) : payload.cards.length === 0 ? (
-        <div className="dsm-empty dsm-emptyPanel">
-          <span className="dsm-emptyTitle">{tt('agents.empty')}</span>
-          <span className="dsm-emptyHint">{tt('agents.emptyHint')}</span>
-        </div>
-      ) : (
-        groups.map((group) => (
-          <section key={group.title} className="dsm-group">
-            <div className="dsm-groupHead" role="presentation">
-              <span className="dsm-groupTitle">{group.title}</span>
-              <span className="dsm-groupCount">{group.cards.length}</span>
-              <span className="dsm-groupRule" />
-            </div>
-            <div className="dsm-list">
-              {group.cards.map((card) => (
-                <AgentRow
-                  key={`${card.source}:${card.path}`}
-                  card={card}
-                  busy={busy}
-                  tt={tt}
-                  onPreview={openPreview}
-                  onEdit={(target) => setDialog({ kind: 'edit', card: target })}
-                  onCopy={copy}
-                  onDelete={(target) => setDialog({ kind: 'delete', card: target })}
-                />
-              ))}
-            </div>
-          </section>
-        ))
+      {restorable === null ? null : (
+        <RestoreBanner
+          info={restorable}
+          busy={false}
+          tt={tt}
+          onDecide={(restore) => decideRestore(restorable.root, restore)}
+        />
       )}
+
+      <SearchBox value={query} tt={tt} onChange={setQuery} />
+      <FilterRow
+        scope={scope}
+        status={status}
+        shown={shown}
+        tt={tt}
+        onScope={setScope}
+        onStatus={setStatus}
+        scopeFilters={AGENT_SCOPE_FILTERS}
+      />
+      {listArea}
 
       <div className="dsm-agentNotes">
         <p>{tt('agents.disclaimer.tools')}</p>
@@ -294,7 +583,17 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
           }}
         />
       ) : null}
-    </div>
+
+      {restoreOpen && restorable !== null ? (
+        <RestoreDialog
+          info={restorable}
+          busy={false}
+          tt={tt}
+          onClose={() => setRestoreOpen(false)}
+          onDecide={(restore) => decideRestore(restorable.root, restore)}
+        />
+      ) : null}
+    </>
   )
 }
 
@@ -306,10 +605,6 @@ export interface AgentWarningsBannerProps {
 
 /**
  * Every reading notice, one line each.
- *
- * The list is rendered in full rather than showing only the first with a
- * tooltip: a tooltip is not readable in every shell, and one missing member
- * must not hide another.
  */
 export function AgentWarningsBanner({ warnings, tt }: AgentWarningsBannerProps): ReactNode {
   return (
@@ -335,13 +630,7 @@ interface AgentDeleteDialogProps {
   readonly onConfirm: () => void
 }
 
-/**
- * The delete confirmation.
- *
- * Skills and MCP both confirm before removing a record; an agent card is no
- * different — it is a file the user wrote, and one misplaced click should not
- * move it to `.trash` without a word.
- */
+/** The delete confirmation. */
 function AgentDeleteDialog({ tt, card, busy, onClose, onConfirm }: AgentDeleteDialogProps): ReactNode {
   return (
     <Dialog
@@ -376,10 +665,6 @@ interface AgentEditorProps {
 
 /**
  * The create/edit dialog.
- *
- * Editing an existing card loads its body first: the list payload deliberately
- * carries metadata only, so the body has to be fetched for the one card being
- * edited rather than for every card in the panel.
  */
 function AgentEditor(props: AgentEditorProps): ReactNode {
   const { api, tt, workspace, card } = props
@@ -406,8 +691,6 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
         if (alive) setBody(detail.body)
       })
       .catch((caught: unknown) => {
-        // A failed read must not look like an empty body: saving would then
-        // erase the card's real prompt. Surface it and keep Save disabled.
         if (alive) setBodyError(caught instanceof Error ? caught.message : String(caught))
       })
       .finally(() => {
@@ -429,8 +712,6 @@ function AgentEditor(props: AgentEditorProps): ReactNode {
       team,
       ...(team && members.trim() !== '' ? { members: members.trim() } : {}),
       body,
-      // Editing must write back to the file the user is looking at; without
-      // this a bundle card would be duplicated as a flat file and shadowed.
       ...(card === undefined ? {} : { existingPath: card.path }),
     }
     setSaving(true)

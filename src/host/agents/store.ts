@@ -121,6 +121,12 @@ export interface AgentStore {
   save(scope: AgentCategory, workspaceRoot: string | null, draft: AgentDraft): Promise<AgentWriteResult>
   remove(workspaceRoot: string | null, name: string): Promise<AgentDeleteResult>
   copy(workspaceRoot: string | null, name: string, scope: AgentCategory): Promise<AgentCopyResult>
+  /**
+   * Flip the card's own global switch, the same layer the skill and MCP split
+   * buttons write. Only the card's frontmatter `disabled` key changes; unmanaged
+   * fields survive.
+   */
+  setGlobal(workspaceRoot: string | null, name: string, enabled: boolean): Promise<{ name: string; path: string; enabled: boolean }>
 }
 
 /**
@@ -360,6 +366,26 @@ export function createAgentStore(deps: AgentStoreDeps): AgentStore {
       if (scope === 'global' || card.category === 'global') deps.catalog.invalidate()
       else deps.catalog.invalidate(workspaceRoot)
       return { name: card.name, path: target }
+    },
+
+    async setGlobal(workspaceRoot, name, enabled) {
+      const cards = await deps.catalog.cardsFor(workspaceRoot)
+      const card = requireCard(cards, name)
+      if (!card.bodyWritable) {
+        throw new AgentStoreError(
+          'read-only',
+          `"${card.name}" 来自外部目录（${card.source}），这里不能编辑；请改用「复制到我的目录」`,
+        )
+      }
+      const raw = await io('read the agent card', () => readFile(card.path, 'utf8'))
+      const parsed = parseFrontmatter(raw)
+      const data: Record<string, unknown> = { ...parsed.data }
+      if (enabled) delete data['disabled']
+      else data['disabled'] = true
+      const text = serializeFrontmatter({ data, body: parsed.body, hasFrontmatter: true })
+      await io('write the agent card', () => writeDocumentAtomic(card.path, text))
+      invalidateFor(card.category, workspaceRoot)
+      return { name: card.name, path: card.path, enabled }
     },
   }
 }

@@ -11,6 +11,7 @@ import path from 'node:path'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { Readable } from 'node:stream'
 import { createAgentCatalog } from '../src/host/agents/catalog.js'
 import { mergeAgentCards, routableCards } from '../src/host/agents/merge.js'
 import { parseAgentDocument, parseModelRoute, sequenceLooksLost, stringList } from '../src/host/agents/parse-card.js'
@@ -20,6 +21,8 @@ import { createAgentRoutes } from '../src/host/agents/routes.js'
 import { createAgentStore } from '../src/host/agents/store.js'
 import { createDelegateTool, renderRoleGuidance } from '../src/host/agents/tool.js'
 import { ROUTES } from '../src/shared/constants.js'
+import { agentRowActions, agentRowStateOf } from '../src/client/agent-view.js'
+import { OverrideStore } from '../src/host/store/override-store.js'
 
 /** Build an agent card with sensible defaults. */
 function card(overrides = {}) {
@@ -34,6 +37,9 @@ function card(overrides = {}) {
     members: [],
     team: false,
     disabled: false,
+    globalEnabled: true,
+    override: 'default',
+    effectiveEnabled: overrides.disabled === undefined ? true : !overrides.disabled,
     path: '/a/reviewer.md',
     dir: null,
     source: 'global-dsh',
@@ -976,4 +982,118 @@ test('sequence warning only looks at the frontmatter, not the prompt body', () =
   ].join('\n')
   assert.equal(sequenceLooksLost(text, 'mcpServers'), false)
   assert.equal(sequenceLooksLost('no frontmatter here\nmcpServers:\n  - codegraph\n', 'mcpServers'), false)
+})
+
+// ------------------------------------------------- unified enablement layers
+
+test('agent enablement resolves without an override (default = global switch)', () => {
+  const enabled = card({ disabled: false, globalEnabled: true, effectiveEnabled: true })
+  assert.equal(agentRowStateOf(enabled), 'global-enabled')
+  const disabled = card({ disabled: true, globalEnabled: false, effectiveEnabled: false })
+  assert.equal(agentRowStateOf(disabled), 'global-disabled')
+})
+
+test('agent enablement: a workspace override wins over the global switch', () => {
+  // Disabled globally, enabled for this workspace.
+  const forcedOn = card({ disabled: true, globalEnabled: false, override: 'enabled', effectiveEnabled: true })
+  assert.equal(agentRowStateOf(forcedOn), 'workspace-enabled')
+  const forcedOnActions = agentRowActions(forcedOn, (key) => key)
+  assert.deepEqual(forcedOnActions.choices.map((entry) => entry.override), ['disabled', 'default'])
+
+  // Enabled globally, disabled for this workspace.
+  const forcedOff = card({ disabled: false, globalEnabled: true, override: 'disabled', effectiveEnabled: false })
+  assert.equal(agentRowStateOf(forcedOff), 'workspace-disabled')
+  const forcedOffActions = agentRowActions(forcedOff, (key) => key)
+  assert.deepEqual(forcedOffActions.choices.map((entry) => entry.override), ['default', 'enabled'])
+})
+
+test('an agent with a non-writable card flips only the workspace layer', () => {
+  const external = card({ bodyWritable: false, globalEnabled: true, effectiveEnabled: true })
+  const actions = agentRowActions(external, (key) => key)
+  // Main action falls back to the workspace layer; the global option is disabled.
+  assert.equal(actions.main.override, 'disabled')
+  assert.equal(actions.main.global, undefined)
+  const globalChoice = actions.choices.find((entry) => entry.global !== undefined)
+  assert.equal(globalChoice.disabled, true)
+})
+
+test('a workspace agent override is read by the host catalog and route', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsm-agents-override-'))
+  const workspace = path.join(dir, 'ws')
+  const agentsRoot = path.join(workspace, '.dsh', 'agents')
+  await mkdir(agentsRoot, { recursive: true })
+  await writeFile(
+    path.join(agentsRoot, 'reviewer.md'),
+    '---\nname: reviewer\ndescription: Reviews a diff.\n---\n\nBODY\n',
+    'utf8',
+  )
+  const overrides = new OverrideStore({ filePath: path.join(dir, 'overrides.json') })
+  await overrides.load()
+  const catalog = createAgentCatalog({
+    roots: (root) => resolveAgentRoots({
+      dshHome: path.join(dir, 'home'),
+      agentsHome: null,
+      customAgentDirs: [],
+      claudeHome: null,
+      workspaceRoot: root,
+    }),
+    overrides,
+    warn: () => {},
+  })
+  const store = createAgentStore({
+    catalog,
+    rootFor: (scope, root) => writableRootFor(scope, { dshHome: path.join(dir, 'home'), workspaceRoot: root }),
+  })
+  const routes = createAgentRoutes({
+    catalog,
+    store,
+    delegationReady: () => false,
+    defaultWorkspace: () => workspace,
+    overrides,
+    warn: () => {},
+  })
+  const call = async (routePath, body, method = 'POST') => {
+    const barePath = routePath.split('?')[0]
+    const route = routes.find((candidate) => candidate.path === barePath)
+    const request = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), {
+      method,
+      url: routePath,
+      headers: { host: '127.0.0.1:9617', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      socket: { remoteAddress: '127.0.0.1' },
+    })
+    const response = { status: 0, payload: '', writeHead(status) { this.status = status }, end(text) { this.payload = text ?? '' } }
+    await route.handler(request, response)
+    return { status: response.status, body: JSON.parse(response.payload) }
+  }
+
+  const withWorkspace = `${ROUTES.agents}?workspace=${encodeURIComponent(workspace)}`
+  const before = await call(withWorkspace, undefined, 'GET')
+  assert.equal(before.status, 200)
+  assert.equal(before.body.cards[0].effectiveEnabled, true)
+  assert.equal(before.body.cards[0].override, 'default')
+
+  const disabledHere = await call(ROUTES.agentSetOverride, { workspace, name: 'reviewer', override: 'disabled' })
+  assert.equal(disabledHere.status, 200)
+  const after = await call(withWorkspace, undefined, 'GET')
+  assert.equal(after.body.cards[0].effectiveEnabled, false)
+  assert.equal(after.body.cards[0].override, 'disabled')
+
+  // The adapter list and delegation tool follow the effective layer.
+  const routable = routableCards(after.body.cards)
+  assert.equal(routable.length, 0)
+
+  // Clearing the override hands the card back to the global layer.
+  await call(ROUTES.agentSetOverride, { workspace, name: 'reviewer', override: 'default' })
+  assert.equal((await call(withWorkspace, undefined, 'GET')).body.cards[0].effectiveEnabled, true)
+
+  // Global off flips frontmatter and clears the workspace override.
+  const globalOff = await call(ROUTES.agentSetGlobal, { workspace, name: 'reviewer', enabled: false })
+  assert.equal(globalOff.status, 200)
+  const off = await call(withWorkspace, undefined, 'GET')
+  assert.equal(off.body.cards[0].globalEnabled, false)
+  assert.equal(off.body.cards[0].effectiveEnabled, false)
+  assert.match(await readFile(path.join(agentsRoot, 'reviewer.md'), 'utf8'), /disabled: true/)
+  assert.equal(overrides.get(workspace, 'agent:reviewer'), undefined)
+
+  await rm(dir, { recursive: true, force: true })
 })

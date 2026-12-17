@@ -226,6 +226,11 @@ export function parseAgentDocument(absolutePath: string, text: string, origin: C
     members: team ? listOf('members') : [],
     team,
     disabled,
+    // The workspace layer (`override`, `effectiveEnabled`, `paused`) is filled
+    // by the catalog, which knows the workspace in view and the override store.
+    globalEnabled: !disabled,
+    override: 'default',
+    effectiveEnabled: !disabled,
     path: absolutePath,
     dir: deriveDir(absolutePath),
     source: origin.source,

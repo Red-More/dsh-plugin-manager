@@ -161,6 +161,14 @@ export interface Api {
   agentSave(body: AgentSaveRequest): Promise<{ name: string; path: string; root: string }>
   agentDelete(name: string, workspace?: string): Promise<{ name: string; trashed: string }>
   agentCopy(name: string, scope: AgentCategory, workspace?: string): Promise<{ name: string; path: string }>
+  /** Flip a card's own global switch (frontmatter `disabled`). */
+  agentSetGlobal(name: string, enabled: boolean, workspace?: string): Promise<unknown>
+  /** Write or clear the workspace layer for one card. */
+  agentSetOverride(
+    name: string,
+    override: 'enabled' | 'disabled' | 'default',
+    workspace?: string,
+  ): Promise<unknown>
 }
 
 /**
@@ -292,6 +300,20 @@ export function createApi(): Api {
         method: 'POST',
         body: JSON.stringify({ name, scope, workspace }),
       })) as { name: string; path: string }
+    },
+
+    async agentSetGlobal(name, enabled, workspace) {
+      return request(ROUTES.agentSetGlobal, {
+        method: 'POST',
+        body: JSON.stringify({ name, enabled, workspace }),
+      })
+    },
+
+    async agentSetOverride(name, override, workspace) {
+      return request(ROUTES.agentSetOverride, {
+        method: 'POST',
+        body: JSON.stringify({ name, override, workspace }),
+      })
     },
   }
 }

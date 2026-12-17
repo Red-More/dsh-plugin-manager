@@ -285,6 +285,10 @@ export type MessageKey =
   | 'agents.scopeWorkspace'
   | 'agents.scopeGlobal'
   | 'agents.bodyPreviewTitle'
+  | 'agents.title'
+  | 'agents.stats.line'
+  | 'agents.emptyFiltered'
+  | 'agents.bodySizeHint'
   // ---- MCP module --------------------------------------------------------
   | 'mcp.title'
   | 'mcp.add'
@@ -919,6 +923,10 @@ export const zh: Dictionary = {
   'agents.scopeWorkspace': "工作区",
   'agents.scopeGlobal': "全局",
   'agents.bodyPreviewTitle': "提示词正文（预览）",
+  'agents.title': '子智能体',
+  'agents.stats.line': '子智能体总数 {total} · 已启用 {enabled} · 已禁用 {disabled}',
+  'agents.emptyFiltered': '没有符合条件的子智能体',
+  'agents.bodySizeHint': '正文只在角色被委派时注入子智能体，消耗的是子会话的上下文',
 
 }
 
@@ -1375,6 +1383,10 @@ export const en: Dictionary = {
   'agents.scopeWorkspace': "Workspace",
   'agents.scopeGlobal': "Global",
   'agents.bodyPreviewTitle': "Prompt body (preview)",
+  'agents.title': 'Subagents',
+  'agents.stats.line': 'Subagents total {total} · enabled {enabled} · disabled {disabled}',
+  'agents.emptyFiltered': 'No subagents match the filters',
+  'agents.bodySizeHint': 'The body is injected only when the role is delegated, costing the child session context',
 
 }
 

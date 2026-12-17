@@ -111,7 +111,7 @@ function renderLine(card: AgentCard, options: CatalogRenderOptions): string {
 export function renderCatalog(cards: readonly AgentCard[], options: CatalogRenderOptions = {}): string {
   const maxChars = options.maxChars ?? AGENTS_PROMPT_MAX_CHARS
   const usable = cards
-    .filter((card) => card.shadowedBy === null && !card.disabled)
+    .filter((card) => card.shadowedBy === null && (card.effectiveEnabled ?? !card.disabled))
     .slice()
     .sort((left, right) => left.name.localeCompare(right.name))
   if (usable.length === 0) return ''

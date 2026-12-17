@@ -15,8 +15,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { JSON_BODY_MAX, ROUTES } from '../../shared/constants.js'
-import { isAgentName } from '../../shared/agent-constants.js'
+import { agentOverrideKey, isAgentName } from '../../shared/agent-constants.js'
 import type { AgentCategory, AgentDetail, AgentsPayload } from '../../shared/agent-types.js'
+import { canonicalWorkspaceRoot } from '../store/override-store.js'
+import type { OverrideStore } from '../store/override-store.js'
+import type { Lifecycle } from '../lifecycle.js'
 import type { Route } from '../routes/index.js'
 import { RouteError, isLoopbackRequest, messageOf, queryParam, readJsonBody, writeJson } from '../routes/http.js'
 import type { AgentCatalog } from './catalog.js'
@@ -39,6 +42,10 @@ export interface AgentRouteDeps {
   /** The workspace shown when a caller names none. */
   readonly defaultWorkspace: () => string
   readonly warn: (message: unknown) => void
+  /** The shared override store, for the workspace layer. */
+  readonly overrides?: OverrideStore | undefined
+  /** The workspace lifecycle, for the paused/restore state shared by all modules. */
+  readonly lifecycle?: Lifecycle | undefined
 }
 
 /** Resolve an absolute workspace from a caller-supplied value. */
@@ -119,6 +126,10 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
 
   const list = wrap(async (_request, response, url) => {
     const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, 'workspace'))
+    // Override keys and the paused check use one canonical spelling.
+    const scope = await canonicalWorkspaceRoot(workspace)
+    const paused = deps.lifecycle?.isPaused(scope) === true
+    if (paused) deps.catalog.invalidate(workspace)
     // Reading the panel is the user asking for the truth, so drop a stale cache
     // for this workspace first: a card edited in another window must show up
     // on refresh, while other workspaces keep their scans.
@@ -131,6 +142,7 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
       shadowedCount: merged.shadowedCount,
       delegationReady: deps.delegationReady(),
       ...(deps.delegationNotes === undefined ? {} : { delegationNotes: deps.delegationNotes() }),
+      ...(deps.lifecycle === undefined ? {} : { restorable: deps.lifecycle.restorable(scope) }),
     }
     writeJson(response, 200, payload)
   })
@@ -214,12 +226,73 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
     }
   })
 
+  /**
+   * Flip the global layer of one card.
+   *
+   * Matches `/set-global` and `/mcp/set-global`: the card's own frontmatter is
+   * written and the workspace override for the workspace in view is cleared, so
+   * a leftover override never keeps deciding the row.
+   */
+  const setGlobal = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX)
+    if (body === null) throw new RouteError(400, 'invalid JSON body')
+    const name = String(body['name'] ?? '')
+    if (!isAgentName(name)) throw new RouteError(400, 'name must be kebab-case')
+    const enabled = body['enabled']
+    if (typeof enabled !== 'boolean') throw new RouteError(400, 'expected { name, enabled }')
+
+    const workspace = await resolveWorkspace(deps, body['workspace'])
+    const scope = await canonicalWorkspaceRoot(workspace)
+    if (deps.lifecycle?.isPaused(scope) === true) {
+      throw new RouteError(409, 'this workspace has a retired configuration; restore or discard it first')
+    }
+    try {
+      const result = await deps.store.setGlobal(workspace, name, enabled)
+      if (deps.overrides !== undefined) {
+        await deps.overrides.set(scope, agentOverrideKey(name), 'default')
+      }
+      writeJson(response, 200, { ok: true, ...result, workspace })
+    } catch (error) {
+      if (error instanceof AgentStoreError) throw new RouteError(statusOf(error), error.message)
+      throw error
+    }
+  })
+
+  /**
+   * Write or clear the workspace layer of one card.
+   *
+   * A retired configuration is paused until the user answers; writing now would
+   * create an override nobody can see take effect.
+   */
+  const setOverride = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX)
+    if (body === null) throw new RouteError(400, 'invalid JSON body')
+    const name = String(body['name'] ?? '')
+    if (!isAgentName(name)) throw new RouteError(400, 'name must be kebab-case')
+    const override = body['override']
+    if (override !== 'enabled' && override !== 'disabled' && override !== 'default') {
+      throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'")
+    }
+    if (deps.overrides === undefined) throw new RouteError(503, 'the override store is unavailable in this composition')
+
+    const workspace = await resolveWorkspace(deps, body['workspace'])
+    const scope = await canonicalWorkspaceRoot(workspace)
+    if (deps.lifecycle?.isPaused(scope) === true) {
+      throw new RouteError(409, 'this workspace has a retired configuration; restore or discard it first')
+    }
+    await deps.overrides.set(scope, agentOverrideKey(name), override)
+    deps.catalog.invalidate(workspace)
+    writeJson(response, 200, { ok: true, name, override, workspace })
+  })
+
   const table: Array<{ path: string; handler: Route['handler'] }> = [
     { path: ROUTES.agents, handler: list },
     { path: ROUTES.agentRead, handler: read },
     { path: ROUTES.agentSave, handler: save },
     { path: ROUTES.agentDelete, handler: remove },
     { path: ROUTES.agentCopy, handler: copy },
+    { path: ROUTES.agentSetGlobal, handler: setGlobal },
+    { path: ROUTES.agentSetOverride, handler: setOverride },
   ]
 
   return table.map((route) => ({

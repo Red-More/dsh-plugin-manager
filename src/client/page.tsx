@@ -52,6 +52,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
   const [topTab, setTopTab] = useState<TopTab>('skills')
   const [revision, setRevision] = useState(0)
   const [settings, setSettings] = useState<Settings | undefined>(undefined)
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   const tt: Translate = useMemo(() => {
     const dictionary = dictionaryFor(locale)
@@ -69,6 +70,12 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
   }, [refresh])
 
   const openSkillsDialog = useCallback((state: DialogState): void => {
+    if (state.kind === 'settings') {
+      // One settings dialog is shared by all three tabs, so it is owned by the
+      // page rather than one module's dialog branch.
+      setSettingsOpen(true)
+      return
+    }
     setDialog({ module: 'skills', state })
   }, [])
   const openMcpDialog = useCallback((state: McpDialogState): void => {
@@ -111,7 +118,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
 
   const workspace = payload?.workspace ?? ''
 
-  /** Answer the restore question for either module; both share one lifecycle. */
+  /** Answer the restore question for every module; all three share one lifecycle. */
   const answerRestore = useCallback(
     (root: string, restore: boolean): void => {
       void api
@@ -150,6 +157,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
       onOpenDialog={openMcpDialog}
       onPayload={setMcpPayload}
       onRestore={answerRestore}
+      onOpenSettings={() => setSettingsOpen(true)}
     />
   )
 
@@ -165,6 +173,9 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
       tt={tt}
       workspace={workspaceRoot === '' ? undefined : workspaceRoot}
       revision={revision}
+      onWorkspaceSettled={settleWorkspace}
+      onRestore={answerRestore}
+      onOpenSettings={() => setSettingsOpen(true)}
     />
   )
 
@@ -199,10 +210,17 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
         onTabChange={setTopTab}
       />
 
+      {settingsOpen ? (
+        <SettingsDialog
+          api={api}
+          tt={tt}
+          onClose={() => setSettingsOpen(false)}
+          onSaved={setSettings}
+        />
+      ) : null}
+
       {dialog === undefined ? null : dialog.module === 'skills' ? (
-        dialog.state.kind === 'settings' ? (
-          <SettingsDialog api={api} tt={tt} onClose={close} onSaved={setSettings} />
-        ) : dialog.state.kind === 'upload' ? (
+        dialog.state.kind === 'upload' ? (
           <UploadDialog
             api={api}
             tt={tt}
@@ -222,7 +240,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
             onClose={close}
             onCreated={done}
           />
-        ) : (
+        ) : dialog.state.kind === 'delete' ? (
           <ConfirmDeleteDialog
             api={api}
             tt={tt}
@@ -231,7 +249,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
             onClose={close}
             onDeleted={done}
           />
-        )
+        ) : null
       ) : dialog.state.kind === 'delete' ? (
         <McpDeleteDialog api={mcpApi} tt={tt} row={dialog.state.row} onClose={close} onDeleted={done} />
       ) : dialog.state.kind === 'edit' ? (

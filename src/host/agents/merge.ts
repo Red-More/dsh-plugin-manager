@@ -105,6 +105,9 @@ export function mergeAgentCards(rows: readonly AgentCard[]): MergedAgents {
  */
 export function routableCards(cards: readonly AgentCard[]): readonly AgentCard[] {
   return cards
-    .filter((card) => card.shadowedBy === null && !card.disabled)
+    // The effective layer decides: a workspace override may switch a globally
+    // disabled card back on, or switch a globally enabled one off for this
+    // workspace -- exactly as the skill and MCP catalogs resolve.
+    .filter((card) => card.shadowedBy === null && (card.effectiveEnabled ?? !card.disabled))
     .sort((a, b) => a.name.localeCompare(b.name))
 }

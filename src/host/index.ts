@@ -658,7 +658,12 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       workspaceRoot,
     })
 
-  const agentCatalog = createAgentCatalog({ roots: agentRoots, warn })
+  const agentCatalog = createAgentCatalog({
+    roots: agentRoots,
+    warn,
+    overrides: store,
+    paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
+  })
 
   const agentStore = createAgentStore({
     catalog: agentCatalog,
@@ -810,6 +815,8 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       delegationReady: () => delegationReady,
       delegationNotes: () => [...delegationNotes],
       defaultWorkspace,
+      overrides: store,
+      lifecycle,
       warn,
     })
 

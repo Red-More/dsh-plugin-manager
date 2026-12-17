@@ -962,6 +962,7 @@ test('an agent card shows its routing metadata and does not fetch a body', () =>
       card: agentCard({ model: { provider: 'workbuddy', model: 'deepseek-v4-pro' } }),
       busy: false,
       tt,
+      onCommand: () => {},
       onPreview: () => {},
       onEdit: () => {},
       onCopy: () => {},
@@ -972,6 +973,9 @@ test('an agent card shows its routing metadata and does not fetch a body', () =>
   assert.match(html, /Reviews a diff for risk\./)
   assert.match(html, /before merging/)
   assert.match(html, /workbuddy/)
+  // Unified card: the same action bar as skills and MCP, with a split control.
+  assert.match(html, /dsm-cardFoot/)
+  assert.match(html, /dsm-splitMain/)
 })
 
 test('the agent pane states the three limits up front', () => {
@@ -996,20 +1000,21 @@ test('the agent stylesheet is carried in the panel CSS', () => {
   assert.match(CSS, /\.dsm-agentNotes\{/)
 })
 
-test('agent card actions are text buttons, not the fixed-width icon button', () => {
+test('agent card actions use the unified split control and more trigger', () => {
   const html = renderToStaticMarkup(
     createElement(AgentRow, {
       card: agentCard(),
       busy: false,
       tt,
+      onCommand: () => {},
       onPreview: () => {},
       onEdit: () => {},
       onCopy: () => {},
       onDelete: () => {},
     }),
   )
-  assert.ok(html.includes('dsm-btn dsm-btnSm'), 'labels use the labelled button class')
-  assert.equal(html.includes('dsm-toolBtn'), false, 'the 24px icon button would clip these labels')
+  assert.ok(html.includes('dsm-splitMain'), 'the card offers the same split control as skills and MCP')
+  assert.ok(html.includes('dsm-toolBtn'), 'the more trigger sits at the end of the action bar')
 })
 
 test('every agent reading warning is visible in the pane', () => {
