@@ -4,7 +4,7 @@
   "description": "Skill, MCP and agent manager for DeepSeek Harness: browse every skill by source, install from GitHub, a local folder, or a ZIP archive, add custom MCP servers, override enablement per workspace, and manage preset subagents whose prompts are injected only on delegation.",
   "type": "module",
   "license": "MIT",
-  "author": "RedMore",
+  "author": "Red-More",
   "homepage": "https://github.com/Red-More/dsh-plugin-manager#readme",
   "repository": {
     "type": "git",
