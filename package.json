@@ -5,13 +5,13 @@
   "type": "module",
   "license": "MIT",
   "author": "RedMore",
-  "homepage": "https://github.com/RedMore/dsh-plugin-manager#readme",
+  "homepage": "https://github.com/Red-More/dsh-plugin-manager#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/RedMore/dsh-plugin-manager.git"
+    "url": "git+https://github.com/Red-More/dsh-plugin-manager.git"
   },
   "bugs": {
-    "url": "https://github.com/RedMore/dsh-plugin-manager/issues"
+    "url": "https://github.com/Red-More/dsh-plugin-manager/issues"
   },
   "keywords": [
     "deepseek-harness",
