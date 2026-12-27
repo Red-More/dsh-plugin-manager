@@ -138,6 +138,8 @@ export interface RuleSaveBody {
   readonly name?: string
   /** Where a new rule is written; ignored when `path` names an existing rule. */
   readonly scope?: 'global' | 'project'
+  /** The project directory layer a new project rule is written into; defaults to the workspace root. */
+  readonly scopeDir?: string
   /** Absent for a new rule. */
   readonly path?: string
   readonly mode?: RuleMode

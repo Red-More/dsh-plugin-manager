@@ -51,6 +51,14 @@ export interface RuleDraft {
   /** Where a new rule is written. */
   readonly scope?: 'global' | 'project' | undefined
   /**
+   * The project directory layer a new project rule is written into.
+   *
+   * Absent means the workspace root's `.dsh/rules`. A caller-chosen directory
+   * must stay inside the workspace, so the panel's per-layer "+" button cannot
+   * write outside the project the user is looking at.
+   */
+  readonly scopeDir?: string | undefined
+  /**
    * A manually edited frontmatter block (fences excluded).
    *
    * When present this is what gets written, and it must parse to
@@ -178,6 +186,8 @@ export interface RuleStoreDeps {
   readonly workspaceRoot: string
   /** Read the rules currently in scope, so a write can only target one of them. */
   readonly read: () => Promise<readonly LoadedRule[]>
+  /** Read the rules of one directory layer, so a same-layer name is not missed outside the chain. */
+  readonly readLayer?: ((scopeDir: string) => Promise<readonly LoadedRule[]>) | undefined
 }
 
 /** The store's interface. */
@@ -220,9 +230,19 @@ export function createRuleStore(deps: RuleStoreDeps): RuleStore {
         existingData = parseFrontmatter(await io('read the rule', () => readFile(target, 'utf8'))).data
       } else {
         scope = draft.scope === 'global' ? 'global' : 'project'
+        let layerRoot = deps.workspaceRoot
+        if (scope === 'project' && draft.scopeDir !== undefined && draft.scopeDir !== '') {
+          const wanted = path.resolve(draft.scopeDir)
+          const root = path.resolve(deps.workspaceRoot)
+          const relative = path.relative(root, wanted)
+          if (relative.startsWith('..') || path.isAbsolute(relative)) {
+            throw new RuleStoreError('invalid', `目标目录必须位于工作区之内：${draft.scopeDir}`)
+          }
+          layerRoot = wanted
+        }
         const root = scope === 'global'
           ? deps.globalDir
-          : path.join(deps.workspaceRoot, RULES_PROJECT_DIR, RULES_DIR_NAME)
+          : path.join(layerRoot, RULES_PROJECT_DIR, RULES_DIR_NAME)
         target = path.join(root, `${draft.name}.md`)
         // A new rule is unique inside its own directory layer. Another layer
         // (global or a parent folder) may declare the same name: that is the
@@ -232,16 +252,18 @@ export function createRuleStore(deps: RuleStoreDeps): RuleStore {
         if (existsSync(target)) {
           throw new RuleStoreError('conflict', `"${draft.name}" 已存在于目标目录；请改为编辑已有规则，或先删除再新建`)
         }
-        const rules = await deps.read()
+        const rules = deps.readLayer === undefined || scope === 'global'
+          ? await deps.read()
+          : await deps.readLayer(layerRoot)
         // A project rule's `scopeDir` is the directory that owns `.dsh/rules`
         // (and its single-file spellings), so the layer to compare against is
-        // the workspace root, not the `.dsh/rules` folder itself.
-        const layerRoot = scope === 'global' ? deps.globalDir : deps.workspaceRoot
+        // the layer root, not the `.dsh/rules` folder itself.
+        const ownerRoot = scope === 'global' ? deps.globalDir : layerRoot
         const sameName = rules.find(
           (rule) =>
             rule.parsed.name === draft.name
             && rule.ref.origin === scope
-            && path.resolve(rule.ref.scopeDir) === path.resolve(layerRoot),
+            && path.resolve(rule.ref.scopeDir) === path.resolve(ownerRoot),
         )
         if (sameName !== undefined) {
           throw new RuleStoreError(

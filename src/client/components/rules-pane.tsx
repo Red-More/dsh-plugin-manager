@@ -59,7 +59,13 @@ export interface RulesPaneProps {
 type PaneDialog =
   | { readonly kind: 'none' }
   | { readonly kind: 'preview'; readonly row: RuleRow }
-  | { readonly kind: 'edit'; readonly row: RuleRow | undefined; readonly scope: 'global' | 'project' }
+  | {
+      readonly kind: 'edit'
+      readonly row: RuleRow | undefined
+      readonly scope: 'global' | 'project'
+      /** The project layer the "+" was clicked on, for a new rule. */
+      readonly scopeDir?: string | undefined
+    }
   | { readonly kind: 'delete'; readonly row: RuleRow }
 
 /**
@@ -369,9 +375,16 @@ export function RulesPane(props: RulesPaneProps): ReactNode {
             rowErrors={rowErrors}
             onToggle={() => toggleGroup(group.key)}
             onAdd={
-              group.scope === 'global' || workspace === undefined
+              group.scope === 'global'
+                ? () => setDialog({ kind: 'edit', row: undefined, scope: 'global' })
+                : workspace === undefined
                 ? undefined
-                : () => setDialog({ kind: 'edit', row: undefined, scope: 'project' })
+                : () => setDialog({
+                    kind: 'edit',
+                    row: undefined,
+                    scope: 'project',
+                    scopeDir: group.dir ?? workspace,
+                  })
             }
             onCommand={runCommand}
             onPreview={(row) => setDialog({ kind: 'preview', row })}
@@ -545,6 +558,7 @@ export function RulesPane(props: RulesPaneProps): ReactNode {
           rows={rules}
           workspace={workspace}
           initialScope={dialog.scope}
+          initialScopeDir={dialog.scopeDir}
           onClose={close}
           onSaved={() => {
             announce(tt('rules.saved'))

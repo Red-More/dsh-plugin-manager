@@ -178,6 +178,11 @@ export function createMcpRoutes(deps: McpRouteDeps): Route[] {
       ...(workspace !== undefined ? { workspaceRoot: workspace } : {}),
     })
     if (!result.ok) throw new RouteError(409, result.error)
+    // A workspace-scoped definition is part of that workspace's configuration.
+    // Stamp its registry bookkeeping while it is still registered, so removing
+    // the workspace later retires it and asks the restore question even if no
+    // other call ran a lifecycle pass in between.
+    await deps.lifecycle.run()
 
     if (original !== undefined && original !== name) {
       // The override key follows the name in *every* workspace that had one, whether

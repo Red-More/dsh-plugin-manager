@@ -932,6 +932,53 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   /** Flipped once the loader tool is registered, so the panel can say so. */
   let rulesToolReady = false
 
+  /**
+   * The `tools` service that will own the loader tool, when it is mounted.
+   *
+   * The module switch can change after registration, so the tool is registered
+   * and disposed with the switch rather than only with the plugin.
+   */
+  let ruleToolService: { register(tool: unknown): () => void } | undefined
+  let disposeRuleTool: (() => void) | undefined
+
+  /** Drop the registered loader tool, if any. */
+  const dropRuleTool = (): void => {
+    const dispose = disposeRuleTool
+    disposeRuleTool = undefined
+    rulesToolReady = false
+    if (dispose === undefined) return
+    try {
+      dispose()
+    } catch (error) {
+      warn(`skill-manager: rule loader tool dispose failed: ${messageOf(error)}`)
+    }
+  }
+
+  /** Bring the loader tool in line with the module switch and the `tools` service. */
+  const syncRuleTool = (): void => {
+    if (ruleToolService === undefined) return
+    if (!moduleOn('rules')) {
+      dropRuleTool()
+      return
+    }
+    if (disposeRuleTool !== undefined) return
+    const definition = createRulesLoadTool({
+      loadFor: (agent, name) => ruleInjector.loadFor(agent, name),
+      markLoaded: (agent, name) => ruleInjector.markLoaded(agent, name),
+      availableFor: (agent) => ruleInjector.availableFor(agent),
+      enabled: () => moduleOn('rules'),
+    })
+    try {
+      const dispose = ruleToolService.register(definition)
+      disposeRuleTool = dispose
+      rulesToolReady = true
+      toolNotes.clear()
+    } catch (error) {
+      toolNotes.add(`the rule loader tool failed to register: ${messageOf(error)}`)
+      warn(`skill-manager: rule loader tool registration failed: ${messageOf(error)}`)
+    }
+  }
+
   /** The loader tool, which waits for `tools` because that service may activate later. */
   const ruleToolInject = ctx.inject
   if (ruleToolInject === undefined) {
@@ -948,26 +995,13 @@ export function apply(ctx: HostContext, config: Config = {}): void {
           toolNotes.add('no `tools` service is mounted, so the model cannot load a smart or manual rule on demand')
           return
         }
+        ruleToolService = tools
         child.effect(
           () => {
-            if (!moduleOn('rules')) return () => undefined
-            const definition = createRulesLoadTool({
-              loadFor: (agent, name) => ruleInjector.loadFor(agent, name),
-              markLoaded: (agent, name) => ruleInjector.markLoaded(agent, name),
-              availableFor: (agent) => ruleInjector.availableFor(agent),
-            })
-            try {
-              const dispose = tools.register(definition)
-              rulesToolReady = true
-              toolNotes.clear()
-              return () => {
-                rulesToolReady = false
-                dispose()
-              }
-            } catch (error) {
-              toolNotes.add(`the rule loader tool failed to register: ${messageOf(error)}`)
-              warn(`skill-manager: rule loader tool registration failed: ${messageOf(error)}`)
-              return () => undefined
+            syncRuleTool()
+            return () => {
+              ruleToolService = undefined
+              dropRuleTool()
             }
           },
           'skill-manager: rule loader tool',
@@ -979,11 +1013,29 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     }
   }
 
+  // Settings changes emit `skills/change`; the module switch must take the
+  // loader tool with it (and bring it back when switched on again).
+  ctx.effect(() => {
+    if (typeof ctx.on !== 'function') return () => undefined
+    try {
+      const off = ctx.on('skills/change', () => {
+        syncRuleTool()
+      })
+      return () => {
+        if (typeof off === 'function') off()
+      }
+    } catch (error) {
+      warn(`skill-manager: cannot subscribe to 'skills/change' for the rule loader tool: ${messageOf(error)}`)
+      return () => undefined
+    }
+  }, 'skill-manager: rule loader tool module switch')
+
   /** The rules in scope for one directory, read the way the model sees them. */
-  const readRulesFor = (workspaceRoot: string) =>
+  const readRulesFor = (workspaceRoot: string, touchedPaths?: readonly string[]) =>
     readRules({
       globalDir: rulesHome,
       cwd: workspaceRoot,
+      ...(touchedPaths === undefined ? {} : { touchedPaths }),
       overrideOf: (name) => store.get(workspaceRoot, ruleOverrideKey(name)),
       paused: lifecycle.isPaused(canonicalWorkspaceRootSync(workspaceRoot)),
     })
@@ -1017,6 +1069,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
         globalDir: rulesHome,
         workspaceRoot,
         read: async () => (await readRulesFor(workspaceRoot)).rules,
+        readLayer: async (scopeDir) => (await readRulesFor(workspaceRoot, [scopeDir])).rules,
       }),
     enabled: () => moduleOn('rules'),
     injectionReady: () => ruleInjectionReady,

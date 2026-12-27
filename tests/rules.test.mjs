@@ -737,6 +737,22 @@ test('the loader tool returns one rule and then the injector stops announcing it
   }
 })
 
+test('the loader tool refuses to load a rule once the module is switched off', async () => {
+  let moduleOn = true
+  const tool = createRulesLoadTool({
+    loadFor: async () => { throw new Error('must not read a rule while the module is off') },
+    markLoaded: () => {},
+    availableFor: async () => [],
+    enabled: () => moduleOn,
+    define: (value) => value,
+  })
+  moduleOn = false
+  await assert.rejects(
+    () => tool.execute({ name: 'tests' }, { agent: agentFor('/repo') }),
+    /规则模块已在设置中关闭/,
+  )
+})
+
 test('the routes list, read, save and delete rules', async () => {
   const { dir, repo, globalDir } = await fixture()
   try {
@@ -944,6 +960,70 @@ test('a new rule cannot reuse a name that another file in the same layer declare
     await assert.rejects(
       () => store.save({ name: 'tests', mode: 'always', description: '', body: 'T2', scope: 'project' }),
       (error) => error.code === 'conflict',
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a new project rule can target a nested directory layer inside the workspace', async () => {
+  const { dir, repo, globalDir } = await fixture()
+  try {
+    await mkdir(path.join(repo, 'packages'), { recursive: true })
+    const read = (workspaceRoot) => readRules({ globalDir, cwd: workspaceRoot })
+    const target = path.join(repo, 'packages')
+    const store = createRuleStore({
+      globalDir,
+      workspaceRoot: repo,
+      read: async () => (await read(repo)).rules,
+      readLayer: async (scopeDir) => (await readRules({ globalDir, cwd: repo, touchedPaths: [scopeDir] })).rules,
+    })
+
+    const saved = await store.save({
+      name: 'api',
+      mode: 'always',
+      description: '',
+      body: 'API RULE',
+      scope: 'project',
+      scopeDir: target,
+    })
+    assert.equal(saved.path, path.join(repo, 'packages/.dsh/rules/api.md'))
+
+    // The same name in another layer is not a conflict: layers may share names.
+    const rootCopy = await store.save({
+      name: 'api',
+      mode: 'always',
+      description: '',
+      body: 'ROOT RULE',
+      scope: 'project',
+    })
+    assert.equal(rootCopy.path, path.join(repo, '.dsh/rules/api.md'))
+
+    // A second file of the same name in the nested layer is refused.
+    await put(path.join(repo, 'packages/RULES.md'), doc({ name: 'api' }, 'SINGLE'))
+    await assert.rejects(
+      () => store.save({
+        name: 'api',
+        mode: 'always',
+        description: '',
+        body: 'AGAIN',
+        scope: 'project',
+        scopeDir: target,
+      }),
+      (error) => error.code === 'conflict',
+    )
+
+    // Writing outside the workspace is refused before any file is touched.
+    await assert.rejects(
+      () => store.save({
+        name: 'outside',
+        mode: 'always',
+        description: '',
+        body: 'NOPE',
+        scope: 'project',
+        scopeDir: path.join(dir, 'elsewhere'),
+      }),
+      (error) => error.code === 'invalid',
     )
   } finally {
     await rm(dir, { recursive: true, force: true })

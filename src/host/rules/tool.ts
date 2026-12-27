@@ -59,6 +59,8 @@ export interface RuleToolDeps {
   readonly markLoaded: (agent: object, name: string) => void
   /** Names of the rules currently announced, for the error message. */
   readonly availableFor: (agent: object) => Promise<readonly string[]>
+  /** Whether the rules module is switched on; a stale registration must not load. */
+  readonly enabled?: (() => boolean) | undefined
   /** Wrap the finished definition; tests use this, production does not. */
   readonly define?: (definition: RuleToolDefinitionFace) => unknown
 }
@@ -130,6 +132,9 @@ export function createRulesLoadTool(deps: RuleToolDeps): unknown {
     },
 
     async execute(rawArgs: unknown, exec: RuleToolExecFace): Promise<RuleToolValue> {
+      if (deps.enabled !== undefined && !deps.enabled()) {
+        throw new Error(`规则模块已在设置中关闭，\`${RULES_TOOL_NAME}\` 不能加载规则`)
+      }
       const agent = exec.agent
       if (agent === undefined) throw new Error(`\`${RULES_TOOL_NAME}\` 需要一个调用它的 Agent`)
 

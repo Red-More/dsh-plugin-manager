@@ -1,6 +1,6 @@
 // src/host/index.ts
-import { homedir as homedir2 } from "node:os";
-import path18 from "node:path";
+import { homedir as homedir3 } from "node:os";
+import path24 from "node:path";
 
 // src/shared/mcp-constants.ts
 var MCP_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
@@ -70,7 +70,16 @@ var ROUTES = {
   agentDelete: `${API_PREFIX}/agent-delete`,
   agentCopy: `${API_PREFIX}/agent-copy`,
   agentSetGlobal: `${API_PREFIX}/agent-set-global`,
-  agentSetOverride: `${API_PREFIX}/agent-set-override`
+  agentSetOverride: `${API_PREFIX}/agent-set-override`,
+  // The rules module. Like the agent module it only reads, writes and moves
+  // markdown files on disk; the model-facing injection is a Host effect, not a
+  // route.
+  rules: `${API_PREFIX}/rules`,
+  ruleRead: `${API_PREFIX}/rule`,
+  ruleSave: `${API_PREFIX}/rule-save`,
+  ruleDelete: `${API_PREFIX}/rule-delete`,
+  ruleSetGlobal: `${API_PREFIX}/rule-set-global`,
+  ruleSetOverride: `${API_PREFIX}/rule-set-override`
 };
 var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function isSkillName(value) {
@@ -100,6 +109,43 @@ var DETECT_SKIP_DIRS = [
   "target",
   "vendor"
 ];
+
+// src/shared/rules-constants.ts
+var RULES_PROJECT_DIR = ".dsh";
+var RULES_DIR_NAME = "rules";
+var RULES_SINGLE_FILES = ["RULES.md", ".dshrules"];
+var RULES_MAX_NESTING = 3;
+var RULES_BUDGET_BYTES = 32 * 1024;
+var RULES_FILE_MAX_BYTES = 256 * 1024;
+var RULES_BODY_MAX = 64 * 1024;
+var RULES_DESCRIPTION_MAX = 200;
+var RULES_TOOL_NAME = "rules_load";
+var RULE_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function isRuleName(value) {
+  return typeof value === "string" && RULE_NAME_RE.test(value);
+}
+var RULE_ALWAYS_APPLY_KEY = "alwaysApply";
+var RULE_DESCRIPTION_KEY = "description";
+var RULE_NAME_KEY = "name";
+var RULE_DISABLED_KEY = "disabled";
+var RULE_OVERRIDE_PREFIX = "rule:";
+function ruleOverrideKey(name2) {
+  return `${RULE_OVERRIDE_PREFIX}${name2}`;
+}
+function ruleMentionsIn(text2) {
+  const found = [];
+  const seen = /* @__PURE__ */ new Set();
+  const pattern = /(?:^|[^\w@])@rule:([a-z0-9]+(?:-[a-z0-9]+)*)/g;
+  for (const match of text2.matchAll(pattern)) {
+    const name2 = match[1];
+    if (name2 === void 0 || seen.has(name2)) continue;
+    seen.add(name2);
+    found.push(name2);
+  }
+  return found;
+}
+var RULES_SOURCE_KIND = "dsh-plugin-manager/rules";
+var RULES_TRASH_DIR = ".trash";
 
 // src/host/frontmatter/parse.ts
 function isNestedBlock(value) {
@@ -460,11 +506,11 @@ function resolveRoots(input) {
 }
 async function resolveProjectRoot(workspaceRoot) {
   if (typeof workspaceRoot !== "string" || workspaceRoot === "") return "";
-  const { stat: stat11 } = await import("node:fs/promises");
+  const { stat: stat14 } = await import("node:fs/promises");
   const start = path.resolve(workspaceRoot);
-  const exists = async (candidate) => {
+  const exists2 = async (candidate) => {
     try {
-      await stat11(candidate);
+      await stat14(candidate);
       return true;
     } catch {
       return false;
@@ -472,7 +518,7 @@ async function resolveProjectRoot(workspaceRoot) {
   };
   let cursor = start;
   for (let depth = 0; depth < 64; depth += 1) {
-    if (await exists(path.join(cursor, ".git"))) return cursor;
+    if (await exists2(path.join(cursor, ".git"))) return cursor;
     const parent = path.dirname(cursor);
     if (parent === cursor) break;
     cursor = parent;
@@ -1143,22 +1189,22 @@ function createCatalog(deps) {
       const key = canonicalWorkspaceRootSync(entry.root);
       if (seen.has(key)) continue;
       seen.add(key);
-      const exists = await stat3(root).then((info) => info.isDirectory()).catch(() => false);
+      const exists2 = await stat3(root).then((info) => info.isDirectory()).catch(() => false);
       const activeKey = canonicalWorkspaceRootSync(activeRoot);
       rows.push({
         root,
         name: entry.name !== "" ? entry.name : path5.basename(root) || root,
         active: key === activeKey,
-        missing: !exists
+        missing: !exists2
       });
     }
     if (!seen.has(canonicalWorkspaceRootSync(activeRoot)) && deps.isLive(activeRoot)) {
-      const exists = await stat3(activeRoot).then((info) => info.isDirectory()).catch(() => false);
+      const exists2 = await stat3(activeRoot).then((info) => info.isDirectory()).catch(() => false);
       rows.unshift({
         root: activeRoot,
         name: path5.basename(activeRoot) || activeRoot,
         active: true,
-        missing: !exists
+        missing: !exists2
       });
     }
     rows.sort((a, b) => Number(b.active) - Number(a.active));
@@ -1396,7 +1442,7 @@ function registerOverrideProvider(ctx, options) {
   };
 }
 async function findInstructionFile(workspaceRoot, name2, homes) {
-  const { stat: stat11 } = await import("node:fs/promises");
+  const { stat: stat14 } = await import("node:fs/promises");
   const roots = [
     path6.join(workspaceRoot, ".dsh", "skills"),
     path6.join(workspaceRoot, ".agents", "skills"),
@@ -1404,7 +1450,7 @@ async function findInstructionFile(workspaceRoot, name2, homes) {
   ];
   for (const root of roots) {
     for (const candidate of [path6.join(root, name2, "SKILL.md"), path6.join(root, `${name2}.md`)]) {
-      const info = await stat11(candidate).catch(() => void 0);
+      const info = await stat14(candidate).catch(() => void 0);
       if (info?.isFile() === true) return candidate;
     }
   }
@@ -2442,6 +2488,7 @@ function createMcpRoutes(deps) {
       ...workspace !== void 0 ? { workspaceRoot: workspace } : {}
     });
     if (!result.ok) throw new RouteError(409, result.error);
+    await deps.lifecycle.run();
     if (original !== void 0 && original !== name2) {
       await migrateOverrideKey(deps.overrides, original, name2);
     }
@@ -4255,7 +4302,7 @@ var WORKSPACE_RULES = ["registry-first", "latest-session"];
 var INSTALL_HOMES = ["dsh", "agents"];
 var INSTALL_MODES = ["copy", "link"];
 var PREVIEW_LAYERINGS = ["squeeze", "overlay"];
-var MODULE_IDS = ["mcp", "agents", "skills"];
+var MODULE_IDS = ["mcp", "agents", "skills", "rules"];
 var SETTINGS_VERSION = 3;
 var RETENTION_DAYS_MIN = 1;
 var RETENTION_DAYS_MAX = 365;
@@ -4275,9 +4322,9 @@ var DEFAULT_SETTINGS = {
   // preview; an overlay is the deliberate choice for someone who wants the list
   // untouched and reads the preview as a temporary look.
   preview: { layering: "squeeze" },
-  // All three modules start enabled; a user can switch any one off in Settings
+  // Every module starts enabled; a user can switch any one off in Settings
   // without uninstalling the whole plugin.
-  modules: { mcp: true, agents: true, skills: true }
+  modules: { mcp: true, agents: true, skills: true, rules: true }
 };
 function isWorkspaceRule(value) {
   return typeof value === "string" && WORKSPACE_RULES.includes(value);
@@ -4334,7 +4381,8 @@ function sanitizeSettings(raw) {
     modules: {
       mcp: typeof modules["mcp"] === "boolean" ? modules["mcp"] : DEFAULT_SETTINGS.modules.mcp,
       agents: typeof modules["agents"] === "boolean" ? modules["agents"] : DEFAULT_SETTINGS.modules.agents,
-      skills: typeof modules["skills"] === "boolean" ? modules["skills"] : DEFAULT_SETTINGS.modules.skills
+      skills: typeof modules["skills"] === "boolean" ? modules["skills"] : DEFAULT_SETTINGS.modules.skills,
+      rules: typeof modules["rules"] === "boolean" ? modules["rules"] : DEFAULT_SETTINGS.modules.rules
     }
   };
 }
@@ -5449,8 +5497,1294 @@ ${description.trim()}
   return table.map((route) => ({ kind: "exact", path: route.path, auth: "anonymous", handler: route.handler }));
 }
 
+// src/host/rules/catalog.ts
+import { lstat as lstat5, readFile as readFile9, stat as stat11 } from "node:fs/promises";
+import path19 from "node:path";
+
+// src/host/rules/discover.ts
+import { lstat as lstat4, readdir as readdir6, stat as stat10 } from "node:fs/promises";
+import { homedir as homedir2 } from "node:os";
+import path17 from "node:path";
+function describeError3(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function isMissing5(error) {
+  if (typeof error !== "object" || error === null) return false;
+  const code = error.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+async function exists(target) {
+  try {
+    await lstat4(target);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function isDirectory4(target) {
+  try {
+    return (await stat10(target)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+async function isFile2(target) {
+  try {
+    return (await stat10(target)).isFile();
+  } catch {
+    return false;
+  }
+}
+function posix(value) {
+  return value.split(path17.sep).join("/");
+}
+function displayPathOf(filePath, projectRoot) {
+  if (projectRoot !== null) {
+    const relative = path17.relative(projectRoot, filePath);
+    if (relative !== "" && !relative.startsWith("..") && !path17.isAbsolute(relative)) return posix(relative);
+  }
+  const home = homedir2();
+  const fromHome = path17.relative(home, filePath);
+  if (fromHome !== "" && !fromHome.startsWith("..") && !path17.isAbsolute(fromHome)) return `~/${posix(fromHome)}`;
+  return posix(filePath);
+}
+async function findGitRoot(cwd) {
+  let cursor = path17.resolve(cwd);
+  for (; ; ) {
+    if (await exists(path17.join(cursor, ".git"))) return cursor;
+    const parent = path17.dirname(cursor);
+    if (parent === cursor) return null;
+    cursor = parent;
+  }
+}
+function chainOf(projectRoot, cwd) {
+  const target = path17.resolve(cwd);
+  if (projectRoot === null) return [target];
+  const root = path17.resolve(projectRoot);
+  const relative = path17.relative(root, target);
+  if (relative.startsWith("..") || path17.isAbsolute(relative)) return [target];
+  const chain = [root];
+  let cursor = root;
+  for (const segment of relative.split(path17.sep)) {
+    if (segment === "" || segment === ".") continue;
+    cursor = path17.join(cursor, segment);
+    chain.push(cursor);
+  }
+  return chain;
+}
+function ancestorsOfTouched(projectRoot, filePath) {
+  if (projectRoot === null) return [];
+  const root = path17.resolve(projectRoot);
+  const start = path17.dirname(path17.resolve(filePath));
+  const relative = path17.relative(root, start);
+  if (relative.startsWith("..") || path17.isAbsolute(relative)) return [];
+  const dirs = [];
+  let cursor = start;
+  for (; ; ) {
+    dirs.push(cursor);
+    if (cursor === root) break;
+    const parent = path17.dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  return dirs;
+}
+async function readRulesDir(rulesDir, level) {
+  let entries;
+  try {
+    entries = await readdir6(rulesDir, { withFileTypes: true });
+  } catch (error) {
+    if (!isMissing5(error)) throw error;
+    return [];
+  }
+  const files = [];
+  const directories = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith(".") || entry.name === RULES_TRASH_DIR) continue;
+    const full = path17.join(rulesDir, entry.name);
+    if (entry.isDirectory()) directories.push(full);
+    else if (entry.isSymbolicLink()) {
+      if (await isDirectory4(full)) directories.push(full);
+      else if (/\.md$/i.test(entry.name) && await isFile2(full)) files.push(full);
+    } else if (entry.isFile() && /\.md$/i.test(entry.name)) files.push(full);
+  }
+  files.sort((a, b) => a.localeCompare(b));
+  directories.sort((a, b) => a.localeCompare(b));
+  for (const directory of directories) {
+    if (level >= RULES_MAX_NESTING) continue;
+    files.push(...await readRulesDir(directory, level + 1));
+  }
+  return files;
+}
+async function refOf(filePath, scopeDir, origin, activation, projectRoot) {
+  let linked = false;
+  try {
+    linked = (await lstat4(filePath)).isSymbolicLink();
+  } catch {
+  }
+  return {
+    path: filePath,
+    scopeDir,
+    origin,
+    activation,
+    displayPath: displayPathOf(filePath, projectRoot),
+    linked
+  };
+}
+async function projectRulesIn(directory, activation, projectRoot) {
+  const refs = [];
+  const rulesDir = path17.join(directory, RULES_PROJECT_DIR, RULES_DIR_NAME);
+  for (const filePath of await readRulesDir(rulesDir, 0)) {
+    refs.push(await refOf(filePath, directory, "project", activation, projectRoot));
+  }
+  for (const name2 of RULES_SINGLE_FILES) {
+    const filePath = path17.join(directory, name2);
+    if (!await isFile2(filePath)) continue;
+    refs.push(await refOf(filePath, directory, "project", activation, projectRoot));
+  }
+  return refs;
+}
+async function globalRulesIn(globalDir) {
+  const refs = [];
+  for (const filePath of await readRulesDir(globalDir, 0)) {
+    refs.push(await refOf(filePath, globalDir, "global", "chain", null));
+  }
+  return refs;
+}
+async function discoverRules(options) {
+  const warnings = [];
+  const refs = [];
+  try {
+    refs.push(...await globalRulesIn(options.globalDir));
+  } catch (error) {
+    warnings.push(`Cannot read the global rules directory ${options.globalDir}: ${describeError3(error)}`);
+  }
+  const projectRoot = await findGitRoot(options.cwd);
+  const chain = chainOf(projectRoot, options.cwd);
+  const inChain = new Set(chain.map((dir) => path17.resolve(dir)));
+  for (const directory of chain) {
+    try {
+      refs.push(...await projectRulesIn(directory, "chain", projectRoot));
+    } catch (error) {
+      warnings.push(`Cannot read the rules of ${directory}: ${describeError3(error)}`);
+    }
+  }
+  const touchedCandidates = /* @__PURE__ */ new Set();
+  for (const touchedPath of options.touchedPaths ?? []) {
+    const absolute = path17.resolve(touchedPath);
+    touchedCandidates.add(absolute);
+    touchedCandidates.add(path17.dirname(absolute));
+    for (const dir of ancestorsOfTouched(projectRoot, absolute)) touchedCandidates.add(dir);
+  }
+  const touched = [...touchedCandidates].filter((dir) => !inChain.has(dir)).sort((a, b) => {
+    const depth = a.split(path17.sep).length - b.split(path17.sep).length;
+    return depth === 0 ? a.localeCompare(b) : depth;
+  });
+  for (const directory of touched) {
+    try {
+      refs.push(...await projectRulesIn(directory, "touched", projectRoot));
+    } catch (error) {
+      warnings.push(`Cannot read the rules of ${directory}: ${describeError3(error)}`);
+    }
+  }
+  return { refs, projectRoot, warnings };
+}
+
+// src/host/rules/parse.ts
+import { createHash } from "node:crypto";
+import path18 from "node:path";
+function slugOfFile(filePath) {
+  const stem = path18.basename(filePath, path18.extname(filePath));
+  const slug = stem.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return slug === "" ? "rule" : slug;
+}
+function modeOf(data, origin) {
+  if (origin === "global") return { mode: "always", warning: null };
+  const raw = data[RULE_ALWAYS_APPLY_KEY];
+  const present = raw !== void 0 && raw !== "";
+  const always = parseBoolean(data[RULE_ALWAYS_APPLY_KEY]);
+  if (present && always === void 0) {
+    return {
+      mode: null,
+      warning: `\`${RULE_ALWAYS_APPLY_KEY}\` must be true or false; the rule is ignored until it is fixed`
+    };
+  }
+  if (always !== false) return { mode: "always", warning: null };
+  const description = typeof data[RULE_DESCRIPTION_KEY] === "string" ? data[RULE_DESCRIPTION_KEY].trim() : "";
+  return { mode: description === "" ? "manual" : "smart", warning: null };
+}
+function digestOf(name2, mode, description, body) {
+  return createHash("sha1").update(`${name2}
+${mode}
+${description}
+${body}`).digest("hex");
+}
+function parseRuleDocument(filePath, text2, origin) {
+  const parsed = parseFrontmatter(text2);
+  const warnings = [];
+  const rawName = parsed.data[RULE_NAME_KEY];
+  const declared = typeof rawName === "string" ? rawName.trim() : "";
+  let name2 = slugOfFile(filePath);
+  if (declared !== "") {
+    if (isRuleName(declared)) name2 = declared;
+    else warnings.push(`\`${RULE_NAME_KEY}\` must be kebab-case; using "${name2}" from the file name`);
+  }
+  const decided = modeOf(parsed.data, origin);
+  if (decided.warning !== null) warnings.push(decided.warning);
+  const invalid = decided.mode === null;
+  const mode = decided.mode ?? "always";
+  const description = typeof parsed.data[RULE_DESCRIPTION_KEY] === "string" ? parsed.data[RULE_DESCRIPTION_KEY].trim() : "";
+  const body = parsed.body.trim();
+  return {
+    name: name2,
+    mode,
+    description,
+    body,
+    bytes: Buffer.byteLength(body, "utf8"),
+    digest: digestOf(name2, mode, description, body),
+    invalid,
+    problem: decided.warning,
+    disabled: parseBoolean(parsed.data[RULE_DISABLED_KEY]) === true,
+    frontmatter: rawFrontmatterOf(text2),
+    data: parsed.data,
+    hasFrontmatter: parsed.hasFrontmatter,
+    warnings
+  };
+}
+function rawFrontmatterOf(text2) {
+  const lines = String(text2 ?? "").replace(/^\uFEFF/, "").split(/\r?\n/);
+  if (lines[0] === void 0 || lines[0].trim() !== "---") return "";
+  for (let index = 1; index < lines.length; index += 1) {
+    if (lines[index].trim() === "---") return lines.slice(1, index).join("\n");
+  }
+  return "";
+}
+
+// src/host/rules/catalog.ts
+function describeError4(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+async function loadOne(ref, projectRoot) {
+  let text2;
+  try {
+    const info = await stat11(ref.path);
+    if (info.size > RULES_FILE_MAX_BYTES) {
+      return { rule: null, warning: `Skipping ${ref.path}: larger than ${RULES_FILE_MAX_BYTES} bytes` };
+    }
+    text2 = await readFile9(ref.path, "utf8");
+  } catch (error) {
+    return { rule: null, warning: `Cannot read ${ref.path}: ${describeError4(error)}` };
+  }
+  const parsed = parseRuleDocument(ref.path, text2, ref.origin);
+  const row = {
+    name: parsed.name,
+    duplicate: false,
+    shadowedBy: null,
+    mode: parsed.mode,
+    invalid: parsed.invalid,
+    problem: parsed.problem,
+    description: parsed.description,
+    origin: ref.origin,
+    activation: ref.activation,
+    scopeDir: ref.scopeDir,
+    projectRoot,
+    path: ref.path,
+    displayPath: ref.displayPath,
+    bytes: parsed.bytes,
+    writable: true,
+    linked: ref.linked || await lstat5(ref.path).then((info) => info.isSymbolicLink(), () => false),
+    globalEnabled: !parsed.disabled,
+    override: "default",
+    effectiveEnabled: !parsed.invalid
+  };
+  return { rule: { ref, parsed, row }, warning: null };
+}
+function depthOf(scopeDir, projectRoot) {
+  if (projectRoot === null) return 0;
+  const relative = path19.relative(projectRoot, scopeDir);
+  if (relative === "" || relative.startsWith("..") || path19.isAbsolute(relative)) return 0;
+  return relative.split(path19.sep).filter((segment) => segment !== "").length;
+}
+function outranks(a, b, projectRoot) {
+  const aGlobal = a.rule.ref.origin === "global";
+  const bGlobal = b.rule.ref.origin === "global";
+  if (aGlobal !== bGlobal) return !aGlobal;
+  if (!aGlobal) {
+    const aDepth = depthOf(a.rule.ref.scopeDir, projectRoot);
+    const bDepth = depthOf(b.rule.ref.scopeDir, projectRoot);
+    if (aDepth !== bDepth) return aDepth > bDepth;
+  }
+  if (a.rule.ref.scopeDir === b.rule.ref.scopeDir) return a.index < b.index;
+  return a.index > b.index;
+}
+async function readRules(options) {
+  const discovered = await discoverRules(options);
+  const warnings = [...discovered.warnings];
+  const loaded = [];
+  for (const ref of discovered.refs) {
+    const { rule, warning } = await loadOne(ref, discovered.projectRoot);
+    if (warning !== null) warnings.push(warning);
+    if (rule !== null) loaded.push(rule);
+  }
+  const byName = /* @__PURE__ */ new Map();
+  loaded.forEach((rule, index) => {
+    const group = byName.get(rule.parsed.name);
+    if (group === void 0) byName.set(rule.parsed.name, [{ rule, index }]);
+    else group.push({ rule, index });
+  });
+  const shadowedByPath = /* @__PURE__ */ new Map();
+  for (const [name2, group] of byName) {
+    if (group.length <= 1) continue;
+    const paths = group.map((entry) => entry.rule.ref.displayPath);
+    const usable = group.filter((entry) => !entry.rule.parsed.invalid);
+    let winner;
+    for (const entry of usable) {
+      if (winner === void 0 || outranks(entry, winner, discovered.projectRoot)) winner = entry;
+    }
+    for (const entry of group) {
+      shadowedByPath.set(
+        entry.rule.ref.path,
+        entry === winner ? null : winner?.rule.ref.displayPath ?? null
+      );
+    }
+    warnings.push(
+      `"${name2}" is declared by ${paths.join(" and ")}; ${winner === void 0 ? "no declaration is applied because each is invalid" : `using ${winner.rule.ref.displayPath}`}`
+    );
+    const layers = /* @__PURE__ */ new Map();
+    for (const entry of group) {
+      const list = layers.get(entry.rule.ref.scopeDir);
+      if (list === void 0) layers.set(entry.rule.ref.scopeDir, [entry]);
+      else list.push(entry);
+    }
+    for (const [scopeDir, entries] of layers) {
+      if (entries.length <= 1) continue;
+      const sameLayerWinner = winner !== void 0 && entries.includes(winner) ? winner.rule.ref.displayPath : entries[0]?.rule.ref.displayPath;
+      warnings.push(
+        `"${name2}" has more than one file in layer ${scopeDir}: ${entries.map((entry) => entry.rule.ref.displayPath).join(", ")}; using ${sameLayerWinner}`
+      );
+    }
+  }
+  const paused = options.paused === true;
+  const rules = loaded.map((rule) => {
+    const duplicate = (byName.get(rule.parsed.name)?.length ?? 0) > 1;
+    const shadowedBy = shadowedByPath.get(rule.ref.path) ?? null;
+    const rawOverride = paused ? void 0 : options.overrideOf?.(rule.parsed.name);
+    const override = rawOverride ?? "default";
+    const globalEnabled = !rule.parsed.disabled;
+    const layered = override === "enabled" ? true : override === "disabled" ? false : globalEnabled;
+    const effectiveEnabled = !rule.parsed.invalid && shadowedBy === null && layered;
+    return {
+      ...rule,
+      row: {
+        ...rule.row,
+        duplicate,
+        shadowedBy,
+        globalEnabled,
+        override,
+        effectiveEnabled,
+        paused
+      }
+    };
+  });
+  for (const rule of rules) {
+    for (const warning of rule.parsed.warnings) {
+      warnings.push(`${rule.ref.displayPath}: ${warning}`);
+    }
+  }
+  return { rules, projectRoot: discovered.projectRoot, warnings, cwd: options.cwd };
+}
+function findRule(rules, name2) {
+  return rules.find(
+    (rule) => rule.parsed.name === name2 && !rule.parsed.invalid && rule.row.shadowedBy === null && rule.row.effectiveEnabled !== false
+  );
+}
+
+// src/host/rules/inject.ts
+import { randomUUID } from "node:crypto";
+import { stat as stat12 } from "node:fs/promises";
+import path20 from "node:path";
+
+// src/host/rules/render.ts
+var OPEN = "<system-reminder>";
+var CLOSE = "</system-reminder>";
+var RULES_INTRO = "The following rules may be relevant to your work. More specific rules take precedence over broader ones. They do not override system, developer, or direct user instructions.";
+function byteLength(value) {
+  return Buffer.byteLength(value, "utf8");
+}
+function truncateUtf8(value, maxBytes) {
+  const bytes = Buffer.from(value, "utf8");
+  if (bytes.length <= maxBytes) return value;
+  let end = Math.max(0, Math.trunc(maxBytes));
+  while (end > 0 && (bytes.readUInt8(end) & 192) === 128) end -= 1;
+  return bytes.subarray(0, end).toString("utf8");
+}
+function escapeBody(body) {
+  return body.replaceAll(CLOSE, "<\\/system-reminder>");
+}
+function clipDescription(description) {
+  const text2 = description.replace(/\s+/g, " ").trim();
+  return text2.length <= RULES_DESCRIPTION_MAX ? text2 : `${text2.slice(0, RULES_DESCRIPTION_MAX - 1)}\u2026`;
+}
+function sectionText(entry) {
+  const head = `Rules from: ${entry.displayPath}`;
+  if (!entry.changed) return `${head}
+
+${entry.body}`;
+  return `${head}
+
+This file changed after it was loaded. Use the following content instead of the previously loaded rules from this file.
+
+` + entry.body;
+}
+function catalogText(listed) {
+  if (listed.length === 0) return "";
+  const lines = listed.map((item) => `- \`${item.name}\` \u2014 ${clipDescription(item.description)}`);
+  return [
+    `Available rules, not loaded yet. When one of these matches the task, load its full text with the \`${RULES_TOOL_NAME}\` tool:`,
+    ...lines
+  ].join("\n");
+}
+function removedText(paths) {
+  if (paths.length === 0) return "";
+  return paths.map((displayPath) => `Rules removed: ${displayPath}
+
+The rules from this file no longer apply.`).join("\n\n");
+}
+function markerText(budgetBytes, omitted, truncated) {
+  if (omitted.length === 0 && truncated.length === 0) return "";
+  const parts = [];
+  if (omitted.length > 0) parts.push(`omitted ${omitted.map((entry) => entry.displayPath).join(", ")}`);
+  if (truncated.length > 0) {
+    parts.push(`truncated ${truncated.map((item) => `${item.entry.displayPath} from ${item.originalBytes} to ${item.includedBytes} bytes`).join(", ")}`);
+  }
+  return `Rule budget ${budgetBytes} bytes: ${parts.join("; ")}`;
+}
+function assemble(parts) {
+  const blocks = [
+    markerText(parts.budgetBytes, parts.omitted, parts.truncated),
+    RULES_INTRO,
+    ...parts.entries.map(sectionText),
+    catalogText(parts.listed),
+    removedText(parts.removed)
+  ].filter((block) => block !== "");
+  return [OPEN, escapeBody(blocks.join("\n\n")), CLOSE].join("\n");
+}
+function budgetDisabled(budgetBytes) {
+  return budgetBytes <= 0 || !Number.isFinite(budgetBytes);
+}
+function renderRuleFrame(input) {
+  if (budgetDisabled(input.budgetBytes)) return { text: "", omitted: [], truncated: [] };
+  const entries = [...input.entries];
+  const omitted = [];
+  let truncated = [];
+  for (; ; ) {
+    const text2 = assemble({
+      entries,
+      listed: input.listed,
+      removed: input.removed,
+      omitted,
+      truncated,
+      budgetBytes: input.budgetBytes
+    });
+    if (byteLength(text2) <= input.budgetBytes) {
+      return {
+        text: text2,
+        omitted: omitted.map((entry) => entry.name),
+        truncated: truncated.map((item) => ({
+          name: item.entry.name,
+          originalBytes: item.originalBytes,
+          includedBytes: item.includedBytes
+        }))
+      };
+    }
+    if (entries.length > 1) {
+      omitted.push(entries.shift());
+      continue;
+    }
+    const only = entries[0];
+    if (only !== void 0) {
+      const originalBytes = byteLength(only.body);
+      let low = 0;
+      let high = originalBytes;
+      let best = "";
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        const candidate = truncateUtf8(only.body, mid);
+        const probe = assemble({
+          entries: [{ ...only, body: candidate }],
+          listed: input.listed,
+          removed: input.removed,
+          omitted,
+          truncated: [{ entry: only, originalBytes, includedBytes: byteLength(candidate) }],
+          budgetBytes: input.budgetBytes
+        });
+        if (byteLength(probe) <= input.budgetBytes) {
+          best = candidate;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      if (best !== "") {
+        entries[0] = { ...only, body: best };
+        truncated = [{ entry: only, originalBytes, includedBytes: byteLength(best) }];
+        continue;
+      }
+      omitted.push(entries.shift());
+      continue;
+    }
+    return {
+      text: truncateUtf8(text2, input.budgetBytes),
+      omitted: omitted.map((entry) => entry.name),
+      truncated: truncated.map((item) => ({
+        name: item.entry.name,
+        originalBytes: item.originalBytes,
+        includedBytes: item.includedBytes
+      }))
+    };
+  }
+}
+function renderLoadedRule(entry) {
+  return [OPEN, escapeBody([RULES_INTRO, sectionText(entry)].join("\n\n")), CLOSE].join("\n");
+}
+
+// src/host/rules/inject.ts
+var FILE_TOUCH_TOOLS = /* @__PURE__ */ new Set(["read", "write", "edit"]);
+var MENTION_SCAN_LIMIT = 40;
+function describeError5(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function textOf(message) {
+  if (typeof message !== "object" || message === null) return "";
+  const content = message.content;
+  if (!Array.isArray(content)) return "";
+  return content.map((block) => typeof block === "object" && block !== null && block.type === "text" ? String(block.text ?? "") : "").join("\n");
+}
+function ruleMessage(text2, names) {
+  return {
+    id: randomUUID(),
+    role: "user",
+    content: [{ type: "text", text: text2 }],
+    source: { kind: RULES_SOURCE_KIND, form: "instructions", rules: [...names] }
+  };
+}
+function pathTokens(text2) {
+  const tokens = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const match of text2.matchAll(/[^\s"'`()<>[\],;:]+[\\/][^\s"'`()<>[\],;:]*/g)) {
+    const token = match[0];
+    if (token === void 0 || seen.has(token)) continue;
+    seen.add(token);
+    tokens.push(token);
+    if (tokens.length >= MENTION_SCAN_LIMIT) break;
+  }
+  return tokens;
+}
+function createRuleInjector(deps) {
+  const states = /* @__PURE__ */ new WeakMap();
+  const budget = deps.budgetBytes ?? RULES_BUDGET_BYTES;
+  const stateOf = (agent) => {
+    const existing = states.get(agent);
+    if (existing !== void 0) return existing;
+    const created = {
+      cwd: deps.cwdOf(agent),
+      touchedPaths: /* @__PURE__ */ new Set(),
+      visible: /* @__PURE__ */ new Map(),
+      listed: /* @__PURE__ */ new Map(),
+      loaded: /* @__PURE__ */ new Set()
+    };
+    states.set(agent, created);
+    return created;
+  };
+  const absorbMentions = async (state, text2) => {
+    const tokens = pathTokens(text2);
+    if (tokens.length === 0) return;
+    await Promise.all(tokens.map(async (token) => {
+      const resolved = path20.resolve(state.cwd, token);
+      const info = await stat12(resolved).catch(() => void 0);
+      if (info === void 0) return;
+      state.touchedPaths.add(info.isDirectory() ? resolved : path20.dirname(resolved));
+    }));
+  };
+  return {
+    async preStep(payload, next) {
+      const decision = await next();
+      if (decision.kind === "reject" || !deps.enabled() || payload.signal.aborted) return decision;
+      const state = stateOf(payload.agent);
+      const cwd = deps.cwdOf(payload.agent);
+      if (cwd !== state.cwd) {
+        state.cwd = cwd;
+        state.visible.clear();
+        state.listed.clear();
+        state.loaded.clear();
+        state.touchedPaths.clear();
+      }
+      const text2 = [...payload.messages, ...decision.messages].map(textOf).join("\n");
+      const mentions = ruleMentionsIn(text2);
+      const scopeOff = deps.paused?.(state.cwd) === true;
+      const touchedBefore = state.touchedPaths.size;
+      try {
+        await absorbMentions(state, text2);
+      } catch (error) {
+        deps.warn(`skill-manager: rule mention scan failed: ${describeError5(error)}`);
+      }
+      if (payload.step > 1 && mentions.length === 0 && state.touchedPaths.size === touchedBefore && (state.visible.size > 0 || state.listed.size > 0)) return decision;
+      let rules;
+      try {
+        rules = (await readRules({
+          globalDir: deps.globalDir,
+          cwd: state.cwd,
+          touchedPaths: [...state.touchedPaths],
+          ...deps.overrideOf === void 0 ? {} : { overrideOf: (name2) => deps.overrideOf?.(state.cwd, name2) },
+          paused: scopeOff
+        })).rules;
+      } catch (error) {
+        deps.warn(`skill-manager: cannot read rules: ${describeError5(error)}`);
+        return decision;
+      }
+      const mentioned = new Set(mentions);
+      const entries = [];
+      const listed = [];
+      for (const rule of rules) {
+        const name2 = rule.parsed.name;
+        if (rule.parsed.invalid || rule.row.shadowedBy !== null || rule.row.effectiveEnabled === false) continue;
+        const forced = mentioned.has(name2);
+        if (forced || rule.parsed.mode === "always") {
+          const previous = state.visible.get(rule.ref.path);
+          if (previous?.digest === rule.parsed.digest) continue;
+          entries.push({
+            name: name2,
+            displayPath: rule.ref.displayPath,
+            changed: previous !== void 0,
+            body: rule.parsed.body
+          });
+          continue;
+        }
+        if (rule.parsed.mode === "smart" && !state.loaded.has(name2) && state.listed.get(name2) !== rule.parsed.description) {
+          listed.push({ name: name2, description: rule.parsed.description });
+        }
+      }
+      const inScope = new Set(
+        rules.filter(
+          (rule) => !rule.parsed.invalid && rule.row.shadowedBy === null && rule.row.effectiveEnabled !== false
+        ).map((rule) => rule.ref.path)
+      );
+      const removed = [];
+      for (const [rulePath, seen] of state.visible) {
+        if (inScope.has(rulePath)) continue;
+        removed.push(seen.displayPath);
+        state.visible.delete(rulePath);
+      }
+      if (entries.length === 0 && listed.length === 0 && removed.length === 0) return decision;
+      const frame = renderRuleFrame({ entries, listed, removed, budgetBytes: budget });
+      if (frame.text === "") return decision;
+      const dropped = new Set(frame.omitted);
+      for (const entry of entries) {
+        if (dropped.has(entry.name)) continue;
+        const rule = findRule(rules, entry.name);
+        if (rule === void 0) continue;
+        state.visible.set(rule.ref.path, { digest: rule.parsed.digest, displayPath: rule.ref.displayPath });
+        state.listed.delete(rule.parsed.name);
+      }
+      for (const item of listed) state.listed.set(item.name, item.description);
+      const names = [...entries.map((entry) => entry.name), ...listed.map((item) => item.name)];
+      return { ...decision, messages: [...decision.messages, ruleMessage(frame.text, names)] };
+    },
+    toolResult(exec, result) {
+      if (result.isError === true || exec.agent === void 0) return;
+      if (!FILE_TOUCH_TOOLS.has(exec.name)) return;
+      if (typeof exec.arguments !== "object" || exec.arguments === null) return;
+      const raw = exec.arguments.file_path;
+      if (typeof raw !== "string" || raw.trim() === "") return;
+      const state = states.get(exec.agent);
+      if (state === void 0) return;
+      state.touchedPaths.add(path20.resolve(state.cwd, raw.trim()));
+    },
+    markLoaded(agent, name2) {
+      const state = states.get(agent);
+      if (state === void 0) return;
+      state.loaded.add(name2);
+      state.listed.delete(name2);
+    },
+    async loadFor(agent, name2) {
+      const state = stateOf(agent);
+      const read = await readRules({
+        globalDir: deps.globalDir,
+        cwd: state.cwd,
+        touchedPaths: [...state.touchedPaths],
+        ...deps.overrideOf === void 0 ? {} : { overrideOf: (name3) => deps.overrideOf?.(state.cwd, name3) },
+        paused: deps.paused?.(state.cwd) === true
+      });
+      return findRule(read.rules, name2);
+    },
+    async availableFor(agent) {
+      const state = stateOf(agent);
+      const read = await readRules({
+        globalDir: deps.globalDir,
+        cwd: state.cwd,
+        touchedPaths: [...state.touchedPaths],
+        ...deps.overrideOf === void 0 ? {} : { overrideOf: (name2) => deps.overrideOf?.(state.cwd, name2) },
+        paused: deps.paused?.(state.cwd) === true
+      });
+      return read.rules.filter(
+        (rule) => !rule.parsed.invalid && rule.row.shadowedBy === null && rule.row.effectiveEnabled !== false && rule.parsed.mode !== "always"
+      ).map((rule) => rule.parsed.name);
+    },
+    forget(agent) {
+      states.delete(agent);
+    }
+  };
+}
+
+// src/host/rules/routes.ts
+import path22 from "node:path";
+
+// src/shared/rules-types.ts
+var RULE_MODES = ["always", "smart", "manual"];
+function isRuleMode(value) {
+  return typeof value === "string" && RULE_MODES.includes(value);
+}
+
+// src/host/rules/store.ts
+import { existsSync as existsSync3 } from "node:fs";
+import { mkdir as mkdir5, readFile as readFile10, rename as rename4 } from "node:fs/promises";
+import path21 from "node:path";
+
+// src/shared/rules-frontmatter.ts
+function parseRuleBoolean(value) {
+  const text2 = value.trim().toLowerCase();
+  if (text2 === "true" || text2 === "yes" || text2 === "on" || text2 === "1") return true;
+  if (text2 === "false" || text2 === "no" || text2 === "off" || text2 === "0") return false;
+  return void 0;
+}
+function unquote2(raw) {
+  const text2 = raw.trim();
+  if (text2.length >= 2) {
+    const first = text2[0];
+    const last = text2[text2.length - 1];
+    if (first === '"' && last === '"' || first === "'" && last === "'") {
+      const inner = text2.slice(1, -1);
+      return first === '"' ? inner.replace(/\\"/g, '"').replace(/\\\\/g, "\\") : inner.replace(/''/g, "'");
+    }
+  }
+  return text2;
+}
+function splitLine(line) {
+  let quote = null;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (quote !== null) {
+      if (ch === "\\" && quote === '"') {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === ":") {
+      const key = line.slice(0, i).trim();
+      if (key === "") return void 0;
+      return { key, value: line.slice(i + 1).trim() };
+    }
+  }
+  return void 0;
+}
+function readRuleFrontmatter(raw) {
+  const values = {};
+  const lines = String(raw ?? "").split(/\r?\n/);
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) {
+      index += 1;
+      continue;
+    }
+    const pair = splitLine(line);
+    if (pair === void 0) {
+      index += 1;
+      continue;
+    }
+    if (pair.value === "") {
+      let cursor = index + 1;
+      let nested = false;
+      while (cursor < lines.length) {
+        const child = lines[cursor];
+        if (child.trim() === "") {
+          cursor += 1;
+          continue;
+        }
+        if (!/^\s/.test(child)) break;
+        nested = true;
+        cursor += 1;
+      }
+      if (nested) {
+        index = cursor;
+        continue;
+      }
+      values[pair.key] = "";
+      index += 1;
+      continue;
+    }
+    values[pair.key] = unquote2(pair.value);
+    index += 1;
+  }
+  const rawAlwaysApply = values[RULE_ALWAYS_APPLY_KEY];
+  const alwaysApplyPresent = rawAlwaysApply !== void 0 && rawAlwaysApply !== "";
+  const alwaysApply = alwaysApplyPresent ? parseRuleBoolean(rawAlwaysApply) : void 0;
+  const descriptionRaw = values[RULE_DESCRIPTION_KEY];
+  const nameRaw = values[RULE_NAME_KEY];
+  const disabledRadio = parseRuleBoolean(values[RULE_DISABLED_KEY] ?? "");
+  return {
+    values,
+    alwaysApplyPresent,
+    alwaysApply,
+    alwaysApplyInvalid: alwaysApplyPresent && alwaysApply === void 0,
+    description: descriptionRaw === void 0 ? "" : descriptionRaw.trim(),
+    name: nameRaw === void 0 ? "" : nameRaw.trim(),
+    disabled: disabledRadio === true
+  };
+}
+
+// src/host/rules/store.ts
+var RuleStoreError = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "RuleStoreError";
+    this.code = code;
+  }
+};
+async function io2(action, step) {
+  try {
+    return await step();
+  } catch (error) {
+    if (error instanceof RuleStoreError) throw error;
+    throw new RuleStoreError("io", `${action}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+function assertDraft2(draft) {
+  if (!isRuleName(draft.name)) {
+    throw new RuleStoreError("invalid", "\u89C4\u5219\u540D\u5B57\u5FC5\u987B\u662F kebab-case\uFF08\u5C0F\u5199\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u8FDE\u5B57\u7B26\uFF09");
+  }
+  if (draft.body.trim() === "") throw new RuleStoreError("invalid", "\u89C4\u5219\u6B63\u6587\u4E0D\u80FD\u4E3A\u7A7A");
+  if (Buffer.byteLength(draft.body, "utf8") > RULES_BODY_MAX) {
+    throw new RuleStoreError("invalid", `\u89C4\u5219\u6B63\u6587\u8D85\u8FC7 ${RULES_BODY_MAX} \u5B57\u8282\u4E0A\u9650`);
+  }
+  if (draft.frontmatter !== void 0) {
+    const reading = readRuleFrontmatter(draft.frontmatter);
+    if (reading.alwaysApplyInvalid) {
+      throw new RuleStoreError(
+        "invalid",
+        "`alwaysApply` \u53EA\u80FD\u662F true \u6216 false\uFF1B\u8BF7\u6539\u6B63\u540E\u518D\u4FDD\u5B58\uFF08\u89C4\u5219\u672A\u5199\u5165\uFF09"
+      );
+    }
+    if (reading.name !== "" && reading.name !== draft.name) {
+      throw new RuleStoreError("invalid", `frontmatter \u91CC\u7684 name \u5FC5\u987B\u4E0E\u89C4\u5219\u540D\u4E00\u81F4\uFF08\u5F53\u524D\u662F "${reading.name}"\uFF09`);
+    }
+    return;
+  }
+  if (draft.mode === "smart" && draft.description.trim() === "") {
+    throw new RuleStoreError("invalid", "\u667A\u80FD\u751F\u6548\u7684\u89C4\u5219\u5FC5\u987B\u5199 description\u2014\u2014\u5B83\u662F\u6A21\u578B\u5224\u65AD\u662F\u5426\u76F8\u5173\u7684\u552F\u4E00\u4F9D\u636E");
+  }
+}
+var MANAGED_KEYS = [RULE_NAME_KEY, RULE_ALWAYS_APPLY_KEY, RULE_DESCRIPTION_KEY];
+function saveFrontmatter2(draft, existing, scope) {
+  if (draft.frontmatter !== void 0) {
+    const reading = readRuleFrontmatter(draft.frontmatter);
+    return { ...reading.values, [RULE_NAME_KEY]: draft.name };
+  }
+  if (scope === "global") {
+    if (existing === void 0) return null;
+    const kept = {};
+    for (const [key, value] of Object.entries(existing)) {
+      if (MANAGED_KEYS.includes(key)) continue;
+      kept[key] = value;
+    }
+    return Object.keys(kept).length === 0 ? null : kept;
+  }
+  const data = { ...existing ?? {} };
+  for (const key of MANAGED_KEYS) delete data[key];
+  data[RULE_NAME_KEY] = draft.name;
+  data[RULE_ALWAYS_APPLY_KEY] = draft.mode === "always";
+  const description = draft.description.trim();
+  if (draft.mode === "smart" && description !== "") data[RULE_DESCRIPTION_KEY] = description;
+  return data;
+}
+function createRuleStore(deps) {
+  return {
+    async save(draft) {
+      assertDraft2(draft);
+      let target;
+      let scope;
+      let existingData;
+      const rawFrontmatter = draft.frontmatter;
+      if (draft.existingPath !== void 0 && draft.existingPath !== "") {
+        const wanted = path21.resolve(draft.existingPath);
+        const rules = await deps.read();
+        const existing = rules.find((rule) => rule.ref.path === wanted);
+        if (existing === void 0) throw new RuleStoreError("not-found", `\u672A\u627E\u5230\u8981\u7F16\u8F91\u7684\u89C4\u5219 ${wanted}`);
+        if (existing.parsed.name !== draft.name) {
+          throw new RuleStoreError("invalid", "\u4E0D\u80FD\u901A\u8FC7\u7F16\u8F91\u4FEE\u6539\u89C4\u5219\u540D\u5B57\uFF1B\u8BF7\u65B0\u5EFA\u4E00\u4E2A\u518D\u5220\u9664\u65E7\u7684");
+        }
+        if (!existing.row.writable) throw new RuleStoreError("invalid", "\u8FD9\u4E2A\u89C4\u5219\u6587\u4EF6\u4E0D\u80FD\u5728\u8FD9\u91CC\u7F16\u8F91");
+        target = existing.ref.path;
+        scope = existing.ref.origin;
+        existingData = parseFrontmatter(await io2("read the rule", () => readFile10(target, "utf8"))).data;
+      } else {
+        scope = draft.scope === "global" ? "global" : "project";
+        let layerRoot = deps.workspaceRoot;
+        if (scope === "project" && draft.scopeDir !== void 0 && draft.scopeDir !== "") {
+          const wanted = path21.resolve(draft.scopeDir);
+          const root2 = path21.resolve(deps.workspaceRoot);
+          const relative = path21.relative(root2, wanted);
+          if (relative.startsWith("..") || path21.isAbsolute(relative)) {
+            throw new RuleStoreError("invalid", `\u76EE\u6807\u76EE\u5F55\u5FC5\u987B\u4F4D\u4E8E\u5DE5\u4F5C\u533A\u4E4B\u5185\uFF1A${draft.scopeDir}`);
+          }
+          layerRoot = wanted;
+        }
+        const root = scope === "global" ? deps.globalDir : path21.join(layerRoot, RULES_PROJECT_DIR, RULES_DIR_NAME);
+        target = path21.join(root, `${draft.name}.md`);
+        if (existsSync3(target)) {
+          throw new RuleStoreError("conflict", `"${draft.name}" \u5DF2\u5B58\u5728\u4E8E\u76EE\u6807\u76EE\u5F55\uFF1B\u8BF7\u6539\u4E3A\u7F16\u8F91\u5DF2\u6709\u89C4\u5219\uFF0C\u6216\u5148\u5220\u9664\u518D\u65B0\u5EFA`);
+        }
+        const rules = deps.readLayer === void 0 || scope === "global" ? await deps.read() : await deps.readLayer(layerRoot);
+        const ownerRoot = scope === "global" ? deps.globalDir : layerRoot;
+        const sameName = rules.find(
+          (rule) => rule.parsed.name === draft.name && rule.ref.origin === scope && path21.resolve(rule.ref.scopeDir) === path21.resolve(ownerRoot)
+        );
+        if (sameName !== void 0) {
+          throw new RuleStoreError(
+            "conflict",
+            `\u540C\u4E00\u76EE\u5F55\u5C42\u5DF2\u6709\u540D\u4E3A "${draft.name}" \u7684\u89C4\u5219\uFF08${sameName.ref.displayPath}\uFF09\uFF1B\u540C\u4E00\u5C42\u4E0D\u5141\u8BB8\u91CD\u540D\uFF0C\u8BF7\u6362\u4E00\u4E2A\u540D\u5B57\u6216\u6539\u4E3A\u7F16\u8F91\u5DF2\u6709\u89C4\u5219`
+          );
+        }
+      }
+      const body = `
+${draft.body.trim()}
+`;
+      let text2;
+      if (rawFrontmatter !== void 0) {
+        const block = rawFrontmatter.replace(/^\s*\n|\s+$/g, "");
+        text2 = block === "" ? body : `---
+${block}
+---
+${body}`;
+      } else {
+        const data = saveFrontmatter2(draft, existingData, scope);
+        text2 = data === null ? body : serializeFrontmatter({ data, body, hasFrontmatter: true });
+      }
+      await io2("create the rules directory", () => mkdir5(path21.dirname(target), { recursive: true }));
+      await io2("write the rule", () => writeDocumentAtomic(target, text2));
+      return { name: draft.name, path: target, displayPath: path21.basename(target) };
+    },
+    async setGlobal(filePath, enabled) {
+      const wanted = path21.resolve(filePath);
+      const rules = await deps.read();
+      const existing = rules.find((rule) => rule.ref.path === wanted);
+      if (existing === void 0) throw new RuleStoreError("not-found", `\u672A\u627E\u5230\u89C4\u5219 ${wanted}`);
+      if (!existing.row.writable) throw new RuleStoreError("invalid", "\u8FD9\u4E2A\u89C4\u5219\u6587\u4EF6\u4E0D\u80FD\u5728\u8FD9\u91CC\u7F16\u8F91");
+      const text2 = await io2("read the rule", () => readFile10(wanted, "utf8"));
+      const parsed = parseFrontmatter(text2);
+      const data = { ...parsed.data };
+      if (enabled) delete data[RULE_DISABLED_KEY];
+      else data[RULE_DISABLED_KEY] = true;
+      const next = serializeFrontmatter({ data, body: parsed.body, hasFrontmatter: true });
+      await io2("write the rule", () => writeDocumentAtomic(wanted, next));
+      return { name: existing.parsed.name, path: wanted, enabled };
+    },
+    async remove(filePath) {
+      const wanted = path21.resolve(filePath);
+      const rules = await deps.read();
+      const existing = rules.find((rule) => rule.ref.path === wanted);
+      if (existing === void 0) throw new RuleStoreError("not-found", `\u672A\u627E\u5230\u8981\u5220\u9664\u7684\u89C4\u5219 ${wanted}`);
+      if (!existing.row.writable) throw new RuleStoreError("invalid", "\u8FD9\u4E2A\u89C4\u5219\u6587\u4EF6\u4E0D\u80FD\u5728\u8FD9\u91CC\u5220\u9664");
+      const trash = path21.join(path21.dirname(wanted), RULES_TRASH_DIR);
+      await io2("create the trash directory", () => mkdir5(trash, { recursive: true }));
+      const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
+      const moved = path21.join(trash, `${path21.basename(wanted, ".md")}-${stamp}.md`);
+      await io2("move the rule to trash", () => rename4(wanted, moved));
+      return { name: existing.parsed.name, trashed: moved };
+    }
+  };
+}
+
+// src/host/rules/routes.ts
+function asWorkspace4(raw) {
+  if (typeof raw !== "string" || raw.trim() === "") return void 0;
+  const value = raw.trim();
+  if (!path22.isAbsolute(value)) return void 0;
+  return path22.resolve(value);
+}
+function statusOf2(error) {
+  switch (error.code) {
+    case "invalid":
+      return 400;
+    case "not-found":
+      return 404;
+    case "conflict":
+      return 409;
+    default:
+      return 500;
+  }
+}
+function createRuleRoutes(deps) {
+  const wrap = (handler) => async (request, response) => {
+    if (!isLoopbackRequest(request)) {
+      writeJson(response, 403, { error: "forbidden: this route only accepts local same-origin requests" });
+      return;
+    }
+    if (deps.enabled !== void 0 && !deps.enabled()) {
+      writeJson(response, 403, { error: "the rules module is disabled in settings" });
+      return;
+    }
+    try {
+      await handler(request, response, new URL(request.url ?? "/", "http://localhost"));
+    } catch (error) {
+      if (error instanceof RouteError) {
+        writeJson(response, error.status, { error: error.message });
+        return;
+      }
+      deps.warn(error);
+      writeJson(response, 500, { error: messageOf3(error) });
+    }
+  };
+  const resolveWorkspace4 = (raw) => asWorkspace4(raw) ?? deps.defaultWorkspace();
+  const resolveDirectory = (workspace, session) => {
+    const explicit = asWorkspace4(workspace);
+    if (explicit !== void 0) return explicit;
+    if (typeof session === "string" && session !== "" && deps.cwdOfSession !== void 0) {
+      const fromSession = deps.cwdOfSession(session);
+      if (fromSession !== null && fromSession !== "") return fromSession;
+    }
+    return deps.defaultWorkspace();
+  };
+  const list = wrap(async (_request, response, url) => {
+    await deps.lifecycle?.run();
+    const workspace = resolveDirectory(
+      queryParam(url.searchParams, "workspace"),
+      queryParam(url.searchParams, "session")
+    );
+    const read2 = await deps.read(workspace);
+    const payload = {
+      workspace,
+      rules: read2.rules.map((rule) => rule.row),
+      warnings: read2.warnings,
+      globalDir: deps.globalDir,
+      projectRoot: read2.projectRoot,
+      totalBytes: read2.rules.reduce((sum, rule) => sum + rule.row.bytes, 0),
+      budgetBytes: deps.budgetBytes ?? RULES_BUDGET_BYTES,
+      injectionReady: deps.injectionReady(),
+      injectionNotes: deps.injectionNotes(),
+      loaderReady: deps.loaderReady(),
+      loaderNotes: deps.loaderNotes(),
+      ...deps.lifecycle === void 0 ? {} : { restorable: deps.lifecycle.restorable(await canonicalWorkspaceRoot(workspace)) }
+    };
+    writeJson(response, 200, payload);
+  });
+  const read = wrap(async (_request, response, url) => {
+    const rulePath = queryParam(url.searchParams, "path");
+    if (rulePath === void 0) throw new RouteError(400, "expected ?path=");
+    const workspace = resolveWorkspace4(queryParam(url.searchParams, "workspace"));
+    const found = (await deps.read(workspace)).rules.find((rule) => rule.ref.path === path22.resolve(rulePath));
+    if (found === void 0) throw new RouteError(404, `no rule at "${rulePath}"`);
+    const detail = { ...found.row, body: found.parsed.body, frontmatter: found.parsed.frontmatter };
+    writeJson(response, 200, detail);
+  });
+  const save = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const name2 = String(body["name"] ?? "").trim();
+    if (!isRuleName(name2)) throw new RouteError(400, "name must be kebab-case");
+    const mode = body["mode"];
+    if (!isRuleMode(mode)) throw new RouteError(400, "mode must be 'always', 'smart' or 'manual'");
+    const scope = body["scope"];
+    if (scope !== void 0 && scope !== "global" && scope !== "project") {
+      throw new RouteError(400, "scope must be 'global' or 'project'");
+    }
+    const rulePath = typeof body["path"] === "string" && body["path"].trim() !== "" ? body["path"].trim() : void 0;
+    const scopeDir = typeof body["scopeDir"] === "string" && body["scopeDir"].trim() !== "" ? body["scopeDir"].trim() : void 0;
+    try {
+      const result = await deps.storeFor(resolveWorkspace4(body["workspace"])).save({
+        name: name2,
+        mode,
+        description: typeof body["description"] === "string" ? body["description"] : "",
+        body: String(body["body"] ?? ""),
+        ...rulePath === void 0 ? {} : { existingPath: rulePath },
+        ...scope === void 0 ? {} : { scope },
+        ...scopeDir === void 0 ? {} : { scopeDir },
+        ...typeof body["frontmatter"] === "string" ? { frontmatter: body["frontmatter"] } : {}
+      });
+      writeJson(response, 200, result);
+    } catch (error) {
+      if (error instanceof RuleStoreError) throw new RouteError(statusOf2(error), error.message);
+      throw error;
+    }
+  });
+  const remove = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const rulePath = body["path"];
+    if (typeof rulePath !== "string" || rulePath.trim() === "") throw new RouteError(400, "path is required");
+    try {
+      writeJson(response, 200, await deps.storeFor(resolveWorkspace4(body["workspace"])).remove(rulePath.trim()));
+    } catch (error) {
+      if (error instanceof RuleStoreError) throw new RouteError(statusOf2(error), error.message);
+      throw error;
+    }
+  });
+  const requireRule = async (rulePath, workspace) => {
+    const found = (await deps.read(workspace)).rules.find((rule) => rule.ref.path === path22.resolve(rulePath));
+    if (found === void 0) throw new RouteError(404, `no rule at "${rulePath}"`);
+    if (found.row.invalid) throw new RouteError(409, `the rule is invalid: ${found.row.problem ?? "cannot be applied"}`);
+    return found;
+  };
+  const setGlobal = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const rulePath = typeof body["path"] === "string" ? body["path"].trim() : "";
+    if (rulePath === "") throw new RouteError(400, "path is required");
+    const enabled = body["enabled"];
+    if (typeof enabled !== "boolean") throw new RouteError(400, "expected { path, enabled }");
+    const workspace = resolveWorkspace4(body["workspace"]);
+    const scope = await canonicalWorkspaceRoot(workspace);
+    if (deps.lifecycle?.isPaused(scope) === true) {
+      throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
+    }
+    const existing = await requireRule(rulePath, workspace);
+    try {
+      const result = await deps.storeFor(workspace).setGlobal(rulePath, enabled);
+      if (deps.overrides !== void 0) {
+        await deps.overrides.set(scope, ruleOverrideKey(existing.parsed.name), "default");
+      }
+      writeJson(response, 200, { ok: true, ...result, workspace });
+    } catch (error) {
+      if (error instanceof RuleStoreError) throw new RouteError(statusOf2(error), error.message);
+      throw error;
+    }
+  });
+  const setOverride = wrap(async (request, response) => {
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const rulePath = typeof body["path"] === "string" ? body["path"].trim() : "";
+    if (rulePath === "") throw new RouteError(400, "path is required");
+    const override = body["override"];
+    if (override !== "enabled" && override !== "disabled" && override !== "default") {
+      throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'");
+    }
+    if (deps.overrides === void 0) throw new RouteError(503, "the override store is unavailable in this composition");
+    const workspace = resolveWorkspace4(body["workspace"]);
+    const scope = await canonicalWorkspaceRoot(workspace);
+    if (deps.lifecycle?.isPaused(scope) === true) {
+      throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
+    }
+    const existing = await requireRule(rulePath, workspace);
+    await deps.overrides.set(scope, ruleOverrideKey(existing.parsed.name), override);
+    writeJson(response, 200, { ok: true, name: existing.parsed.name, override, workspace });
+  });
+  const table = [
+    { path: ROUTES.rules, handler: list },
+    { path: ROUTES.ruleRead, handler: read },
+    { path: ROUTES.ruleSave, handler: save },
+    { path: ROUTES.ruleDelete, handler: remove },
+    { path: ROUTES.ruleSetGlobal, handler: setGlobal },
+    { path: ROUTES.ruleSetOverride, handler: setOverride }
+  ];
+  return table.map((route) => ({
+    kind: "exact",
+    path: route.path,
+    auth: "anonymous",
+    handler: route.handler
+  }));
+}
+
+// src/host/rules/tool.ts
+function rulesLoadParametersSchema() {
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      name: {
+        type: "string",
+        description: "\u8981\u52A0\u8F7D\u7684\u89C4\u5219\u540D\u5B57\uFF0C\u53D6\u81EA system-reminder \u91CC\u5217\u51FA\u7684\u53EF\u7528\u89C4\u5219\u3002"
+      }
+    },
+    required: ["name"]
+  };
+}
+function rulesLoadOutputSchema() {
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      kind: { type: "string", const: "rule" },
+      name: { type: "string" },
+      displayPath: { type: "string" },
+      body: { type: "string" }
+    },
+    required: ["kind", "name", "displayPath", "body"]
+  };
+}
+function createRulesLoadTool(deps) {
+  const definition = {
+    name: RULES_TOOL_NAME,
+    host: "independent",
+    isConcurrencySafe: () => true,
+    description: "\u6309\u540D\u5B57\u52A0\u8F7D\u4E00\u6761\u89C4\u5219\u7684\u5B8C\u6574\u6B63\u6587\u3002\u53EA\u6709\u300C\u667A\u80FD\u751F\u6548\u300D\u6216\u300C\u624B\u52A8\u751F\u6548\u300D\u7684\u89C4\u5219\u9700\u8981\u5B83\u2014\u2014\u59CB\u7EC8\u751F\u6548\u7684\u89C4\u5219\u5DF2\u7ECF\u5728\u4E0A\u4E0B\u6587\u91CC\u4E86\u3002\u540D\u5B57\u53D6\u81EA system-reminder \u4E2D\u5217\u51FA\u7684\u53EF\u7528\u89C4\u5219\uFF1B\u5148\u770B\u63CF\u8FF0\u5224\u65AD\u662F\u5426\u76F8\u5173\uFF0C\u518D\u52A0\u8F7D\u3002",
+    parameters: rulesLoadParametersSchema(),
+    output: {
+      schema: rulesLoadOutputSchema(),
+      render: (_args, value) => {
+        const loaded = value;
+        return [{
+          type: "text",
+          text: renderLoadedRule({
+            name: loaded.name,
+            displayPath: loaded.displayPath,
+            changed: false,
+            body: loaded.body
+          })
+        }];
+      },
+      presentationMeta: (_args, value) => {
+        const loaded = value;
+        return { kind: loaded.kind, name: loaded.name, path: loaded.displayPath };
+      }
+    },
+    async execute(rawArgs, exec) {
+      if (deps.enabled !== void 0 && !deps.enabled()) {
+        throw new Error(`\u89C4\u5219\u6A21\u5757\u5DF2\u5728\u8BBE\u7F6E\u4E2D\u5173\u95ED\uFF0C\`${RULES_TOOL_NAME}\` \u4E0D\u80FD\u52A0\u8F7D\u89C4\u5219`);
+      }
+      const agent = exec.agent;
+      if (agent === void 0) throw new Error(`\`${RULES_TOOL_NAME}\` \u9700\u8981\u4E00\u4E2A\u8C03\u7528\u5B83\u7684 Agent`);
+      const raw = typeof rawArgs === "object" && rawArgs !== null ? rawArgs.name : void 0;
+      const name2 = typeof raw === "string" ? raw.trim() : "";
+      if (name2 === "") throw new Error(`\`${RULES_TOOL_NAME}\` \u9700\u8981\u4E00\u4E2A \`name\` \u89C4\u5219\u540D\u5B57`);
+      const rule = await deps.loadFor(agent, name2);
+      if (rule === void 0) {
+        const available = await deps.availableFor(agent);
+        throw new Error(
+          `\u672A\u77E5\u7684\u89C4\u5219 "${name2}"\u3002\u5F53\u524D\u53EF\u7528\uFF1A${available.length === 0 ? "\uFF08\u6CA1\u6709\u53EF\u6309\u9700\u52A0\u8F7D\u7684\u89C4\u5219\uFF09" : available.join("\u3001")}`
+        );
+      }
+      deps.markLoaded(agent, rule.parsed.name);
+      return {
+        kind: "rule",
+        name: rule.parsed.name,
+        displayPath: rule.ref.displayPath,
+        body: rule.parsed.body
+      };
+    }
+  };
+  return deps.define === void 0 ? definition : deps.define(definition);
+}
+
 // src/host/store/settings-store.ts
-import { readFile as readFile9, stat as stat10 } from "node:fs/promises";
+import { readFile as readFile11, stat as stat13 } from "node:fs/promises";
 var MAX_FILE_BYTES2 = 256 * 1024;
 var SettingsStore = class {
   filePath;
@@ -5484,14 +6818,14 @@ var SettingsStore = class {
     if (this.filePath === null) return;
     let text2;
     try {
-      const info = await stat10(this.filePath);
+      const info = await stat13(this.filePath);
       if (info.size > MAX_FILE_BYTES2) {
         this.lastError = `settings file is too large (${info.size} bytes)`;
         return;
       }
-      text2 = await readFile9(this.filePath, "utf8");
+      text2 = await readFile11(this.filePath, "utf8");
     } catch (error) {
-      if (isMissing5(error)) return;
+      if (isMissing6(error)) return;
       this.lastError = messageOf8(error);
       return;
     }
@@ -5530,7 +6864,7 @@ var SettingsStore = class {
     return this.current;
   }
 };
-function isMissing5(error) {
+function isMissing6(error) {
   return typeof error === "object" && error !== null && error.code === "ENOENT";
 }
 function messageOf8(error) {
@@ -5538,13 +6872,13 @@ function messageOf8(error) {
 }
 
 // src/host/workspace-choice.ts
-import path17 from "node:path";
+import path23 from "node:path";
 function chooseDefaultWorkspace(input) {
   const roots = input.registry.filter((root) => typeof root === "string" && root !== "");
   const first = roots[0] ?? null;
   if (input.rule !== "latest-session") return first;
   const cwd = input.sessionCwd;
-  if (cwd === null || cwd === "" || !path17.isAbsolute(cwd)) return first;
+  if (cwd === null || cwd === "" || !path23.isAbsolute(cwd)) return first;
   const wanted = canonicalWorkspaceRootSync(cwd);
   for (const root of roots) {
     if (canonicalWorkspaceRootSync(root) === wanted) return root;
@@ -5559,7 +6893,7 @@ function resolveHome(explicit, envName, folder) {
   if (typeof explicit === "string" && explicit !== "") return explicit;
   const fromEnv = process.env[envName];
   if (typeof fromEnv === "string" && fromEnv !== "") return fromEnv;
-  return path18.join(homedir2(), folder);
+  return path24.join(homedir3(), folder);
 }
 function messageOf9(error) {
   return error instanceof Error ? error.message : String(error);
@@ -5574,9 +6908,9 @@ function apply(ctx, config = {}) {
     } catch {
     }
   };
-  const store = new OverrideStore({ filePath: path18.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
+  const store = new OverrideStore({ filePath: path24.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
   const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf9(error)}`));
-  const settingsStore = new SettingsStore({ filePath: path18.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
+  const settingsStore = new SettingsStore({ filePath: path24.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
   const settingsReady = settingsStore.load().catch(
     (error) => warn(`skill-manager: cannot load settings: ${messageOf9(error)}`)
   );
@@ -5608,7 +6942,7 @@ function apply(ctx, config = {}) {
         if (typeof workspace.path !== "string" || workspace.path === "") continue;
         rows.push({
           root: workspace.path,
-          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path18.basename(workspace.path),
+          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path24.basename(workspace.path),
           ...typeof workspace.id === "string" && workspace.id !== "" ? { id: workspace.id } : {}
         });
       }
@@ -5625,7 +6959,7 @@ function apply(ctx, config = {}) {
       const key = normalizeWorkspaceRoot(root);
       if (seen.has(key)) return;
       seen.add(key);
-      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path18.basename(root), registered });
+      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path24.basename(root), registered });
     };
     for (const entry of registryEntries()) push(entry.root, entry.name, true);
     try {
@@ -5677,7 +7011,7 @@ function apply(ctx, config = {}) {
       registry: registryEntries().map((entry) => entry.root),
       sessionCwd: newestSessionCwd()
     });
-    return chosen === null ? process.cwd() : path18.resolve(chosen);
+    return chosen === null ? process.cwd() : path24.resolve(chosen);
   };
   const providedRows = async (workspaceRoot) => {
     try {
@@ -5709,7 +7043,7 @@ function apply(ctx, config = {}) {
     customSkillDirs: customSkillDirs(),
     workspaceRoot: null
   }).map((spec) => spec.root);
-  const mcpStore = new McpStore({ filePath: path18.join(dshHome, STATE_DIR_NAME, MCP_FILE_NAME) });
+  const mcpStore = new McpStore({ filePath: path24.join(dshHome, STATE_DIR_NAME, MCP_FILE_NAME) });
   const mcpReady = mcpStore.load().catch((error) => warn(`skill-manager: cannot load MCP definitions: ${messageOf9(error)}`));
   const mcpOverrideIn = (workspaceRoot, name2) => {
     return store.get(workspaceRoot, mcpOverrideKey(name2));
@@ -5854,8 +7188,8 @@ function apply(ctx, config = {}) {
   };
   const readSkill = async (skillName, filePath) => {
     try {
-      const { readFile: readFile10 } = await import("node:fs/promises");
-      const parsed = parseFrontmatter(await readFile10(filePath, "utf8"));
+      const { readFile: readFile12 } = await import("node:fs/promises");
+      const parsed = parseFrontmatter(await readFile12(filePath, "utf8"));
       const rawDescription = parsed.data["description"];
       const description = typeof rawDescription === "string" && rawDescription.trim() !== "" ? rawDescription.trim() : skillName;
       const rawWhenToUse = parsed.data["whenToUse"] ?? parsed.data["when-to-use"];
@@ -6000,6 +7334,186 @@ function apply(ctx, config = {}) {
       warn(`skill-manager: delegation unavailable: ${messageOf9(error)}`);
     }
   }
+  const rulesHome = config.rulesHome !== void 0 && config.rulesHome !== "" ? path24.resolve(config.rulesHome) : process.env["DSH_RULES_HOME"] !== void 0 && process.env["DSH_RULES_HOME"] !== "" ? path24.resolve(process.env["DSH_RULES_HOME"]) : path24.join(dshHome, RULES_DIR_NAME);
+  const cwdOfAgent = (agent) => {
+    if (typeof agent !== "object" || agent === null) return defaultWorkspace();
+    const session = agent.session;
+    const fromService = session === void 0 ? null : workspaceOfSession(session);
+    if (fromService !== null && fromService !== "") return fromService;
+    const header = session?.header?.cwd;
+    return typeof header === "string" && header !== "" ? header : defaultWorkspace();
+  };
+  const ruleInjector = createRuleInjector({
+    globalDir: rulesHome,
+    cwdOf: cwdOfAgent,
+    enabled: () => moduleOn("rules"),
+    overrideOf: (workspaceRoot, name2) => store.get(workspaceRoot, ruleOverrideKey(name2)),
+    paused: (workspaceRoot) => lifecycle.isPaused(canonicalWorkspaceRootSync(workspaceRoot)),
+    ...config.rulesBudgetBytes === void 0 ? {} : { budgetBytes: config.rulesBudgetBytes },
+    warn
+  });
+  const injectionNotes = /* @__PURE__ */ new Set();
+  const toolNotes = /* @__PURE__ */ new Set();
+  let ruleInjectionReady = false;
+  ctx.effect(() => {
+    const listeners = [];
+    const subscribe = (event, listener, options) => {
+      try {
+        const off = ctx.on?.(event, listener, options);
+        if (typeof off === "function") listeners.push(off);
+      } catch (error) {
+        warn(`skill-manager: cannot subscribe to '${event}': ${messageOf9(error)}`);
+        injectionNotes.add(`cannot subscribe to '${event}': ${messageOf9(error)}`);
+      }
+    };
+    subscribe("agent/pre-step", (...args) => {
+      const payload = args[0];
+      const next = args[1];
+      if (payload === void 0 || typeof next !== "function") {
+        return typeof next === "function" ? next() : void 0;
+      }
+      return ruleInjector.preStep(payload, next);
+    });
+    subscribe("tools/result", (...args) => {
+      const exec = args[0];
+      const result = args[1];
+      if (exec === void 0 || result === void 0) return;
+      ruleInjector.toolResult(exec, result);
+    });
+    subscribe("agent/disposed", (...args) => {
+      const payload = args[0];
+      if (typeof payload?.agent === "object" && payload.agent !== null) ruleInjector.forget(payload.agent);
+    });
+    ruleInjectionReady = ctx.on !== void 0 && listeners.length > 0;
+    if (!ruleInjectionReady) {
+      injectionNotes.add("this host context cannot subscribe to `agent/pre-step`, so rules are never injected");
+    }
+    return () => {
+      ruleInjectionReady = false;
+      for (const off of listeners.splice(0)) off();
+    };
+  }, "skill-manager: rule injection");
+  let rulesToolReady = false;
+  let ruleToolService;
+  let disposeRuleTool;
+  const dropRuleTool = () => {
+    const dispose = disposeRuleTool;
+    disposeRuleTool = void 0;
+    rulesToolReady = false;
+    if (dispose === void 0) return;
+    try {
+      dispose();
+    } catch (error) {
+      warn(`skill-manager: rule loader tool dispose failed: ${messageOf9(error)}`);
+    }
+  };
+  const syncRuleTool = () => {
+    if (ruleToolService === void 0) return;
+    if (!moduleOn("rules")) {
+      dropRuleTool();
+      return;
+    }
+    if (disposeRuleTool !== void 0) return;
+    const definition = createRulesLoadTool({
+      loadFor: (agent, name2) => ruleInjector.loadFor(agent, name2),
+      markLoaded: (agent, name2) => ruleInjector.markLoaded(agent, name2),
+      availableFor: (agent) => ruleInjector.availableFor(agent),
+      enabled: () => moduleOn("rules")
+    });
+    try {
+      const dispose = ruleToolService.register(definition);
+      disposeRuleTool = dispose;
+      rulesToolReady = true;
+      toolNotes.clear();
+    } catch (error) {
+      toolNotes.add(`the rule loader tool failed to register: ${messageOf9(error)}`);
+      warn(`skill-manager: rule loader tool registration failed: ${messageOf9(error)}`);
+    }
+  };
+  const ruleToolInject = ctx.inject;
+  if (ruleToolInject === void 0) {
+    toolNotes.add("this host context has no `inject`, so the rule loader tool cannot wait for its services");
+  } else {
+    try {
+      ruleToolInject.call(ctx, ["tools"], (child) => {
+        const tools = optionalService(
+          child,
+          "tools",
+          (service) => typeof service.register === "function"
+        );
+        if (tools === void 0) {
+          toolNotes.add("no `tools` service is mounted, so the model cannot load a smart or manual rule on demand");
+          return;
+        }
+        ruleToolService = tools;
+        child.effect(
+          () => {
+            syncRuleTool();
+            return () => {
+              ruleToolService = void 0;
+              dropRuleTool();
+            };
+          },
+          "skill-manager: rule loader tool"
+        );
+      });
+    } catch (error) {
+      toolNotes.add(`the rule loader tool could not be wired: ${messageOf9(error)}`);
+      warn(`skill-manager: rule loader tool unavailable: ${messageOf9(error)}`);
+    }
+  }
+  ctx.effect(() => {
+    if (typeof ctx.on !== "function") return () => void 0;
+    try {
+      const off = ctx.on("skills/change", () => {
+        syncRuleTool();
+      });
+      return () => {
+        if (typeof off === "function") off();
+      };
+    } catch (error) {
+      warn(`skill-manager: cannot subscribe to 'skills/change' for the rule loader tool: ${messageOf9(error)}`);
+      return () => void 0;
+    }
+  }, "skill-manager: rule loader tool module switch");
+  const readRulesFor = (workspaceRoot, touchedPaths) => readRules({
+    globalDir: rulesHome,
+    cwd: workspaceRoot,
+    ...touchedPaths === void 0 ? {} : { touchedPaths },
+    overrideOf: (name2) => store.get(workspaceRoot, ruleOverrideKey(name2)),
+    paused: lifecycle.isPaused(canonicalWorkspaceRootSync(workspaceRoot))
+  });
+  const cwdOfSessionId = (sessionId) => {
+    const agents = getAgents(ctx);
+    if (agents === void 0) return null;
+    try {
+      const agent = agents.get(sessionId);
+      return agent?.session === void 0 ? null : cwdOfAgent(agent);
+    } catch {
+      return null;
+    }
+  };
+  const ruleRoutes = createRuleRoutes({
+    read: readRulesFor,
+    defaultWorkspace,
+    cwdOfSession: cwdOfSessionId,
+    globalDir: rulesHome,
+    overrides: store,
+    lifecycle,
+    storeFor: (workspaceRoot) => createRuleStore({
+      globalDir: rulesHome,
+      workspaceRoot,
+      read: async () => (await readRulesFor(workspaceRoot)).rules,
+      readLayer: async (scopeDir) => (await readRulesFor(workspaceRoot, [scopeDir])).rules
+    }),
+    enabled: () => moduleOn("rules"),
+    injectionReady: () => ruleInjectionReady,
+    injectionNotes: () => [...injectionNotes],
+    loaderReady: () => rulesToolReady,
+    loaderNotes: () => [...toolNotes],
+    ...config.rulesBudgetBytes === void 0 ? {} : { budgetBytes: config.rulesBudgetBytes },
+    warn
+  });
   ctx.effect(() => {
     const routes = createRoutes({
       catalog,
@@ -6046,7 +7560,9 @@ function apply(ctx, config = {}) {
       warn,
       enabled: () => moduleOn("agents")
     });
-    const disposers = [...routes, ...mcpRoutes, ...agentRoutes].map((route) => ctx.webServer.register(route));
+    const disposers = [...routes, ...mcpRoutes, ...agentRoutes, ...ruleRoutes].map(
+      (route) => ctx.webServer.register(route)
+    );
     return () => {
       for (const dispose of disposers.splice(0)) dispose();
     };

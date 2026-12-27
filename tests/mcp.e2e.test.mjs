@@ -87,9 +87,18 @@ async function hostComposition(label, extraServices = {}) {
 
   const makeTools = () => {
     const installed = []
+    const registeredTools = []
     return {
       installed,
+      registeredTools,
       getAll: () => [{ name: 'mcp__demo__search' }],
+      register(tool) {
+        registeredTools.push(tool)
+        return () => {
+          const at = registeredTools.indexOf(tool)
+          if (at >= 0) registeredTools.splice(at, 1)
+        }
+      },
       restrict(filter) {
         const entry = { filter, active: true }
         installed.push(entry)
@@ -162,6 +171,9 @@ async function hostComposition(label, extraServices = {}) {
   }
 
   const ctx = {
+    inject(_deps, callback) {
+      callback(ctx)
+    },
     skills: {
       registerProvider: (create) => {
         create({ signal: new AbortController().signal, invalidate: () => {} })
@@ -254,6 +266,7 @@ async function hostComposition(label, extraServices = {}) {
     agentATools,
     agentBTools,
     activeAgentDenies,
+    registeredTools: tools.registeredTools,
     call,
     setRegistry(next) {
       registry = next
@@ -1228,10 +1241,10 @@ test('a workspace scoped definition alone puts its workspace under the lifecycle
     workspace: app.workspaceA,
   })
   // No skill override exists, so the root is known only from the definition.
-  assert.equal(app.overrides.rootOf(app.workspaceA), undefined)
+  // Saving it runs a lifecycle pass, which stamps the root while A is registered.
+  assert.equal(app.overrides.rootOf(app.workspaceA)?.registeredAt !== undefined, true)
 
   await app.lifecycle.run()
-  // The first pass stamps the definition's root while A is registered.
   assert.equal(typeof app.overrides.rootOf(app.workspaceA)?.registeredAt, 'number')
 
   // Removing A retires it.
@@ -1501,6 +1514,22 @@ test('restoring a workspace reconciles the MCP runtime and lifts the agent restr
     'agent A restriction to be lifted after restore',
   )
   assert.ok(app.mounted.has('demo'))
+})
+
+test('the rules loader tool is registered and follows the module switch', async () => {
+  const app = await hostComposition('rules-loader')
+  const names = () => app.registeredTools.map((tool) => tool.name)
+  assert.ok(names().includes('rules_load'), 'the rules module registers its loader tool')
+
+  const off = await app.call(ROUTES.settings, 'POST', { modules: { rules: false } })
+  assert.equal(off.status, 200)
+  assert.equal(names().includes('rules_load'), false, 'switching the rules module off unregisters the tool')
+  // The rules routes stay closed while the switch is off.
+  assert.equal((await app.call(ROUTES.rules, 'GET')).status, 403)
+
+  const on = await app.call(ROUTES.settings, 'POST', { modules: { rules: true } })
+  assert.equal(on.status, 200)
+  assert.equal(names().includes('rules_load'), true, 'switching it back on registers the tool again')
 })
 
 // ------------------------------------------- S10: load and purge serialize

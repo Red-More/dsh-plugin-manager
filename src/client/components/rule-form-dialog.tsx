@@ -47,6 +47,8 @@ interface RuleDraft {
   readonly body: string
   /** 新建时写到哪里；编辑时不起作用（改写原文件）。 */
   readonly scope: 'global' | 'project'
+  /** 新建项目规则时写入哪个目录层；未设置表示工作区根目录。 */
+  readonly scopeDir: string | undefined
   /** 手改的 frontmatter 原文；空串表示没有 frontmatter（仅全局规则新建时）。 */
   readonly frontmatter: string
   /** 是否处于直接编辑 frontmatter 的模式。 */
@@ -64,6 +66,8 @@ export interface RuleFormDialogProps {
   readonly workspace: string | undefined
   /** 新建时初始选中的层（来自分组里的「+」）。 */
   readonly initialScope?: 'global' | 'project' | undefined
+  /** 新建项目规则时初始选中的目录层（来自分组里的「+」）。 */
+  readonly initialScopeDir?: string | undefined
   readonly onClose: () => void
   readonly onSaved: () => void
 }
@@ -72,12 +76,12 @@ export interface RuleFormDialogProps {
 function sameLayerNames(
   rows: readonly RuleRow[],
   scope: 'global' | 'project',
-  workspace: string | undefined,
+  scopeDir: string | undefined,
 ): readonly string[] {
   return rows
     .filter((row) => row.origin === scope)
-    .filter((row) => scope !== 'project' || workspace === undefined
-      || row.scopeDir === workspace)
+    .filter((row) => scope !== 'project' || scopeDir === undefined
+      || row.scopeDir === scopeDir)
     .map((row) => row.name)
 }
 
@@ -93,6 +97,7 @@ export function RuleFormDialog(props: RuleFormDialogProps): ReactNode {
     description: row?.description ?? '',
     body: '',
     scope: props.initialScope ?? 'project',
+    scopeDir: props.initialScopeDir,
     frontmatter: '',
     advanced: false,
   })
@@ -160,8 +165,8 @@ export function RuleFormDialog(props: RuleFormDialogProps): ReactNode {
 
   const nameValid = editing || isRuleName(draft.name.trim())
   const scopeNames = useMemo(
-    () => sameLayerNames(rows, draft.scope, workspace),
-    [rows, draft.scope, workspace],
+    () => sameLayerNames(rows, draft.scope, draft.scopeDir ?? workspace),
+    [rows, draft.scope, draft.scopeDir, workspace],
   )
   const trimmedName = draft.name.trim()
   const nameTaken = !editing && trimmedName !== '' && scopeNames.includes(trimmedName)
@@ -193,7 +198,14 @@ export function RuleFormDialog(props: RuleFormDialogProps): ReactNode {
       await api.save({
         ...(workspace === undefined ? {} : { workspace }),
         name: trimmedName,
-        ...(row === undefined ? { scope: draft.scope } : { path: row.path }),
+        ...(row === undefined
+          ? {
+              scope: draft.scope,
+              ...(draft.scope === 'project' && draft.scopeDir !== undefined
+                ? { scopeDir: draft.scopeDir }
+                : {}),
+            }
+          : { path: row.path }),
         mode: draft.mode,
         description: draft.description.trim(),
         body: draft.body,
@@ -316,7 +328,7 @@ export function RuleFormDialog(props: RuleFormDialogProps): ReactNode {
               data-active={draft.scope === 'project' ? 'true' : undefined}
               aria-pressed={draft.scope === 'project'}
               disabled={busy || workspace === undefined}
-              onClick={() => setDraft({ ...draft, scope: 'project' })}
+              onClick={() => setDraft({ ...draft, scope: 'project', scopeDir: props.initialScopeDir })}
             >
               {tt('rules.scopeProject')}
             </button>
@@ -326,7 +338,7 @@ export function RuleFormDialog(props: RuleFormDialogProps): ReactNode {
               data-active={draft.scope === 'global' ? 'true' : undefined}
               aria-pressed={draft.scope === 'global'}
               disabled={busy}
-              onClick={() => setDraft({ ...draft, scope: 'global' })}
+              onClick={() => setDraft({ ...draft, scope: 'global', scopeDir: undefined })}
             >
               {tt('rules.scopeGlobal')}
             </button>
@@ -334,6 +346,7 @@ export function RuleFormDialog(props: RuleFormDialogProps): ReactNode {
           <p className="dsm-hint">
             {tt(draft.scope === 'global' ? 'rules.scopeGlobalHint' : 'rules.scopeProjectHint', {
               file: fileName ?? '',
+              dir: draft.scopeDir ?? workspace ?? '<工作区>',
             })}
           </p>
         </div>

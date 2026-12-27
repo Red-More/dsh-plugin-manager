@@ -134,6 +134,7 @@ export function createRuleRoutes(deps: RuleRouteDeps): Route[] {
   }
 
   const list = wrap(async (_request, response, url) => {
+    await deps.lifecycle?.run()
     const workspace = resolveDirectory(
       queryParam(url.searchParams, 'workspace'),
       queryParam(url.searchParams, 'session'),
@@ -183,6 +184,9 @@ export function createRuleRoutes(deps: RuleRouteDeps): Route[] {
     const rulePath = typeof body['path'] === 'string' && body['path'].trim() !== ''
       ? body['path'].trim()
       : undefined
+    const scopeDir = typeof body['scopeDir'] === 'string' && body['scopeDir'].trim() !== ''
+      ? body['scopeDir'].trim()
+      : undefined
 
     try {
       const result = await deps.storeFor(resolveWorkspace(body['workspace'])).save({
@@ -192,6 +196,7 @@ export function createRuleRoutes(deps: RuleRouteDeps): Route[] {
         body: String(body['body'] ?? ''),
         ...(rulePath === undefined ? {} : { existingPath: rulePath }),
         ...(scope === undefined ? {} : { scope }),
+        ...(scopeDir === undefined ? {} : { scopeDir }),
         ...(typeof body['frontmatter'] === 'string' ? { frontmatter: body['frontmatter'] } : {}),
       })
       writeJson(response, 200, result)
