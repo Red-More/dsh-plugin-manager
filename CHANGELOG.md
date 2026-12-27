@@ -10,7 +10,8 @@
   必须遵守的指令。根因是当初为了省 token（段落可走 KV cache）选错了通道，把「注入的上下文」
   写成了「系统指令」。
 - **修正**：改为 `ctx.systemPrompt.context()`，order 走宿主的
-  `getContextOrder('SUBAGENT_DELEGATION') + 1`（避开与官方上下文同值时的插入顺序依赖），
+  `getContextOrder('SUBAGENT_DELEGATION') + 2`（122；避开与官方上下文同值时的插入顺序依赖，
+  也避开官方 `timeline:maintenance` 硬编码占用的 121），
   并设 `required: true`（避免可选上下文被抑制时目录消失而工具仍在）。order 无法解析时
   warn 并跳过注册，而不是让插件激活失败。宿主（`dsh-agent-loop`）负责把文本包进
   `<system-reminder>` 并作为 `source.kind: 'runtime-context'` 的 user 角色快照写入历史；

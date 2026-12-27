@@ -1771,7 +1771,7 @@ test('the host registers the agent catalog as a runtime context, never as a syst
 
   const entry = app.promptContexts[0]
   assert.equal(entry.name, 'plugin-manager:agent-catalog')
-  assert.equal(entry.order, 121, 'host order 120 plus the stable offset')
+  assert.equal(entry.order, 122, 'host order 120 plus the stable offset, clear of official 121')
   assert.equal(entry.interpolate, false)
   assert.equal(entry.required, true)
 

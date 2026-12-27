@@ -3567,7 +3567,7 @@ function createAgentCatalog(deps) {
 // src/host/agents/prompt.ts
 var AGENT_CATALOG_CONTEXT = "plugin-manager:agent-catalog";
 var AGENT_CATALOG_CONTEXT_ORDER = "SUBAGENT_DELEGATION";
-var AGENT_CATALOG_CONTEXT_OFFSET = 1;
+var AGENT_CATALOG_CONTEXT_OFFSET = 2;
 function routeLabel(route) {
   return `${route.provider}/${route.model}`;
 }
