@@ -57,6 +57,7 @@
 | `systemPrompt.context()` 的 `text` 是同步函数 | ✅ 成立 | `dsh-system-prompt/src/index.ts:445` `resolveContext`（DSH 0.3.0-rc.5） |
 | 运行时上下文由宿主包 `<system-reminder>` | ✅ 成立 | `dsh-agent-loop/src/runtime-context.ts:87` |
 | `getContextOrder('SUBAGENT_DELEGATION')` = 120 | ✅ 成立 | `dsh-system-prompt/src/index.ts:234` `CONTEXT_ORDERS` |
+| 官方 `timeline:maintenance` 占用 121 | ✅ 成立 | `dsh-timeline/src/reminders.ts:81`（硬编码 121） |
 | 不属于本插件、可安全 `optionalService` 获取 | ✅ 成立 | `tools` / `systemPrompt` / `subagents` 均为服务键 |
 
 ### 2.2 ❌ E1：`ctx.tools.register` 要的是 **编译好的** `ToolDefinition`，不是 DSL
@@ -220,7 +221,7 @@ model: workbuddy/deepseek-v4-pro      # ← provider/model，两者都可选但�
 agents 模块、插件重载。模型路由和 locale **不会**触发，因为它们不参与目录文本
 （§2.4 硬约束）。**用「不污染官方 system prompt」换这一点代价，是值得的。**
 
-**决定：用 `context()`，order 取 `getContextOrder('SUBAGENT_DELEGATION') + 1`（121），
+**决定：用 `context()`，order 取 `getContextOrder('SUBAGENT_DELEGATION') + 2`（122），
 `required: true`。**
 
 ```ts
@@ -228,7 +229,7 @@ const base = runtimeContext.getContextOrder('SUBAGENT_DELEGATION')
 if (!Number.isFinite(base)) return () => undefined   // 未知 order：warn 并跳过，不抛错
 runtimeContext.context({
   name: 'plugin-manager:agent-catalog',
-  order: base + 1,
+  order: base + 2,
   interpolate: false,
   required: true,
   text: (context) => {
@@ -249,16 +250,17 @@ runtimeContext.context({
 `renderCatalog` 是**纯函数**（`(cards, opts) => string`），`text` 只负责把
 「同步缓存 + 上下文」翻译成它的入参。这样测试可以完全绕开 DSH 运行时。
 
-三点说明：
+六点说明：
 
 1. **外框不归本插件**。`<system-reminder>` 的开场白、覆盖措辞与清空文案由
    `dsh-agent-loop/src/runtime-context.ts` 拥有；本插件只贡献正文，**绝不自己拼外框**，
    否则会出现两层外框。测试里有一条断言钉住「渲染文本里没有 `system-reminder`」。
 2. **`interpolate: false` 必须显式写**。默认 `true` 会把卡片描述里的 `{{name}}`
    当成提示词变量，未知变量会让整次组装失败。
-3. **order 走宿主 + 1**。`SUBAGENT_DELEGATION = 120` 是官方委派指引的位置，官方
+3. **order 走宿主 + 2**。`SUBAGENT_DELEGATION = 120` 是官方委派指引的位置，官方
    `subagent:identity` / `tool:subagent:depth` 也在 120；同值按插入顺序排，会随插件
-   加载顺序变动。`+ 1` 让目录稳定紧随官方委派上下文，且仍远小于下一个官方位 200。
+   加载顺序变动。同时官方 `timeline:maintenance` 硬编码占用 121，`+ 1` 会与它同值；
+   `+ 2`（122）让目录稳定排在官方上下文之后，且仍远小于下一个官方位 200。
 4. **不要依赖当前模型路由**。早期按 `currentRoute` 隐藏「推荐模型」，导致切换模型就
    改写目录文本、再追加快照；现在始终输出推荐模型，目录文本只取决于卡片。
 5. **`required: true`**。目录是使用 `delegate_agent` 的操作前提；若作为可选上下文，
@@ -1335,7 +1337,7 @@ const fakeSubagents = {
 | `src/host/agents/scan.ts` | 单根扫描，并发 24，不递归 |
 | `src/host/agents/merge.ts` | 重名遮蔽、`shadowedCount`、成员解析告警、`routableCards` |
 | `src/host/agents/catalog.ts` | 同步快照 + 异步刷新 + 进行中去重 + `bodyOf` |
-| `src/host/agents/prompt.ts` | `renderCatalog` 纯函数 + `registerAgentCatalogSection` |
+| `src/host/agents/prompt.ts` | `renderCatalog` 纯函数 + `registerAgentCatalogContext` |
 | `src/host/agents/tool.ts` | `delegate_agent` 定义与执行 |
 | `src/host/agents/store.ts` | 写 / 删（移入 `.trash`）/ 复制 |
 | `src/client/components/agent-card.tsx` | 单张卡片 |

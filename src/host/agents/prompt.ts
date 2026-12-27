@@ -53,11 +53,13 @@ export const AGENT_CATALOG_CONTEXT_ORDER = 'SUBAGENT_DELEGATION'
  * Offset that keeps the catalog after the official delegation contexts.
  *
  * Several first-party contexts share `SUBAGENT_DELEGATION`; equal orders sort
- * by insertion order, which depends on plugin load order. One step after the
- * official position makes the catalog's place in the snapshot stable. It stays
- * far below the next official position (200).
+ * by insertion order, which depends on plugin load order. Two steps after the
+ * official position also clears `timeline:maintenance`, which DSH 0.3.0-rc.5
+ * registers at the hard-coded order 121. The catalog thus lands at 122, stable
+ * after the official delegation contexts and still far below the next official
+ * position (200).
  */
-export const AGENT_CATALOG_CONTEXT_OFFSET = 1
+export const AGENT_CATALOG_CONTEXT_OFFSET = 2
 
 /** Options for {@link renderCatalog}. */
 export interface CatalogRenderOptions {
