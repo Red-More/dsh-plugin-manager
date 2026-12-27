@@ -47,7 +47,7 @@ import {
   createAgentRoutes,
   createAgentStore,
   createDelegateTool,
-  registerAgentCatalogSection,
+  registerAgentCatalogContext,
   resolveAgentRoots,
   writableRootFor,
   type AgentRootSpec,
@@ -684,7 +684,8 @@ export function apply(ctx: HostContext, config: Config = {}): void {
    * Nothing here is required for the skill or MCP manager to work, so every
    * piece is built defensively. A composition without `systemPrompt` has no
    * catalog, one without `subagents` cannot delegate, and both cases leave the
-   * rest of this plugin exactly as it was.
+   * rest of this plugin exactly as it was. The catalog is a runtime context, so
+   * the official system prompt is never touched.
    */
   const agentRoots = (workspaceRoot: string | null): AgentRootSpec[] =>
     resolveAgentRoots({
@@ -734,15 +735,18 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   const workspaceOfAgent = (context: PromptAssemblyContext): string | null =>
     context.agent === undefined ? null : workspaceOfSession(context.agent.session)
 
-  // 1) The catalog the model may read: metadata only, never a prompt body.
-  const systemPrompt = getSystemPrompt(ctx)
-  if (systemPrompt !== undefined) {
+  // 1) The catalog the model may read: metadata only, never a prompt body, and
+  //    never part of the official system prompt — the host frames this runtime
+  //    context in `<system-reminder>` and records it as a user-role snapshot.
+  const promptRegistry = getSystemPrompt(ctx)
+  if (promptRegistry !== undefined) {
     ctx.effect(
-      () => registerAgentCatalogSection(systemPrompt, {
+      () => registerAgentCatalogContext(promptRegistry, {
         cachedFor: (workspaceRoot) => (moduleOn('agents') ? agentCatalog.cachedFor(workspaceRoot) : []),
         workspaceOf: workspaceOfAgent,
         fallbackWorkspace: defaultWorkspace,
         maxChars: config.agentsPromptMaxChars,
+        warn,
         ...(config.delegateMaxDepth === undefined ? {} : { maxDepth: config.delegateMaxDepth }),
       }),
       'skill-manager: agent catalog',

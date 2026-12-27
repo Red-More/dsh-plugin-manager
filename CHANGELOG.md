@@ -16,6 +16,31 @@
 - **面板与模块开关**：主面板新增「规则」标签页，与 MCP/子智能体/技能同构（标题栏、搜索、来源/状态筛选、按目录层的可折叠分组与组头新建、卡片状态胶囊与四格启停分割按钮、更多菜单、恢复询问、视图记忆），另有效果方式筛选与注入预算条；系统设置模块管理页与设置对话框均加入 `modules.rules` 开关；删除把文件移入同目录 `.trash`。`rules_load` 未注册时面板文案点名该工具并说明原因（tools 服务不可用、注册失败或模块关闭）。
 - **测试**：`tests/rules.test.mjs` 40 项、`tests/rules.client.test.mjs` 16 项，并更新渲染、单元（路由覆盖率）与 e2e（模块开关）测试。
 
+### 修复（子智能体目录不再修改官方系统提示词）
+
+- **定位**：此前 `src/host/agents/prompt.ts` 用 `ctx.systemPrompt.section()`（order 取
+  `TOOL_SUBAGENT`）把可用子智能体目录注册成**官方系统提示词的一段**。一个管理用户自建角色的
+  插件没有理由改官方 system prompt：目录是「当前会话有哪些角色可委派」这一运行事实，不是模型
+  必须遵守的指令。根因是当初为了省 token（段落可走 KV cache）选错了通道，把「注入的上下文」
+  写成了「系统指令」。
+- **修正**：改为 `ctx.systemPrompt.context()`，order 走宿主的
+  `getContextOrder('SUBAGENT_DELEGATION') + 2`（122；避开与官方上下文同值时的插入顺序依赖，
+  也避开官方 `timeline:maintenance` 硬编码占用的 121），
+  并设 `required: true`（避免可选上下文被抑制时目录消失而工具仍在）。order 无法解析时
+  warn 并跳过注册，而不是让插件激活失败。宿主（`dsh-agent-loop`）负责把文本包进
+  `<system-reminder>` 并作为 `source.kind: 'runtime-context'` 的 user 角色快照写入历史；
+  **本插件只贡献正文，绝不自己拼外框**（否则会出现两层外框）。同时显式设
+  `interpolate: false`：卡片描述里出现 `{{name}}` 时按字面保留，而不是让整次提示词组装失败。
+  目录排序改为码元比较（不依赖 locale），并且不再按当前模型路由隐藏「推荐模型」，
+  因此切换模型不会改写目录、追加新快照。
+  `cordis.ts` 的服务探测随之只认 `context` / `getContextOrder`，不再触碰 `section`。
+- **代价（如实记录）**：运行时上下文只增不减，目录文本每变一次会在历史里追加一份不回收的快照。
+  触发原因仅限：编辑/启停卡片、首次缓存扫描完成、切换工作区、开关 agents 模块、插件重载。
+- **测试**：注册层断言——注册到 `context` 且从不调用 `section`（注册表里放了会抛错的
+  `getSectionOrder`）、order 由宿主给值再加偏移、`interpolate: false`、`required: true`、
+  渲染文本不含 `system-reminder`、未知 order 时 warn 并跳过、深度门控下目录为空、码元排序、
+  推荐模型与调用者模型无关；e2e 通过真实 `apply()` 验证接线。`npm run typecheck` 与全量测试通过。
+
 ### 修复（MCP 自定义组件被误标为官方组件）
 
 - **定位**：此前 `src/host/mcp/official.ts` 把所有来自 profile 的 `@deepseek-ai/dsh-mcp-manager/server` 行与 `@deepseek-ai/dsh-mcp-manager` 的 `servers` 字典都当作「官方 MCP」来源（`source: 'official'`），卡片因此显示「官方 MCP」「由官方管理」并隐藏全部写操作。根因是把「来源为 MCP 管理器 / profile 配置」错误等同于「官方组件」；官方连接器是在运行时由各自 Host 行 `ctx.mcpManager.register()` 注册的，根本没有 profile 配置行。

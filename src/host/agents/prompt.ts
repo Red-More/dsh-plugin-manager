@@ -10,10 +10,16 @@
  *
  * - {@link renderCatalog} is a pure function of cards and options, so the
  *   expensive part is testable without a harness and the output is provably
- *   deterministic (a section that changes between two assemblies would
- *   invalidate the request cache on every turn);
- * - the section text is evaluated synchronously, so it reads a cache snapshot and
- *   never awaits (see `catalog.ts`).
+ *   deterministic (text that changes between two assemblies would append a new
+ *   snapshot on every turn);
+ * - the context text is evaluated synchronously, so it reads a cache snapshot
+ *   and never awaits (see `catalog.ts`).
+ *
+ * The catalog is registered as a **runtime context**, never as a system-prompt
+ * section: this plugin must not alter the official system prompt. The host
+ * wraps every runtime context in `<system-reminder>` and records it as a
+ * user-role snapshot, so this module contributes text only — the frame, its
+ * introduction and its supersession wording belong to the harness.
  *
  * @module dsh-plugin-manager/host/agents/prompt
  */
@@ -24,21 +30,41 @@ import {
   AGENTS_PROMPT_MAX_CHARS,
 } from '../../shared/agent-constants.js'
 import type { AgentCard, AgentModelRoute } from '../../shared/agent-types.js'
+import type {
+  PromptAssemblyContext,
+  PromptContextRegistration,
+} from '../cordis.js'
 
-/** The section name the catalog registers under. */
-export const AGENT_CATALOG_SECTION = 'plugin-manager:agent-catalog'
+export type { PromptAssemblyContext } from '../cordis.js'
+
+/** The runtime-context name the catalog registers under. */
+export const AGENT_CATALOG_CONTEXT = 'plugin-manager:agent-catalog'
+
+/**
+ * The harness-owned context position the catalog sorts under.
+ *
+ * `SUBAGENT_DELEGATION` is where the official delegation guidance lives, so the
+ * catalog lands next to the tool it describes instead of at an arbitrary
+ * number this plugin made up.
+ */
+export const AGENT_CATALOG_CONTEXT_ORDER = 'SUBAGENT_DELEGATION'
+
+/**
+ * Offset that keeps the catalog after the official delegation contexts.
+ *
+ * Several first-party contexts share `SUBAGENT_DELEGATION`; equal orders sort
+ * by insertion order, which depends on plugin load order. Two steps after the
+ * official position also clears `timeline:maintenance`, which DSH 0.3.0-rc.5
+ * registers at the hard-coded order 121. The catalog thus lands at 122, stable
+ * after the official delegation contexts and still far below the next official
+ * position (200).
+ */
+export const AGENT_CATALOG_CONTEXT_OFFSET = 2
 
 /** Options for {@link renderCatalog}. */
 export interface CatalogRenderOptions {
   /** Hard ceiling on the rendered text, in characters. */
   readonly maxChars?: number
-  /**
-   * The delegating agent's current route.
-   *
-   * Used only to decide whether a recommended route is worth printing: telling
-   * the model "recommended model: the one you are already using" is pure noise.
-   */
-  readonly currentRoute?: AgentModelRoute | null
 }
 
 /** Join a route for display. */
@@ -87,33 +113,33 @@ function renderLine(card: AgentCard, options: CatalogRenderOptions): string {
     parts.push(`团队，${members}`)
   }
 
-  const recommended = card.model
-  const current = options.currentRoute ?? null
-  const sameRoute = recommended !== null
-    && current !== null
-    && recommended.provider === current.provider
-    && recommended.model === current.model
-  if (recommended !== null && !sameRoute) parts.push(`推荐模型：${routeLabel(recommended)}`)
+  // The recommended route is always printed, never compared against the
+  // caller's current model: that comparison made the catalog text depend on
+  // the live route, so switching models appended a fresh runtime-context
+  // snapshot for no change in the cards themselves.
+  if (card.model !== null) parts.push(`推荐模型：${routeLabel(card.model)}`)
 
   return `- \`${card.name}\` — ${parts.join('。')}`
 }
 
 /**
- * Render the catalog section text.
+ * Render the catalog context text.
  *
  * Pure: same cards and options always produce byte-identical output, which is
- * what keeps the request cache reusable across turns.
+ * what keeps the host from appending a fresh snapshot on every turn.
  *
  * @param cards - the cards to consider; order does not matter.
- * @param options - ceiling and the delegating agent's route.
- * @returns the section text, or an empty string when there is nothing to say.
+ * @param options - ceiling on the rendered text.
+ * @returns the context text, or an empty string when there is nothing to say.
  */
 export function renderCatalog(cards: readonly AgentCard[], options: CatalogRenderOptions = {}): string {
   const maxChars = options.maxChars ?? AGENTS_PROMPT_MAX_CHARS
   const usable = cards
     .filter((card) => card.shadowedBy === null && (card.effectiveEnabled ?? !card.disabled))
     .slice()
-    .sort((left, right) => left.name.localeCompare(right.name))
+    // Code-unit order, not localeCompare: the text must be identical on every
+    // machine so a snapshot is not appended just because the locale differs.
+    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
   if (usable.length === 0) return ''
 
   const header = `可用子智能体（用 \`${DELEGATE_TOOL_NAME}\` 的 \`agent\` 参数指定下列名字）：`
@@ -139,29 +165,13 @@ export function renderCatalog(cards: readonly AgentCard[], options: CatalogRende
 }
 
 /** The slice of `ctx.systemPrompt` this module uses. */
-export interface SystemPromptFace {
-  section(section: {
-    readonly name: string
-    readonly order: number
-    readonly text: string | ((context: PromptAssemblyContext) => string)
-  }): () => void
-  getSectionOrder(name: string): number
+export interface RuntimeContextFace {
+  context(context: PromptContextRegistration): () => void
+  getContextOrder(name: string): number
 }
 
-/** The parts of the assembly context the catalog reads. */
-export interface PromptAssemblyContext {
-  readonly agent?: PromptAgentFace | undefined
-  readonly session?: unknown
-}
-
-/** The parts of an Agent the catalog reads. */
-export interface PromptAgentFace {
-  readonly session: { readonly header: { readonly delegationDepth?: number } }
-  readonly model: { current(): { readonly provider: string; readonly model: string } | undefined }
-}
-
-/** What the section needs to answer one assembly. */
-export interface CatalogSectionDeps {
+/** What the context needs to answer one assembly. */
+export interface CatalogContextDeps {
   /** Synchronous snapshot; must never await. */
   readonly cachedFor: (workspaceRoot: string | null) => readonly AgentCard[]
   /** The workspace of the assembling agent. */
@@ -172,30 +182,48 @@ export interface CatalogSectionDeps {
   readonly maxDepth?: number
   /** Ceiling on the rendered text. */
   readonly maxChars?: number
+  /** Logger for a missing host context order; registration is skipped instead of throwing. */
+  readonly warn?: (message: string) => void
 }
 
 /** Re-exported so callers can label the ceiling without importing constants. */
 export { AGENT_ROUTING_DESCRIPTION_MAX }
 
 /**
- * Register the catalog as a system-prompt section.
+ * Register the catalog as a runtime context.
  *
- * A section rather than a runtime context on purpose: the catalog is stable for
- * the life of a session, so it belongs in the cacheable prefix. A context would
- * append a fresh user-role snapshot every time it changed and never reclaim the
- * old ones.
+ * A runtime context rather than a system-prompt section on purpose: this plugin
+ * manages user-authored roles and has no business editing the official system
+ * prompt. The host frames the contribution in `<system-reminder>` and records
+ * it as a user-role snapshot, which is what the model reads as injected
+ * context instead of as an instruction it must obey.
  *
- * @param systemPrompt - the prompt registry.
+ * `interpolate: false` keeps a card description containing `{{...}}` literal
+ * instead of failing the whole assembly on an unknown prompt variable.
+ *
+ * @param runtimeContext - the `ctx.systemPrompt` registry, read for its context API.
  * @param deps - catalog snapshot, workspace resolution and limits.
  * @returns the exact disposer for this registration.
  */
-export function registerAgentCatalogSection(
-  systemPrompt: SystemPromptFace,
-  deps: CatalogSectionDeps,
+export function registerAgentCatalogContext(
+  runtimeContext: RuntimeContextFace,
+  deps: CatalogContextDeps,
 ): () => void {
-  return systemPrompt.section({
-    name: AGENT_CATALOG_SECTION,
-    order: systemPrompt.getSectionOrder('TOOL_SUBAGENT'),
+  const base = runtimeContext.getContextOrder(AGENT_CATALOG_CONTEXT_ORDER)
+  if (!Number.isFinite(base)) {
+    deps.warn?.(
+      `skill-manager: host has no context order "${AGENT_CATALOG_CONTEXT_ORDER}" (got ${String(base)}); agent catalog disabled`,
+    )
+    return () => undefined
+  }
+  return runtimeContext.context({
+    name: AGENT_CATALOG_CONTEXT,
+    order: base + AGENT_CATALOG_CONTEXT_OFFSET,
+    interpolate: false,
+    // The catalog is operationally required for the delegate_agent tool; an
+    // optional runtime context would disappear when a preset suppresses
+    // runtime context while the tool stayed visible.
+    required: true,
     text: (context) => {
       const agent = context?.agent
       // An agent that cannot delegate does not need a catalog of delegable roles:
@@ -205,11 +233,7 @@ export function registerAgentCatalogSection(
 
       const workspace = agent === undefined ? null : deps.workspaceOf(context)
       const cards = deps.cachedFor(workspace ?? deps.fallbackWorkspace())
-      const current = agent?.model.current() ?? null
-      return renderCatalog(cards, {
-        maxChars: deps.maxChars,
-        currentRoute: current === null ? null : { provider: current.provider, model: current.model },
-      })
+      return renderCatalog(cards, { maxChars: deps.maxChars })
     },
   })
 }

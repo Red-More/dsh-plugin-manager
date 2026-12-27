@@ -275,21 +275,44 @@ export function optionalService<T>(context: HostContext, name: string, probe: (v
   return undefined
 }
 
-/** The system prompt service (`ctx.systemPrompt`), read for its section API. */
-export interface SystemPromptService {
-  section(section: {
-    readonly name: string
-    readonly order: number
-    readonly text: string | ((context: unknown) => string)
-  }): () => void
-  getSectionOrder(name: string): number
+/**
+ * The system prompt service (`ctx.systemPrompt`), read for its runtime-context
+ * API only.
+ *
+ * This plugin never registers a prompt section: a section would extend the
+ * official system prompt, and the catalog of user-authored roles is injected
+ * context, not an instruction. `context()` is the harness-owned path that
+ * frames a contribution in `<system-reminder>`.
+ */
+export interface PromptAgentFace {
+  readonly session: { readonly header: { readonly delegationDepth?: number } }
 }
 
-/** Read the system prompt service when it is mounted. */
+/** The parts of the assembly context a runtime context may read. */
+export interface PromptAssemblyContext {
+  readonly agent?: PromptAgentFace | undefined
+  readonly session?: unknown
+}
+
+/** One runtime-context registration, as the host registry accepts it. */
+export interface PromptContextRegistration {
+  readonly name: string
+  readonly order: number
+  readonly text: string | ((context: PromptAssemblyContext) => string)
+  readonly interpolate?: boolean
+  readonly required?: boolean
+}
+
+export interface SystemPromptService {
+  context(context: PromptContextRegistration): () => void
+  getContextOrder(name: string): number
+}
+
+/** Read the system prompt service when it is mounted, for its context API. */
 export function getSystemPrompt(context: HostContext): SystemPromptService | undefined {
   return optionalService<SystemPromptService>(context, 'systemPrompt', (service) => {
     const face = service as Partial<SystemPromptService>
-    return typeof face.section === 'function' && typeof face.getSectionOrder === 'function'
+    return typeof face.context === 'function' && typeof face.getContextOrder === 'function'
   })
 }
 

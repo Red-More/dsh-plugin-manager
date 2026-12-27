@@ -484,8 +484,9 @@ You are a strict code reviewer.
 It works differently from the "generate a preset" approach on purpose:
 
 - **The main model sees only the description.** Name, description, when-to-use and
-  a recommended model form a small catalog in the system prompt; the body never
-  enters the main context.
+  a recommended model form a small catalog injected into the session and framed by
+  the host in `<system-reminder>`; **this plugin never edits the official system
+  prompt**, and the body never enters the main context.
 - **The body is injected only when the role is delegated to.** `delegate_agent`
   reads the body from disk and sends it as the subagent's **first instruction** in
   its own session. The tool result carries a name and nothing else.

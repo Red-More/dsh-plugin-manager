@@ -4,8 +4,9 @@
 >
 > ⚠️ **实施请读 [`dev-agents.md`](./dev-agents.md)**：它是本文的落地版，并修正了本文
 > 三处会导致实现失败的契约错误（`defineTool` 缺 `output`；`agentOptions` 缺 `provider`；
-> `context()` 应为 `section()`）。**本文保留为设计决策记录，数值与接口以
-> `dev-agents.md` 为准。**
+> 目录的注入通道）。注：第三条最初被改成 `section()`，后来**又改回 `context()`**
+> （不改官方 system prompt，由宿主包 `<system-reminder>`），见 `dev-agents.md` §2.4。
+> **本文保留为设计决策记录，数值与接口以 `dev-agents.md` 为准。**
 >
 > 依据：本机 DeepSeek Harness **0.3.0-rc.1（Desktop，profile `desktop`）** 的运行时
 > `cordis_inspect`（`ctx.subagents` / `ctx.systemPrompt` / `ctx.tools` / `ctx.workingDirectory`）

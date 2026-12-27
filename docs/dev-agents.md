@@ -54,7 +54,10 @@
 | `spawn` 的 `inheritsParentContext = false` | ✅ 成立 | `dsh-subagent-spawn-in-process/src/index.ts` |
 | `agentOptions` 可覆盖模型 | ✅ 成立，**但有前提**，见 E2 | `child-agent.ts:91-112` |
 | `AssembleContext` 能拿到 agent | ✅ 成立 | `dsh-agent/src/runtime-types.ts:18-25` 扩展出 `agent?` |
-| `systemPrompt.context()` 的 `text` 是同步函数 | ✅ 成立 | `dsh-system-prompt/src/index.ts:80` |
+| `systemPrompt.context()` 的 `text` 是同步函数 | ✅ 成立 | `dsh-system-prompt/src/index.ts:445` `resolveContext`（DSH 0.3.0-rc.5） |
+| 运行时上下文由宿主包 `<system-reminder>` | ✅ 成立 | `dsh-agent-loop/src/runtime-context.ts:87` |
+| `getContextOrder('SUBAGENT_DELEGATION')` = 120 | ✅ 成立 | `dsh-system-prompt/src/index.ts:234` `CONTEXT_ORDERS` |
+| 官方 `timeline:maintenance` 占用 121 | ✅ 成立 | `dsh-timeline/src/reminders.ts:81`（硬编码 121） |
 | 不属于本插件、可安全 `optionalService` 获取 | ✅ 成立 | `tools` / `systemPrompt` / `subagents` 均为服务键 |
 
 ### 2.2 ❌ E1：`ctx.tools.register` 要的是 **编译好的** `ToolDefinition`，不是 DSL
@@ -196,25 +199,39 @@ model: workbuddy/deepseek-v4-pro      # ← provider/model，两者都可选但�
 > 另：`provider` 与 `model` 必须成对，这一点在 `dsh-tool-subagent` 里也是硬约束
 > （`modelSelection` 的 `provider`/`model` 成对校验）。
 
-### 2.4 ⚠️ E3：目录条目应注册为 `section`，不是 `context`
+### 2.4 ⚠️ E3（已推翻）：目录条目注册为 `context`，**不是** `section`
 
-设计稿 §5.2 用 `systemPrompt.context(...)`（运行时上下文）。实测两条通道的差别：
+> **本节结论已被后续修正推翻。** 最初的决定是 `section()`（理由是省 token、
+> 缓存前缀内稳定），但那是**错的定位**：一个管理用户自建角色的插件，没有理由去改
+> 官方 system prompt。现在的决定是 `systemPrompt.context()`，宿主把它包进
+> `<system-reminder>` 并作为 user 角色快照写进会话历史。
+
+两条通道的差别（实测，DSH 0.3.0-rc.5）：
 
 | | `section()` | `context()` |
 | --- | --- | --- |
-| 位置 | system prompt 的缓存前缀内 | 追加到会话历史的 user-role 快照 |
-| 内容变化时 | 使从该 order 起的缓存失效（一次性重算） | **追加一份新快照，旧的不消失（永久增长）** |
-| 适合 | 内容在会话内稳定 | 内容随步骤变化（如委派深度提示） |
+| 位置 | **官方 system prompt 的一部分** | 会话历史里的 user-role 快照 |
+| 外框 | 无，文本就是指令 | 宿主包 `<system-reminder>…</system-reminder>` |
+| 内容变化时 | 使从该 order 起的缓存失效（一次性重算） | 追加一份新快照，旧的不消失（永久增长） |
+| 模型如何理解 | 这是必须遵守的指令 | 这是注入的上下文，不是用户说的话 |
+| 适合 | 第一方工具说明、persona | 会随会话变化的运行事实（如委派深度提示） |
 
-本模块的目录条目在**一个会话内是稳定的**（只有用户改卡片才变），因此 `section()` 更划算：
-稳定时零额外成本，变化时只付一次缓存重建，而不是往历史里堆快照。
+`context()` 的代价是真实的：目录文本每变一次，就往历史里追加一份快照且不会回收。
+会触发新快照的原因只有几类：用户编辑/启停卡片、首次缓存扫描完成、切换工作区、开关
+agents 模块、插件重载。模型路由和 locale **不会**触发，因为它们不参与目录文本
+（§2.4 硬约束）。**用「不污染官方 system prompt」换这一点代价，是值得的。**
 
-**决定：用 `section()`，order 取 `TOOL_SUBAGENT`（2800）。**
+**决定：用 `context()`，order 取 `getContextOrder('SUBAGENT_DELEGATION') + 2`（122），
+`required: true`。**
 
 ```ts
-systemPrompt.section({
+const base = runtimeContext.getContextOrder('SUBAGENT_DELEGATION')
+if (!Number.isFinite(base)) return () => undefined   // 未知 order：warn 并跳过，不抛错
+runtimeContext.context({
   name: 'plugin-manager:agent-catalog',
-  order: systemPrompt.getSectionOrder('TOOL_SUBAGENT'),
+  order: base + 2,
+  interpolate: false,
+  required: true,
   text: (context) => {
     const agent = context?.agent
     // 深度门控：不能再委派的 Agent 不需要这份目录。
@@ -225,7 +242,6 @@ systemPrompt.section({
       : deps.workingDirectory.get(agent.session)
     return renderCatalog(deps.catalog.cachedFor(cwd), {
       maxChars: deps.maxChars,
-      currentRoute: agent?.model.current() ?? null,
     })
   },
 })
@@ -234,17 +250,32 @@ systemPrompt.section({
 `renderCatalog` 是**纯函数**（`(cards, opts) => string`），`text` 只负责把
 「同步缓存 + 上下文」翻译成它的入参。这样测试可以完全绕开 DSH 运行时。
 
-理由补充：`TOOL_SUBAGENT = 2800` 位于工具说明区，紧随 `subagent` 工具自身的说明，
-语义相邻；且它靠后，缓存失效的范围被限制在尾部。
+六点说明：
 
-**必须遵守的硬约束**（否则缓存永久打穿）：
+1. **外框不归本插件**。`<system-reminder>` 的开场白、覆盖措辞与清空文案由
+   `dsh-agent-loop/src/runtime-context.ts` 拥有；本插件只贡献正文，**绝不自己拼外框**，
+   否则会出现两层外框。测试里有一条断言钉住「渲染文本里没有 `system-reminder`」。
+2. **`interpolate: false` 必须显式写**。默认 `true` 会把卡片描述里的 `{{name}}`
+   当成提示词变量，未知变量会让整次组装失败。
+3. **order 走宿主 + 2**。`SUBAGENT_DELEGATION = 120` 是官方委派指引的位置，官方
+   `subagent:identity` / `tool:subagent:depth` 也在 120；同值按插入顺序排，会随插件
+   加载顺序变动。同时官方 `timeline:maintenance` 硬编码占用 121，`+ 1` 会与它同值；
+   `+ 2`（122）让目录稳定排在官方上下文之后，且仍远小于下一个官方位 200。
+4. **不要依赖当前模型路由**。早期按 `currentRoute` 隐藏「推荐模型」，导致切换模型就
+   改写目录文本、再追加快照；现在始终输出推荐模型，目录文本只取决于卡片。
+5. **`required: true`**。目录是使用 `delegate_agent` 的操作前提；若作为可选上下文，
+   preset 调用 `suppressRuntimeContext()` 时会连同目录一起消失，而工具仍在。
+6. **排序用码元比较**，不用 `localeCompare`：后者受运行环境 locale/ICU 影响，跨机器
+   会改变顺序并多追加快照。
+
+**必须遵守的硬约束**（否则历史里会堆满重复快照）：
 
 1. `text` 必须是同步纯函数，**不得 `await`**。
 2. 输出必须**确定性有序**（按 `name` 排序），不得含时间戳、随机值、绝对路径以外的易变字段。
 3. 同一会话两次组装必须逐字节相同，除非磁盘上的卡片真的变了。
 
-> 若后续发现某些组合下 `section` 的文本会随 agent 变化而引起抖动，退回 `context()`
-> 并把 order 换成 `SUBAGENT_DELEGATION`（120）。这是 §10 的第一个备选方案。
+> 备选方案已用尽：**不要**再退回 `section()`。若确需更强的控制，正确做法是改用
+> `ctx.tools` 侧的 schema（工具描述），而不是往 system prompt 里写。
 
 ### 2.5 ⚠️ E4：`workingDirectory.get()` 是同步的 —— R1 已解除
 
@@ -329,7 +360,7 @@ warning，提示改成逗号分隔——**不要静默**。
 | --- | --- | --- | --- |
 | E1 | `defineTool` 无 `output` | 补 `output.schema` + `output.render` | **阻断** |
 | E2 | `agentOptions: { model }` | `agentOptions: { provider, model }`，成对；裸 model 记 warning 忽略 | **阻断**（静默失败或抛错） |
-| E3 | `systemPrompt.context()` | `systemPrompt.section()`，order = `TOOL_SUBAGENT` | 中（token 永久增长） |
+| E3 | `systemPrompt.context()` | ~~`section()`~~ → **维持 `context()`**（§2.4 已推翻；外框归宿主） | 中（token 永久增长，换来不改官方 system prompt） |
 | E4 | R1 未验证 cwd | 已验证可用，R1 关闭 | 低（降低风险） |
 | E5 | 团队未展开 | 明确 `maxDepth ≥ 2` 的三种处置 | 中（功能不可用） |
 | E6 | `mcpServers:` 用 YAML 列表写法 | 本期只支持逗号分隔；`parse.ts` 不动 | 中（**静默丢数据**） |
@@ -521,7 +552,7 @@ src/host/agents/
   scan.ts         单根扫描
   merge.ts        跨根合并与遮蔽
   catalog.ts      组装 + 缓存（同步 cachedFor / 异步 refresh）
-  prompt.ts       目录条目 section
+  prompt.ts       目录条目（runtime context）
   tool.ts         delegate_agent
   writer.ts       原子写 / 复制 / 删除到 .trash
 ```
@@ -601,7 +632,7 @@ export function mergeAgentCards(rows: readonly AgentCard[]): {
 
 ```ts
 export interface AgentCatalog {
-  /** 同步读快照；未命中返回空数组，并触发一次后台刷新。给 `section.text` 用。 */
+  /** 同步读快照；未命中返回空数组，并触发一次后台刷新。给 `context.text` 用。 */
   cachedFor(workspaceRoot: string): readonly AgentCard[]
   /** 异步读；`/agents` 与工具 `execute` 用。内部有 in-flight 去重。 */
   cardsFor(workspaceRoot: string): Promise<readonly AgentCard[]>
@@ -635,9 +666,9 @@ export interface AgentCatalog {
 - **委派工具**所需（`tools`、`subagents`）→ 用 `ctx.inject` 等它们就绪。
 
 ```ts
-// 立即需要的（目录条目）：可选同步获取
+// 立即需要的（目录条目）：可选同步获取，只用它的 context API
 const systemPrompt = optionalService<SystemPromptService>(ctx, 'systemPrompt',
-  s => typeof s.section === 'function')
+  s => typeof s.context === 'function' && typeof s.getContextOrder === 'function')
 const workingDirectory = optionalService<WorkingDirectoryService>(ctx, 'workingDirectory',
   s => typeof s.get === 'function')
 
@@ -704,7 +735,7 @@ export interface PromptDeps {
   readonly maxDepth: number | undefined
 }
 
-export function registerAgentCatalogSection(
+export function registerAgentCatalogContext(
   systemPrompt: SystemPromptService,
   deps: PromptDeps,
 ): () => void
@@ -727,7 +758,8 @@ export function registerAgentCatalogSection(
 规则（每条都要落到代码里）：
 
 1. 只输出 `name` + `description`（+ `whenToUse` 拼在同一行）。
-2. `model` **仅在它不同于父级当前路由时**追加 `（推荐模型：provider/model）`，减少噪音。
+2. `model` 有值就追加 `（推荐模型：provider/model）`；不与该 Agent 当前路由比较，
+   避免切换模型触发新的运行时上下文快照。
 3. `tools` / `disallowedTools` / `mcpServers` **不进目录**——给人看，不给模型看。
 4. 团队行额外输出 `（团队，成员：a、b、c）`——这是**路由信息**（决定它能不能拆活），
    且只有名字，没有成员正文。
@@ -745,8 +777,6 @@ export function registerAgentCatalogSection(
 ```ts
 export interface CatalogRenderOptions {
   readonly maxChars: number
-  /** 当前 Agent 的路由；用于决定是否输出「推荐模型」。 */
-  readonly currentRoute: Readonly<{ provider: string; model: string }> | null
 }
 
 /** 纯函数：卡片 → 目录段落文本。不读盘、不看时间、不依赖调用身份。 */
@@ -924,7 +954,7 @@ function renderRoleGuidance(card: AgentCard, body: string, canDelegate: boolean)
 | A. `agent` 只声明 `type: 'string'`，`execute` 里校验并列出可用名字 | 模型可能传错（一次往返纠正） |
 | B. 按 cwd 动态重建工具定义 | 每次 cwd 变化都重注册 → 工具目录变动 → KV cache 失效 + 复杂度 |
 
-**选 A**。名字清单已经在 system prompt 的目录条目里（§5.2），模型本来就看得到；
+**选 A**。名字清单已经在注入会话的目录条目里（§5.2），模型本来就看得到；
 `schema.enum` 只会**重复**同一份信息并额外消耗 token，反而违背 token 原则。
 
 ### 5.5 集成到 `src/host/index.ts`
@@ -944,13 +974,13 @@ const agentRoots = (workspaceRoot: string | null): AgentRootSpec[] =>
 const agentCatalog = createAgentCatalog({ roots: agentRoots, warn })
 
 const systemPrompt = optionalService<SystemPromptService>(ctx, 'systemPrompt',
-  s => typeof s.section === 'function')
+  s => typeof s.context === 'function' && typeof s.getContextOrder === 'function')
 const workingDirectory = optionalService<WorkingDirectoryService>(ctx, 'workingDirectory',
   s => typeof s.get === 'function')
 
 if (systemPrompt !== undefined) {
   ctx.effect(
-    () => registerAgentCatalogSection(systemPrompt, {
+    () => registerAgentCatalogContext(systemPrompt, {
       catalog: agentCatalog,
       workingDirectory,
       fallbackWorkspace: defaultWorkspace,
@@ -1122,7 +1152,7 @@ src/client/agents-pane.tsx   列表容器
 
 | 位置 | 成本 | 说明 |
 | --- | --- | --- |
-| 目录条目（section） | ≤ `agentsPromptMaxChars`（默认 4000 字符 ≈ 1000 token） | 常驻；稳定时走 KV cache |
+| 目录条目（runtime context） | ≤ `agentsPromptMaxChars`（默认 4000 字符 ≈ 1000 token） | 常驻；文本不变时宿主不会追加新快照 |
 | `delegate_agent` 调用 | `agent` + `task` | 一次 |
 | `delegate_agent` 返回 | 一行 `started subagent <name>` | 一次 |
 | **正文** | **0（主上下文）** | 只进子会话 |
@@ -1166,10 +1196,11 @@ src/client/agents-pane.tsx   列表容器
 
 - [ ] 工具出现在本会话工具表
 - [ ] `output.render` 返回的文本在工具结果里可见
-- [ ] 在系统提示里能找到目录条目（`cordis_inspect` 的 `systemPrompt` 或会话日志）
+- [ ] 在会话日志里能找到目录条目：一条 `user/message`，`source.kind: 'runtime-context'`，
+      文本被 `<system-reminder>` 包住；**系统提示本身不含本插件任何文本**
 
 > 阶段 0 的唯一目的：在写 6 个文件之前，证明 **E1 的 `output` 必填** 与
-> **E3 的 `section` 生效**这两点。半天买断后续两天的返工。
+> **E3 的 `context` 生效**这两点。半天买断后续两天的返工。
 
 ### 阶段 1：只读发现（1 天）
 
@@ -1195,7 +1226,7 @@ src/client/agents-pane.tsx   列表容器
 - [ ] 会话里问「你能用哪些预置智能体」，模型报出名字与描述
 - [ ] 模型报不出任何正文片段
 - [ ] 无卡片时 prompt 无多余内容
-- [ ] 同一会话连续两次请求，目录段落**逐字节相同**（缓存不被打穿）
+- [ ] 同一会话连续两次请求，目录文本**逐字节相同**（不会多出第二份快照）
 - [ ] 达到 `maxDepth` 的会话看不到目录
 
 ### 阶段 3：委派工具（1 天）
@@ -1248,7 +1279,7 @@ src/client/agents-pane.tsx   列表容器
 | `merge.ts` | 纯函数。必测：rank 遮蔽、`shadowedCount`、成员未解析告警 |
 | `roots.ts` | 纯函数。必测：去重、排序确定性 |
 | `catalog.ts` | 注入假 `roots`，验证 `cachedFor` 未命中返回 `[]` 且触发刷新 |
-| `prompt.ts` | 把 `section` 的 `text` 归一化为可测函数：`renderCatalog(cards, opts)`，直接断言字符串。**必测**：正文不出现、超限截断、深度门控、确定性排序 |
+| `prompt.ts` | 把 `context` 的 `text` 归一化为可测函数：`renderCatalog(cards, opts)`，直接断言字符串。**必测**：正文不出现、超限截断、深度门控、确定性排序；注册层断言「注册的是 `context` 而不是 `section`」「`interpolate: false`」「渲染文本不含 `system-reminder`」 |
 | `tool.ts` | 用假 `subagents.startActivation` 记录参数，断言 `prompt[0].text` 含正文、`agentOptions` 形状、撞名重试 |
 | 路由 | 现有路由测试模式（见 `routes/index.ts` 的 handler 形态），只测纯分支 |
 | 写入 | `writer.ts` 的 `serializeAgentCard()` 复用现有 `serializeFrontmatter()`，测「round-trip 不丢未知键」 |
@@ -1281,18 +1312,17 @@ const fakeSubagents = {
 | R4 | `parameters` 不能动态 `enum` | 保留 | 名字清单进目录条目，`execute` 里校验 |
 | R5 | 卡片多时目录条目超限 | 保留 | `maxChars` 硬截断 + 「另有 N 个未列出」 |
 | R6 | 列表路径读全文 | 已按设计规避 | `AgentCard` 不含 `body` |
-| R7 | `section.text` 是同步的 | 保留 | `cachedFor` 同步读 + 后台刷新 |
+| R7 | `context.text` 是同步的 | 保留 | `cachedFor` 同步读 + 后台刷新 |
 | R8 | 卸载插件后已委派的子智能体 | 无影响 | 写进 README（本方案优于 preset 方案） |
 | **R9** | **裸 `model` 导致 `resolveCallConfig` 抛错** | ✅ 已解决（§2.3） | 要求 `provider/model` |
-| **R10** | **缓存失效面**：目录段落一改，其后的 system prompt 全部重算 | **新增** | order 取 2800（靠尾部）；输出保持确定性 |
+| **R10** | **快照增长面**：目录文本一改，历史里就多一份不回收的 user-role 快照 | **新增** | 文本保持确定性（码元排序、不依赖模型路由/locale）；只有改卡片、首次扫描、切工作区、开关模块或重载会追加 |
 | **R11** | **绕过 `/model-selection-settings`** | **新增，接受** | 本工具直接调 `startActivation`，不受 UI 白名单限制；文档明示 |
 | **R12** | **两处缓存不同步**：`catalog` 与磁盘 | **新增** | 写路由后 `invalidate`；`/agents` 与 `agentRead` 前 `invalidate` |
 | **R13** | **团队成员的正文永不注入编排者** | 设计保证 | 只传名字，正文各自由 `delegate_agent` 注入 |
 
-> R10 值得展开：`section` 位于缓存前缀内。若目录段落内容变化，从 order 2800 起的
-> 文本全部需要重算。这是**一次性成本**，但若目录段落每轮都抖（例如把时间戳或
-> 未排序的数组拼进去），就变成每轮全额重算。所以 §2.4 的三条硬约束是硬性要求，
-> 不是建议。
+> R10 值得展开：运行时上下文是**只增不减**的。若目录文本每轮都抖（例如把时间戳或
+> 未排序的数组拼进去），每轮都会往历史里追加一份新快照，token 永久上涨。所以 §2.4
+> 的三条硬约束是硬性要求，不是建议。
 
 ---
 
@@ -1307,7 +1337,7 @@ const fakeSubagents = {
 | `src/host/agents/scan.ts` | 单根扫描，并发 24，不递归 |
 | `src/host/agents/merge.ts` | 重名遮蔽、`shadowedCount`、成员解析告警、`routableCards` |
 | `src/host/agents/catalog.ts` | 同步快照 + 异步刷新 + 进行中去重 + `bodyOf` |
-| `src/host/agents/prompt.ts` | `renderCatalog` 纯函数 + `registerAgentCatalogSection` |
+| `src/host/agents/prompt.ts` | `renderCatalog` 纯函数 + `registerAgentCatalogContext` |
 | `src/host/agents/tool.ts` | `delegate_agent` 定义与执行 |
 | `src/host/agents/store.ts` | 写 / 删（移入 `.trash`）/ 复制 |
 | `src/client/components/agent-card.tsx` | 单张卡片 |
@@ -1321,7 +1351,7 @@ const fakeSubagents = {
 | --- | --- | --- |
 | 1 | 放置 `~/.dsh/agents/reviewer.md` 后 `GET /agents` 列出该卡片 | ✅ `source: global-dsh`，`bodyBytes: 381` |
 | 2 | 列表响应**不含正文** | ✅ 响应里无正文片段 |
-| 3 | 目录条目注入主会话系统提示 | ✅ 本会话上下文出现「可用子智能体（用 `delegate_agent`…）」，**只有描述与推荐场景** |
+| 3 | 目录条目注入主会话 | ✅ 本会话上下文出现「可用子智能体（用 `delegate_agent`…）」，**只有描述与推荐场景**。当时是 `section`；现已改为 `context`（§2.4），需重新验收「系统提示里不再有本插件文本」 |
 | 4 | `delegate_agent` 出现在工具表 | ✅ 停用/启用插件后 `delegationReady: true` |
 | 5 | 调用 `delegate_agent(agent='reviewer', task=…)` | ✅ 返回 `started subagent reviewer`，**不含正文** |
 | 6 | 子智能体确实收到了注入的正文 | ✅ 子智能体准确复述了正文里的 4 步工作流程、角色名、适用场景与「不能直接提问」约束 |
@@ -1368,7 +1398,7 @@ agent 模块在合并后的基础上重新接线，**未改动 MCP 与技能模�
 升级到 React 19（`@types/react ~19.3`）。
 
 **合并后需注意**：`startActivation` 的 `prompt` 仍是 `ContentBlock[]`；`ctx.tools.register`
-仍收编译好的 `ToolDefinition`（JSON Schema，不是 DSL）；`systemPrompt.section` 的签名
+仍收编译好的 `ToolDefinition`（JSON Schema，不是 DSL）；`systemPrompt.context` 的签名
 未变。三项与 rc.1 时期的设计修正一致。
 
 ### 14.6 运维要点（合并后版）
@@ -1385,7 +1415,7 @@ agent 模块在合并后的基础上重新接线，**未改动 MCP 与技能模�
 
 | # | 问题 | 当前默认 | 备选 |
 | --- | --- | --- | --- |
-| Q1 | 目录条目用 `section` 还是 `context` | `section`（§2.4），已实测可用 | 若发现跨 Agent 抖动，退回 `context` + order 120 |
+| Q1 | 目录条目用 `section` 还是 `context` | **已定：`context`（§2.4）**——不改官方 system prompt，外框归宿主 | 不再讨论；真要更强控制就从工具 schema 入手 |
 | Q2 | 团队成员的正文是否要「预展开」 | 否，编排者自行拆（§6.1） | 若要，需并发 `startActivation` + 结果合并，成本高 |
 | Q3 | 摘要长度 | 正文末段要求 ≤300 字，代码不截断 | 若要走 `delivery: 'caller'` 才能截断，但那会丢掉完成通知 |
 | Q4 | 推荐模型是否自动切换 | **是**（用户已在 frontmatter 显式写明即视为意图） | 面板加「仅提示」开关 |
@@ -1396,7 +1426,8 @@ agent 模块在合并后的基础上重新接线，**未改动 MCP 与技能模�
 ## 16. 一页摘要
 
 - **机制**：`ctx.subagents.startActivation({ prompt: [角色引导+正文, 任务], agentOptions: {provider, model} })`
-- **主模型看见**：`systemPrompt.section()` 里 ≤4000 字符的名字 + 描述 + 推荐场景（+ 团队成员名）
+- **主模型看见**：`systemPrompt.context()` 里 ≤4000 字符的名字 + 描述 + 推荐场景（+ 团队成员名），
+  由宿主包进 `<system-reminder>`；**官方 system prompt 一个字都不改**
 - **主模型看不见**：正文、正文长度、正文内容
 - **不碰**：preset、profile patch、工具白名单、MCP 隔离
 - **代价**：子智能体继承父全部工具面；正文权威等级是用户消息
