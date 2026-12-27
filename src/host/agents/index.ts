@@ -15,13 +15,15 @@ export {
   type ParsedDocument,
 } from './parse-card.js'
 export {
-  AGENT_CATALOG_SECTION,
-  registerAgentCatalogSection,
+  AGENT_CATALOG_CONTEXT,
+  AGENT_CATALOG_CONTEXT_OFFSET,
+  AGENT_CATALOG_CONTEXT_ORDER,
+  registerAgentCatalogContext,
   renderCatalog,
+  type CatalogContextDeps,
   type CatalogRenderOptions,
-  type CatalogSectionDeps,
   type PromptAssemblyContext,
-  type SystemPromptFace,
+  type RuntimeContextFace,
 } from './prompt.js'
 export {
   resolveAgentRoots,

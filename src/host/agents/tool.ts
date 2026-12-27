@@ -89,7 +89,7 @@ export function delegateParametersSchema(): Record<string, unknown> {
     type: 'object',
     additionalProperties: false,
     properties: {
-      agent: stringProperty('预置角色的名字，取自系统提示里列出的可用子智能体。'),
+      agent: stringProperty('预置角色的名字，取自当前会话注入的可用子智能体目录。'),
       task: stringProperty('交给这个角色的完整任务。它看不到本会话，所以要写全。'),
       description: stringProperty('用于界面显示的简短标题，用户当前请求的语言，3–5 个词。'),
     },

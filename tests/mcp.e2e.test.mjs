@@ -80,6 +80,10 @@ async function hostComposition(label, extraServices = {}) {
   const mountCalls = []
   /** Warnings logged by the host. */
   const warnings = []
+  /** Runtime contexts the host plugin registered through `ctx.systemPrompt`. */
+  const promptContexts = []
+  /** System-prompt sections the host plugin registered (must stay empty). */
+  const promptSections = []
 
   const makeTools = () => {
     const installed = []
@@ -134,6 +138,22 @@ async function hostComposition(label, extraServices = {}) {
   const services = {
     mcpClientHost,
     tools,
+    systemPrompt: {
+      context(entry) {
+        promptContexts.push(entry)
+        return () => {}
+      },
+      getContextOrder(name) {
+        return name === 'SUBAGENT_DELEGATION' ? 120 : undefined
+      },
+      section(entry) {
+        promptSections.push(entry)
+        return () => {}
+      },
+      getSectionOrder() {
+        throw new Error('the official system prompt must not be touched')
+      },
+    },
     ...extraServices,
     agents: {
       list: () => [agentA, agentB],
@@ -229,6 +249,8 @@ async function hostComposition(label, extraServices = {}) {
     mounted,
     mountCalls,
     warnings,
+    promptContexts,
+    promptSections,
     agentATools,
     agentBTools,
     activeAgentDenies,
@@ -1740,6 +1762,29 @@ test('each module can be switched off in settings without uninstalling the plugi
   assert.ok(demo, 'the saved MCP definition is kept while the module is off')
   assert.equal((await app.call(ROUTES.agents, 'GET')).status, 403)
   assert.equal((await app.call(ROUTES.list, 'GET')).status, 403)
+})
+
+test('the host registers the agent catalog as a runtime context, never as a system-prompt section', async () => {
+  const app = await hostComposition('agent-catalog-context')
+  assert.equal(app.promptSections.length, 0, 'no system-prompt section is registered')
+  assert.equal(app.promptContexts.length, 1, 'the catalog context is registered once')
+
+  const entry = app.promptContexts[0]
+  assert.equal(entry.name, 'plugin-manager:agent-catalog')
+  assert.equal(entry.order, 121, 'host order 120 plus the stable offset')
+  assert.equal(entry.interpolate, false)
+  assert.equal(entry.required, true)
+
+  const text = entry.text({})
+  assert.equal(typeof text, 'string')
+  assert.equal(text.includes('system-reminder'), false, 'the host owns the <system-reminder> frame')
+
+  // The catalog follows the agents module switch: switching it off empties it
+  // without unregistering the context.
+  const off = await app.call(ROUTES.settings, 'POST', { modules: { agents: false } })
+  assert.equal(off.status, 200)
+  assert.equal(entry.text({}), '')
+  assert.equal(app.promptContexts.length, 1)
 })
 
 // ------------------------------------------------- S12: client-side races

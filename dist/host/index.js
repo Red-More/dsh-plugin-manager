@@ -1438,7 +1438,7 @@ function optionalService(context, name2, probe) {
 function getSystemPrompt(context) {
   return optionalService(context, "systemPrompt", (service) => {
     const face = service;
-    return typeof face.section === "function" && typeof face.getSectionOrder === "function";
+    return typeof face.context === "function" && typeof face.getContextOrder === "function";
   });
 }
 function getMcpClientHost(context) {
@@ -3565,7 +3565,9 @@ function createAgentCatalog(deps) {
 }
 
 // src/host/agents/prompt.ts
-var AGENT_CATALOG_SECTION = "plugin-manager:agent-catalog";
+var AGENT_CATALOG_CONTEXT = "plugin-manager:agent-catalog";
+var AGENT_CATALOG_CONTEXT_ORDER = "SUBAGENT_DELEGATION";
+var AGENT_CATALOG_CONTEXT_OFFSET = 1;
 function routeLabel(route) {
   return `${route.provider}/${route.model}`;
 }
@@ -3585,15 +3587,12 @@ function renderLine(card, options) {
     const members = card.members.length === 0 ? "\uFF08\u672A\u58F0\u660E\u6210\u5458\uFF09" : `\u6210\u5458\uFF1A${card.members.join("\u3001")}`;
     parts.push(`\u56E2\u961F\uFF0C${members}`);
   }
-  const recommended = card.model;
-  const current = options.currentRoute ?? null;
-  const sameRoute = recommended !== null && current !== null && recommended.provider === current.provider && recommended.model === current.model;
-  if (recommended !== null && !sameRoute) parts.push(`\u63A8\u8350\u6A21\u578B\uFF1A${routeLabel(recommended)}`);
+  if (card.model !== null) parts.push(`\u63A8\u8350\u6A21\u578B\uFF1A${routeLabel(card.model)}`);
   return `- \`${card.name}\` \u2014 ${parts.join("\u3002")}`;
 }
 function renderCatalog(cards, options = {}) {
   const maxChars = options.maxChars ?? AGENTS_PROMPT_MAX_CHARS;
-  const usable = cards.filter((card) => card.shadowedBy === null && (card.effectiveEnabled ?? !card.disabled)).slice().sort((left, right) => left.name.localeCompare(right.name));
+  const usable = cards.filter((card) => card.shadowedBy === null && (card.effectiveEnabled ?? !card.disabled)).slice().sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
   if (usable.length === 0) return "";
   const header = `\u53EF\u7528\u5B50\u667A\u80FD\u4F53\uFF08\u7528 \`${DELEGATE_TOOL_NAME}\` \u7684 \`agent\` \u53C2\u6570\u6307\u5B9A\u4E0B\u5217\u540D\u5B57\uFF09\uFF1A`;
   const lines = [header];
@@ -3612,21 +3611,29 @@ function renderCatalog(cards, options = {}) {
   if (omitted > 0) lines.push(`\uFF08\u53E6\u6709 ${omitted} \u4E2A\u672A\u5217\u51FA\uFF09`);
   return lines.join("\n");
 }
-function registerAgentCatalogSection(systemPrompt, deps) {
-  return systemPrompt.section({
-    name: AGENT_CATALOG_SECTION,
-    order: systemPrompt.getSectionOrder("TOOL_SUBAGENT"),
+function registerAgentCatalogContext(runtimeContext, deps) {
+  const base = runtimeContext.getContextOrder(AGENT_CATALOG_CONTEXT_ORDER);
+  if (!Number.isFinite(base)) {
+    deps.warn?.(
+      `skill-manager: host has no context order "${AGENT_CATALOG_CONTEXT_ORDER}" (got ${String(base)}); agent catalog disabled`
+    );
+    return () => void 0;
+  }
+  return runtimeContext.context({
+    name: AGENT_CATALOG_CONTEXT,
+    order: base + AGENT_CATALOG_CONTEXT_OFFSET,
+    interpolate: false,
+    // The catalog is operationally required for the delegate_agent tool; an
+    // optional runtime context would disappear when a preset suppresses
+    // runtime context while the tool stayed visible.
+    required: true,
     text: (context) => {
       const agent = context?.agent;
       const depth = agent?.session.header.delegationDepth ?? 0;
       if (deps.maxDepth !== void 0 && depth >= deps.maxDepth) return "";
       const workspace = agent === void 0 ? null : deps.workspaceOf(context);
       const cards = deps.cachedFor(workspace ?? deps.fallbackWorkspace());
-      const current = agent?.model.current() ?? null;
-      return renderCatalog(cards, {
-        maxChars: deps.maxChars,
-        currentRoute: current === null ? null : { provider: current.provider, model: current.model }
-      });
+      return renderCatalog(cards, { maxChars: deps.maxChars });
     }
   });
 }
@@ -3715,7 +3722,7 @@ function delegateParametersSchema() {
     type: "object",
     additionalProperties: false,
     properties: {
-      agent: stringProperty("\u9884\u7F6E\u89D2\u8272\u7684\u540D\u5B57\uFF0C\u53D6\u81EA\u7CFB\u7EDF\u63D0\u793A\u91CC\u5217\u51FA\u7684\u53EF\u7528\u5B50\u667A\u80FD\u4F53\u3002"),
+      agent: stringProperty("\u9884\u7F6E\u89D2\u8272\u7684\u540D\u5B57\uFF0C\u53D6\u81EA\u5F53\u524D\u4F1A\u8BDD\u6CE8\u5165\u7684\u53EF\u7528\u5B50\u667A\u80FD\u4F53\u76EE\u5F55\u3002"),
       task: stringProperty("\u4EA4\u7ED9\u8FD9\u4E2A\u89D2\u8272\u7684\u5B8C\u6574\u4EFB\u52A1\u3002\u5B83\u770B\u4E0D\u5230\u672C\u4F1A\u8BDD\uFF0C\u6240\u4EE5\u8981\u5199\u5168\u3002"),
       description: stringProperty("\u7528\u4E8E\u754C\u9762\u663E\u793A\u7684\u7B80\u77ED\u6807\u9898\uFF0C\u7528\u6237\u5F53\u524D\u8BF7\u6C42\u7684\u8BED\u8A00\uFF0C3\u20135 \u4E2A\u8BCD\u3002")
     },
@@ -5926,14 +5933,15 @@ function apply(ctx, config = {}) {
     }
   };
   const workspaceOfAgent = (context) => context.agent === void 0 ? null : workspaceOfSession(context.agent.session);
-  const systemPrompt = getSystemPrompt(ctx);
-  if (systemPrompt !== void 0) {
+  const promptRegistry = getSystemPrompt(ctx);
+  if (promptRegistry !== void 0) {
     ctx.effect(
-      () => registerAgentCatalogSection(systemPrompt, {
+      () => registerAgentCatalogContext(promptRegistry, {
         cachedFor: (workspaceRoot) => moduleOn("agents") ? agentCatalog.cachedFor(workspaceRoot) : [],
         workspaceOf: workspaceOfAgent,
         fallbackWorkspace: defaultWorkspace,
         maxChars: config.agentsPromptMaxChars,
+        warn,
         ...config.delegateMaxDepth === void 0 ? {} : { maxDepth: config.delegateMaxDepth }
       }),
       "skill-manager: agent catalog"
