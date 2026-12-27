@@ -25,8 +25,12 @@ import {
   ModuleSettingsView,
   entriesFromAgents,
   entriesFromMcp,
+  entriesFromRules,
   entriesFromSkills,
 } from '../src/client/components/module-settings.js'
+import { RuleRowCard } from '../src/client/components/rule-card.js'
+import { RulesPane } from '../src/client/components/rules-pane.js'
+import { ruleRowActions } from '../src/client/rules-view.js'
 import { WorkspaceDisableNotice } from '../src/client/components/notice-dialog.js'
 import { RestoreBanner } from '../src/client/components/restore-banner.js'
 import { RestoreDialog } from '../src/client/components/restore-dialog.js'
@@ -1057,12 +1061,13 @@ const MODULE_LISTS = {
   mcp: { loading: false, error: undefined, entries: [{ key: 'global:demo', name: 'demo', description: 'Demo MCP', enabled: true }] },
   agents: { loading: false, error: undefined, entries: [{ key: 'global-dsh:reviewer', name: 'reviewer', description: 'Reviews a diff', enabled: true }] },
   skills: { loading: false, error: undefined, entries: [{ key: 'global-dsh:alpha', name: 'alpha', description: 'Alpha skill', enabled: false }] },
+  rules: { loading: false, error: undefined, entries: [{ key: '/repo/.dsh/rules/style.md', name: 'style', description: 'House style', enabled: true }] },
 }
 
-test('the module settings page offers independent switches for all three modules', () => {
+test('the module settings page offers independent switches for all four modules', () => {
   const html = renderToStaticMarkup(
     createElement(ModuleSettingsView, {
-      settings: { ...DEFAULT_SETTINGS, modules: { mcp: true, agents: false, skills: true } },
+      settings: { ...DEFAULT_SETTINGS, modules: { ...DEFAULT_SETTINGS.modules, agents: false } },
       lists: MODULE_LISTS,
       busy: null,
       error: undefined,
@@ -1076,13 +1081,15 @@ test('the module settings page offers independent switches for all three modules
   assert.ok(html.includes('MCP 管理'))
   assert.ok(html.includes('子智能体预设管理'))
   assert.ok(html.includes('Skill 管理'))
-  // Three independent switches, and the disabled one is the only off switch.
-  assert.equal((html.match(/role="switch"/g) ?? []).length, 3)
-  assert.equal((html.match(/aria-checked="true"/g) ?? []).length, 2)
+  assert.ok(html.includes('规则管理'))
+  // Four independent switches, and the disabled one is the only off switch.
+  assert.equal((html.match(/role="switch"/g) ?? []).length, 4)
+  assert.equal((html.match(/aria-checked="true"/g) ?? []).length, 3)
   assert.equal((html.match(/aria-checked="false"/g) ?? []).length, 1)
   // Enabled modules list their items; the disabled one explains why it is empty.
   assert.ok(html.includes('Demo MCP'))
   assert.ok(html.includes('Alpha skill'))
+  assert.ok(html.includes('House style'))
   assert.ok(html.includes('该模块当前在设置中已关闭'))
   // The manage links open the full panels.
   assert.ok(html.includes('打开完整管理页'))
@@ -1090,19 +1097,29 @@ test('the module settings page offers independent switches for all three modules
 
 test('enabling or disabling modules round-trips through settings patches', async () => {
   const { DEFAULT_SETTINGS, mergeSettings, parseSettingsPatch, sanitizeSettings } = await import('../src/shared/settings.js')
-  assert.deepEqual(DEFAULT_SETTINGS.modules, { mcp: true, agents: true, skills: true })
+  assert.deepEqual(DEFAULT_SETTINGS.modules, { mcp: true, agents: true, skills: true, rules: true })
   const parsed = parseSettingsPatch({ modules: { agents: false } })
   assert.equal(parsed.ok, true)
   assert.deepEqual(parsed.patch, { modules: { agents: false } })
-  assert.deepEqual(mergeSettings(DEFAULT_SETTINGS, parsed.patch).modules, { mcp: true, agents: false, skills: true })
+  assert.deepEqual(mergeSettings(DEFAULT_SETTINGS, parsed.patch).modules, {
+    mcp: true,
+    agents: false,
+    skills: true,
+    rules: true,
+  })
   assert.equal(parseSettingsPatch({ modules: { nope: true } }).ok, true)
   assert.equal(parseSettingsPatch({ modules: { mcp: 'no' } }).ok, false)
   assert.equal(parseSettingsPatch({ modules: [] }).ok, false)
-  assert.deepEqual(sanitizeSettings({ modules: { agents: false } }).modules, { mcp: true, agents: false, skills: true })
+  assert.deepEqual(sanitizeSettings({ modules: { agents: false } }).modules, {
+    mcp: true,
+    agents: false,
+    skills: true,
+    rules: true,
+  })
   assert.deepEqual(sanitizeSettings({}).modules, DEFAULT_SETTINGS.modules)
 })
 
-test('module list entries are derived from the three real payload shapes', () => {
+test('module list entries are derived from the four real payload shapes', () => {
   const skills = entriesFromSkills({
     groups: [{ source: 'global-dsh', skills: [{ name: 'alpha', description: 'A', effectiveEnabled: true }] }],
   })
@@ -1118,6 +1135,177 @@ test('module list entries are derived from the three real payload shapes', () =>
     ],
   })
   assert.deepEqual(agents, [{ key: 'global-dsh:reviewer', name: 'reviewer', description: 'R', enabled: true }])
+  const rules = entriesFromRules({
+    rules: [
+      {
+        name: 'style',
+        duplicate: false,
+        shadowedBy: null,
+        mode: 'always',
+        invalid: false,
+        problem: null,
+        description: '',
+        origin: 'project',
+        activation: 'chain',
+        scopeDir: '/repo',
+        projectRoot: '/repo',
+        path: '/repo/.dsh/rules/style.md',
+        displayPath: '.dsh/rules/style.md',
+        bytes: 10,
+        writable: true,
+        linked: false,
+        globalEnabled: true,
+        override: 'default',
+        effectiveEnabled: true,
+      },
+      {
+        name: 'style',
+        duplicate: true,
+        shadowedBy: '.dsh/rules/style.md',
+        mode: 'always',
+        invalid: false,
+        problem: null,
+        description: '',
+        origin: 'global',
+        activation: 'chain',
+        scopeDir: '/home/u/.dsh/rules',
+        projectRoot: '/repo',
+        path: '/home/u/.dsh/rules/style.md',
+        displayPath: '~/.dsh/rules/style.md',
+        bytes: 10,
+        writable: true,
+        linked: false,
+        globalEnabled: true,
+        override: 'default',
+        effectiveEnabled: false,
+      },
+    ],
+  })
+  // 被覆盖的那一条不在模块概览里重复列出，状态用生效值。
+  assert.deepEqual(rules, [{ key: '/repo/.dsh/rules/style.md', name: 'style', description: '.dsh/rules/style.md', enabled: true }])
+})
+
+// ---------------------------------------------------------------- rules pane
+
+/** One rule row for rendering the card. */
+function ruleRow(overrides = {}) {
+  return {
+    name: 'style',
+    duplicate: false,
+    shadowedBy: null,
+    mode: 'always',
+    invalid: false,
+    problem: null,
+    description: 'House style',
+    origin: 'project',
+    activation: 'chain',
+    scopeDir: '/repo',
+    projectRoot: '/repo',
+    path: '/repo/.dsh/rules/style.md',
+    displayPath: '.dsh/rules/style.md',
+    bytes: 10,
+    writable: true,
+    linked: false,
+    globalEnabled: true,
+    override: 'default',
+    effectiveEnabled: true,
+    ...overrides,
+  }
+}
+
+test('a rule card uses the same enablement split and status pill as the sibling cards', () => {
+  const html = renderToStaticMarkup(
+    createElement(RuleRowCard, {
+      row: ruleRow(),
+      tt,
+      open: false,
+      onCommand: () => {},
+      onPreview: () => {},
+      onEdit: () => {},
+      onDelete: () => {},
+    }),
+  )
+  assert.ok(html.includes('dsm-statusPill'))
+  assert.ok(html.includes('全局启用'))
+  assert.ok(html.includes('dsm-splitMain'))
+  assert.ok(html.includes('dsm-splitCaret'))
+  assert.ok(html.includes('>始终生效<'))
+  assert.ok(html.includes('dsm-rulePath'))
+  assert.ok(html.includes('dsm-toolBtn'))
+
+  // 工作区覆盖显示为当前工作区的状态，并带 scoped 标记。
+  const scoped = renderToStaticMarkup(
+    createElement(RuleRowCard, {
+      row: ruleRow({ override: 'disabled', effectiveEnabled: false }),
+      tt,
+      open: false,
+      onCommand: () => {},
+      onPreview: () => {},
+      onEdit: () => {},
+      onDelete: () => {},
+    }),
+  )
+  assert.ok(scoped.includes('当前工作区禁用'))
+  assert.ok(scoped.includes('data-scoped="true"'))
+  assert.ok(scoped.includes('>启用<'))
+})
+
+test('an invalid or shadowed rule is flagged and its split control is blocked', () => {
+  const invalid = renderToStaticMarkup(
+    createElement(RuleRowCard, {
+      row: ruleRow({ invalid: true, problem: 'alwaysApply must be true or false', effectiveEnabled: false }),
+      tt,
+      open: false,
+      onCommand: () => {},
+      onPreview: () => {},
+      onEdit: () => {},
+      onDelete: () => {},
+    }),
+  )
+  assert.ok(invalid.includes('>无效<'))
+  assert.ok(invalid.includes('alwaysApply must be true or false'))
+  assert.ok(invalid.includes('disabled'))
+
+  const shadowed = renderToStaticMarkup(
+    createElement(RuleRowCard, {
+      row: ruleRow({ shadowedBy: '.dsh/rules/style.md', duplicate: true, effectiveEnabled: false }),
+      tt,
+      open: false,
+      onCommand: () => {},
+      onPreview: () => {},
+      onEdit: () => {},
+      onDelete: () => {},
+    }),
+  )
+  assert.ok(shadowed.includes('>被覆盖<'))
+  assert.equal(ruleRowActions(ruleRow({ shadowedBy: '.dsh/rules/style.md', effectiveEnabled: false }), tt).main.disabled, true)
+})
+
+test('the rules pane renders the shared header, filters and empty state without hook violations', () => {
+  const html = renderToStaticMarkup(
+    createElement(RulesPane, {
+      api: {
+        list: () => new Promise(() => {}),
+        read: () => new Promise(() => {}),
+        save: () => new Promise(() => {}),
+        remove: () => new Promise(() => {}),
+        setGlobal: () => new Promise(() => {}),
+        setOverride: () => new Promise(() => {}),
+      },
+      tt,
+      workspace: '/repo',
+      revision: 0,
+      onRestore: () => {},
+      onOpenSettings: () => {},
+    }),
+  )
+  assert.ok(html.includes('规则'))
+  assert.ok(html.includes('新建规则'))
+  assert.ok(html.includes('搜索'))
+  assert.ok(html.includes('dsm-search'))
+  assert.ok(html.includes('dsm-empty'))
+  // 预算与注入说明只在载荷到达后出现，但头部与主操作先渲染。
+  assert.ok(html.includes('dsm-titleRow'))
 })
 
 test('a first visit starts on all sources so global skills are visible', () => {

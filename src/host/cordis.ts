@@ -207,12 +207,19 @@ export interface WorkingDirectoryService {
   get(session: unknown): string
 }
 
+/** One live agent as the rules module sees it. */
+export interface RuleAgentLike {
+  readonly session: { readonly header?: { readonly cwd?: string | undefined } | undefined }
+}
+
 /** The subset of the Cordis context this plugin consumes. */
 export interface HostContext {
   readonly skills: SkillsService
   readonly webServer: WebServerService
   readonly workspaceRegistry?: WorkspaceRegistryService | undefined
   readonly sessions?: SessionsService | undefined
+  /** Live agents, for per-agent registrations. */
+  readonly agents?: AgentsService | undefined
   readonly logger?: { warn(...args: unknown[]): void } | undefined
   effect(body: () => () => void, label?: string): () => void
   get(name: string, strict?: boolean): unknown
@@ -222,8 +229,11 @@ export interface HostContext {
    *
    * Optional because a minimal test composition may not implement it; the
    * disposer is returned the way Cordis' `on` does.
+   * `prepend` runs the listener before the ones registered earlier, which is how
+   * a context that must be applied to every admitted step stays independent of
+   * plugin load order.
    */
-  on?(event: string, listener: (...args: unknown[]) => void): () => void
+  on?(event: string, listener: (...args: unknown[]) => void, options?: { prepend?: boolean }): () => void
   /**
    * Run a callback once every named service is available.
    *

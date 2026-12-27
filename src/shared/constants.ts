@@ -53,6 +53,16 @@ export const ROUTES = {
   agentCopy: `${API_PREFIX}/agent-copy`,
   agentSetGlobal: `${API_PREFIX}/agent-set-global`,
   agentSetOverride: `${API_PREFIX}/agent-set-override`,
+
+  // The rules module. Like the agent module it only reads, writes and moves
+  // markdown files on disk; the model-facing injection is a Host effect, not a
+  // route.
+  rules: `${API_PREFIX}/rules`,
+  ruleRead: `${API_PREFIX}/rule`,
+  ruleSave: `${API_PREFIX}/rule-save`,
+  ruleDelete: `${API_PREFIX}/rule-delete`,
+  ruleSetGlobal: `${API_PREFIX}/rule-set-global`,
+  ruleSetOverride: `${API_PREFIX}/rule-set-override`,
 } as const
 
 /** A kebab-case skill identity, the only form the harness accepts. */

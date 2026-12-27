@@ -353,6 +353,16 @@ export const CSS = `
 .dsm-detailBodyState{padding:16px 0;font-size:12.5px;color:var(--dsw-alias-label-tertiary)}
 .dsm-detailBodyState[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}
 .dsm-detailMarkdown{flex:none;min-width:0}
+.dsm-rulePath{display:block;min-width:0;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsm-groupHint{margin:0;font-size:11px;line-height:1.6;color:var(--dsw-alias-label-tertiary)}
+.dsm-ruleBudget{flex:none;display:flex;flex-direction:column;gap:4px}
+.dsm-ruleBudgetBar{height:4px;border-radius:2px;background:var(--dsw-alias-border-l1);overflow:hidden}
+.dsm-ruleBudgetFill{height:100%;border-radius:2px;background:var(--dsw-alias-label-secondary)}
+.dsm-ruleBudget[data-tone="warn"] .dsm-ruleBudgetFill{background:var(--dsw-alias-state-warn-primary)}
+.dsm-ruleBudget[data-tone="error"] .dsm-ruleBudgetFill{background:var(--dsw-alias-state-error-primary)}
+.dsm-ruleWarnings{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px}
+.dsm-ruleBody{min-height:220px}
+.dsm-ruleFrontmatter{min-height:96px;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px}
 .dsm-detailEditor{font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.7;min-height:320px;resize:vertical;width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);outline:none;box-sizing:border-box;tab-size:2}
 .dsm-detailEditor:focus{border-color:var(--dsw-alias-label-secondary)}
 .dsm-detailError{margin:0;font-size:11.5px;color:var(--dsw-alias-state-error-primary)}

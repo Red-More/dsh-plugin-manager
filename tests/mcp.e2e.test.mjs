@@ -1712,10 +1712,10 @@ test('each module can be switched off in settings without uninstalling the plugi
   })
   assert.equal(saved.status, 200)
 
-  // Switch all three modules off through the real settings route.
-  const off = await app.call(ROUTES.settings, 'POST', { modules: { mcp: false, agents: false, skills: false } })
+  // Switch every module off through the real settings route.
+  const off = await app.call(ROUTES.settings, 'POST', { modules: { mcp: false, agents: false, skills: false, rules: false } })
   assert.equal(off.status, 200)
-  assert.deepEqual(off.body.modules, { mcp: false, agents: false, skills: false })
+  assert.deepEqual(off.body.modules, { mcp: false, agents: false, skills: false, rules: false })
 
   // Every module's routes refuse while its switch is off...
   const skillsList = await app.call(ROUTES.list, 'GET')
@@ -1724,22 +1724,25 @@ test('each module can be switched off in settings without uninstalling the plugi
   assert.equal(agentsList.status, 403)
   const mcpList = await app.call(ROUTES.mcpList, 'GET')
   assert.equal(mcpList.status, 403)
+  const rulesList = await app.call(ROUTES.rules, 'GET')
+  assert.equal(rulesList.status, 403)
 
   // ...while the settings route itself stays reachable and reports the switches.
   const read = await app.call(ROUTES.settings, 'GET')
   assert.equal(read.status, 200)
-  assert.deepEqual(read.body.modules, { mcp: false, agents: false, skills: false })
+  assert.deepEqual(read.body.modules, { mcp: false, agents: false, skills: false, rules: false })
 
   // Switching one module back on restores only that module; stored definitions survive.
   const on = await app.call(ROUTES.settings, 'POST', { modules: { mcp: true } })
   assert.equal(on.status, 200)
-  assert.deepEqual(on.body.modules, { mcp: true, agents: false, skills: false })
+  assert.deepEqual(on.body.modules, { mcp: true, agents: false, skills: false, rules: false })
   const mcpAgain = await app.call(ROUTES.mcpList, 'GET', undefined, `?workspace=${encodeURIComponent(app.workspaceA)}`)
   assert.equal(mcpAgain.status, 200)
   const demo = mcpAgain.body.groups.flatMap((group) => group.servers).find((row) => row.name === 'demo')
   assert.ok(demo, 'the saved MCP definition is kept while the module is off')
   assert.equal((await app.call(ROUTES.agents, 'GET')).status, 403)
   assert.equal((await app.call(ROUTES.list, 'GET')).status, 403)
+  assert.equal((await app.call(ROUTES.rules, 'GET')).status, 403)
 })
 
 // ------------------------------------------------- S12: client-side races

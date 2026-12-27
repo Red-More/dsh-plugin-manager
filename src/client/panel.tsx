@@ -66,6 +66,12 @@ export interface SkillManagerPanelProps {
    * one workspace the picker is on rather than fetching its own.
    */
   readonly agentContent?: (workspace: string) => ReactNode
+  /**
+   * The rules tab body, passed in for the same reason the other two are: the
+   * segmented control and the workspace picker live in this component, so every
+   * tab must render through the one workspace the picker is on.
+   */
+  readonly rulesContent?: (workspace: string) => ReactNode
   /** Reports the open top entry, so the page knows which tab's dialogs are valid. */
   readonly onTabChange?: (tab: TopTab) => void
   /**
@@ -625,6 +631,12 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
             props.mcpContent(workspaceSel)
           ) : topTab === 'agents' && props.agentContent !== undefined ? (
             props.agentContent(workspaceSel)
+          ) : topTab === 'rules' && props.rulesContent !== undefined ? (
+            props.rulesContent(workspaceSel)
+          ) : topTab === 'rules' ? (
+            // The page supplies no rules body, which means the module is
+            // switched off; the segmented control already says so.
+            null
           ) : topTab !== 'skills' ? (
             <>
               <PanelHeader

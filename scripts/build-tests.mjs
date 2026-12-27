@@ -21,6 +21,8 @@ const suites = [
   'mcp.e2e.test.mjs',
   'mcp.runtime.test.mjs',
   'agent.test.mjs',
+  'rules.test.mjs',
+  'rules.client.test.mjs',
 ]
 
 for (const suite of suites) {

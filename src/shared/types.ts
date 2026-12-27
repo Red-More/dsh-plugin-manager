@@ -285,8 +285,8 @@ export interface DetectPayload {
   readonly source: string
 }
 
-/** Which of the four top entries the page shows. */
-export type TopTab = 'extensions' | 'mcp' | 'skills' | 'agents'
+/** Which of the top entries the page shows. */
+export type TopTab = 'extensions' | 'mcp' | 'skills' | 'agents' | 'rules'
 
 /** The scope filter chips. */
 export type ScopeFilter = 'all' | SkillCategory

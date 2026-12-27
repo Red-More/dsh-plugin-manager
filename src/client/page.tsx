@@ -19,9 +19,11 @@ import { CreateDialog, ConfirmDeleteDialog, EditDialog } from './components/form
 import { McpDeleteDialog, McpFormDialog } from './components/mcp-form-dialog.js'
 import { SettingsDialog } from './components/settings-dialog.js'
 import { UploadDialog } from './components/upload-dialog.js'
+import { RulesPane } from './components/rules-pane.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
 import { createMcpApi, type McpApi } from './mcp-api.js'
 import { McpPanel, type McpDialogState } from './mcp-panel.js'
+import { createRulesApi, type RulesApi } from './rules-api.js'
 import { SkillManagerPanel, type DialogState } from './panel.js'
 import { CSS } from './styles.js'
 
@@ -45,6 +47,7 @@ type AnyDialog =
 /** Render the panel surface and its dialogs. */
 export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactNode {
   const mcpApi: McpApi = useMemo(() => createMcpApi(), [])
+  const rulesApi: RulesApi = useMemo(() => createRulesApi(), [])
 
   const [dialog, setDialog] = useState<AnyDialog | undefined>(undefined)
   const [payload, setPayload] = useState<ListPayload | undefined>(undefined)
@@ -179,6 +182,22 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
     />
   )
 
+  /**
+   * The rules tab body, built from the shared picker's workspace like the other
+   * two, so every tab reads the same directory.
+   */
+  const rulesContent = (workspaceRoot: string): ReactNode => (
+    <RulesPane
+      api={rulesApi}
+      tt={tt}
+      workspace={workspaceRoot === '' ? undefined : workspaceRoot}
+      revision={revision}
+      onWorkspaceSettled={settleWorkspace}
+      onRestore={answerRestore}
+      onOpenSettings={() => setSettingsOpen(true)}
+    />
+  )
+
   /** The names already in use, so the MCP form can refuse a duplicate before the host does. */
   const mcpTaken = (mcpPayload?.groups ?? []).flatMap((group) => group.servers.map((row) => row.name))
 
@@ -209,9 +228,11 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
           ...(settings?.modules.mcp === false ? (['mcp'] as const) : []),
           ...(settings?.modules.agents === false ? (['agents'] as const) : []),
           ...(settings?.modules.skills === false ? (['skills'] as const) : []),
+          ...(settings?.modules.rules === false ? (['rules'] as const) : []),
         ]}
         mcpContent={mcpContent}
         agentContent={agentContent}
+        rulesContent={rulesContent}
         onTabChange={setTopTab}
       />
 

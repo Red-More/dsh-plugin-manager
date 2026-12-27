@@ -85,7 +85,7 @@ export function normalizeInitialScope(scope: ScopeFilter, hasWorkspaceRows: bool
 /** Versioned key: an older shape is ignored instead of being read as this one. */
 const KEY = 'dsh-plugin-manager:view.v1'
 
-const TOP_TABS: readonly TopTab[] = ['extensions', 'mcp', 'skills', 'agents']
+const TOP_TABS: readonly TopTab[] = ['extensions', 'mcp', 'skills', 'agents', 'rules']
 const SCOPES: readonly ScopeFilter[] = ['all', 'workspace', 'global', 'builtin', 'extension']
 const STATUSES: readonly StatusFilter[] = ['all', 'enabled', 'disabled']
 

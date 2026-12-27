@@ -118,16 +118,17 @@ export interface Settings {
  * configuration (MCP definitions, agent cards, skill overrides) is kept, so it
  * can be switched back on without losing work.
  */
-export type ModuleId = 'mcp' | 'agents' | 'skills'
+export type ModuleId = 'mcp' | 'agents' | 'skills' | 'rules'
 
 /** Every module, in display order. */
-export const MODULE_IDS: readonly ModuleId[] = ['mcp', 'agents', 'skills']
+export const MODULE_IDS: readonly ModuleId[] = ['mcp', 'agents', 'skills', 'rules']
 
 /** Per-module switches. */
 export interface ModuleSettings {
   readonly mcp: boolean
   readonly agents: boolean
   readonly skills: boolean
+  readonly rules: boolean
 }
 
 /** True when a value names a known module. */
@@ -181,9 +182,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // preview; an overlay is the deliberate choice for someone who wants the list
   // untouched and reads the preview as a temporary look.
   preview: { layering: 'squeeze' },
-  // All three modules start enabled; a user can switch any one off in Settings
+  // Every module starts enabled; a user can switch any one off in Settings
   // without uninstalling the whole plugin.
-  modules: { mcp: true, agents: true, skills: true },
+  modules: { mcp: true, agents: true, skills: true, rules: true },
 }
 
 /** True when a value names a known workspace rule. */
@@ -268,6 +269,7 @@ export function sanitizeSettings(raw: unknown): Settings {
       mcp: typeof modules['mcp'] === 'boolean' ? modules['mcp'] : DEFAULT_SETTINGS.modules.mcp,
       agents: typeof modules['agents'] === 'boolean' ? modules['agents'] : DEFAULT_SETTINGS.modules.agents,
       skills: typeof modules['skills'] === 'boolean' ? modules['skills'] : DEFAULT_SETTINGS.modules.skills,
+      rules: typeof modules['rules'] === 'boolean' ? modules['rules'] : DEFAULT_SETTINGS.modules.rules,
     },
   }
 }

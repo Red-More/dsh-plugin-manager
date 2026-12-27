@@ -493,6 +493,113 @@ export type MessageKey =
   | 'detail.readOnlyProvider'
   | 'detail.readOnlyLinked'
   | 'detail.readOnlyNoFile'
+  // rules module
+  | 'tab.rules'
+  | 'tab.empty.rules'
+  | 'rules.title'
+  | 'rules.new'
+  | 'rules.stats.line'
+  | 'rules.search.placeholder'
+  | 'rules.search.label'
+  | 'rules.filter.mode'
+  | 'rules.filter.all'
+  | 'rules.mode.always'
+  | 'rules.mode.smart'
+  | 'rules.mode.manual'
+  | 'rules.mode.alwaysHint'
+  | 'rules.mode.smartHint'
+  | 'rules.mode.manualHint'
+  | 'rules.injected.always'
+  | 'rules.injected.smart'
+  | 'rules.injected.manual'
+  | 'rules.groupGlobal'
+  | 'rules.groupProject'
+  | 'rules.groupGlobalHint'
+  | 'rules.groupProjectHint'
+  | 'rules.groupLayer'
+  | 'rules.groupLayerNamed'
+  | 'rules.addGlobal'
+  | 'rules.addProject'
+  | 'rules.intro'
+  | 'rules.emptyHint'
+  | 'rules.activation.chain'
+  | 'rules.activation.touched'
+  | 'rules.activation.touchedHint'
+  | 'rules.activation.touchedLong'
+  | 'rules.duplicateTag'
+  | 'rules.duplicateHint'
+  | 'rules.invalidTag'
+  | 'rules.invalidHint'
+  | 'rules.shadowedTag'
+  | 'rules.shadowedHint'
+  | 'rules.linkedTag'
+  | 'rules.linkedHint'
+  | 'rules.readonlyTag'
+  | 'rules.readonlyHint'
+  | 'rules.noDescription'
+  | 'rules.bytesHint'
+  | 'rules.preview'
+  | 'rules.detail.mention'
+  | 'rules.detail.mode'
+  | 'rules.detail.injected'
+  | 'rules.detail.description'
+  | 'rules.detail.activation'
+  | 'rules.detail.path'
+  | 'rules.detail.size'
+  | 'rules.detail.duplicate'
+  | 'rules.detail.enabled'
+  | 'rules.detail.problem'
+  | 'rules.detail.shadowed'
+  | 'rules.detail.frontmatter'
+  | 'rules.detail.body'
+  | 'rules.detail.bodyEmpty'
+  | 'rules.loadFailed'
+  | 'rules.empty'
+  | 'rules.emptyFiltered'
+  | 'rules.clearFilters'
+  | 'rules.budget'
+  | 'rules.budgetHint'
+  | 'rules.injectionOff'
+  | 'rules.loaderOff'
+  | 'rules.warningsTitle'
+  | 'rules.dialogNew'
+  | 'rules.dialogEdit'
+  | 'rules.fieldName'
+  | 'rules.fieldNameHint'
+  | 'rules.fieldMode'
+  | 'rules.fieldDescription'
+  | 'rules.fieldDescriptionHint'
+  | 'rules.descriptionRequired'
+  | 'rules.nameTaken'
+  | 'rules.globalModeHint'
+  | 'rules.advanced'
+  | 'rules.fieldFrontmatter'
+  | 'rules.fieldFrontmatterHint'
+  | 'rules.alwaysApplyInvalid'
+  | 'rules.frontmatterNameMismatch'
+  | 'rules.fieldScope'
+  | 'rules.scopeProject'
+  | 'rules.scopeGlobal'
+  | 'rules.scopeProjectHint'
+  | 'rules.scopeGlobalHint'
+  | 'rules.fieldBody'
+  | 'rules.fieldBodyHint'
+  | 'rules.bodyTooLarge'
+  | 'rules.delete.title'
+  | 'rules.delete.confirm'
+  | 'rules.delete.trash'
+  | 'rules.saved'
+  | 'rules.deleted'
+  | 'rules.action.enableGlobal'
+  | 'rules.action.disableGlobal'
+  | 'rules.action.enableWorkspace'
+  | 'rules.action.disableWorkspace'
+  | 'rules.disclaimer.scope'
+  | 'rules.disclaimer.mention'
+  | 'rules.disclaimer.notSystem'
+  | 'modules.rules'
+  | 'modules.rulesHint'
+  | 'modules.rulesEmpty'
 
 /** One dictionary: every key, no gaps. */
 export type Dictionary = { readonly [K in MessageKey]: string }
@@ -984,6 +1091,113 @@ export const zh: Dictionary = {
   'modules.columns.status': '状态',
   'modules.columns.action': '操作',
 
+  'tab.rules': '规则',
+  'tab.empty.rules': '规则请在「设置 → 模块管理」中打开',
+  'rules.title': '规则',
+  'rules.new': '新建规则',
+  'rules.stats.line': '规则总数 {total} · 启用 {enabled} · 禁用 {disabled} · 始终 {always} · 智能 {smart} · 手动 {manual}',
+  'rules.search.placeholder': '搜索名称、描述或路径',
+  'rules.search.label': '搜索规则',
+  'rules.filter.mode': '生效方式筛选',
+  'rules.filter.all': '全部',
+  'rules.mode.always': '始终生效',
+  'rules.mode.smart': '智能生效',
+  'rules.mode.manual': '手动生效',
+  'rules.mode.alwaysHint': '正文整段注入，模型每个步骤都能看到。',
+  'rules.mode.smartHint': '正文不注入；模型只看到名字与描述，判断相关时用 rules_load 工具加载。',
+  'rules.mode.manualHint': '什么都不注入；只有在输入框里用 @rule:<名字> 提到它，或模型主动加载时才生效。',
+  'rules.injected.always': '整段正文',
+  'rules.injected.smart': '只有名字与描述（模型按需加载）',
+  'rules.injected.manual': '什么都不注入（提到或加载后才出现）',
+  'rules.groupGlobal': '全局规则',
+  'rules.groupProject': '文件夹规则',
+  'rules.groupGlobalHint': '来自全局规则目录，始终生效；这里的 frontmatter 不会被读取。',
+  'rules.groupProjectHint': '来自该目录的 .dsh/rules（最多 3 层嵌套）与 RULES.md / .dshrules；生效方式由 frontmatter 决定；同一层不可重名，跨层同名时更具体的层优先。',
+  'rules.groupLayer': '文件夹规则',
+  'rules.groupLayerNamed': '文件夹规则 · {name}',
+  'rules.addGlobal': '在全局规则目录新建',
+  'rules.addProject': '在此目录层新建',
+  'rules.intro': '规则由宿主在 agent/pre-step 追加为一条 user 角色的 system-reminder，不改动系统提示；同名时按目录层优先级取更具体的一个。',
+  'rules.emptyHint': '在全局规则目录或工作区的 .dsh/rules 里放一个 Markdown 文件，或在面板里新建一条。',
+  'rules.activation.chain': '会话目录到仓库根的链上，一开始就在范围内',
+  'rules.activation.touched': '被碰到才生效',
+  'rules.activation.touchedHint': '这个目录不在会话目录的链上；只有该目录下的文件被提及或被读写后才进入范围。',
+  'rules.activation.touchedLong': '不在会话目录的链上：只有该目录下的文件被提及或被读写后才进入范围',
+  'rules.duplicateTag': '重名',
+  'rules.duplicateHint': '另一个文件也声明了这个名字；两个文件都会列出，但按目录层优先级只有一个生效，同层时取先加载的一个。',
+  'rules.invalidTag': '无效',
+  'rules.invalidHint': '这个规则文件无法被应用（通常是 alwaysApply 不是 true/false）；它不会注入，请打开编辑修正。',
+  'rules.shadowedTag': '被覆盖',
+  'rules.shadowedHint': '更具体的目录层或更优先的文件声明了同一个名字（{path}），这条不生效；仍可打开查看或删除。',
+  'rules.linkedTag': '链接',
+  'rules.linkedHint': '这个规则文件是一个符号链接。',
+  'rules.readonlyTag': '只读',
+  'rules.readonlyHint': '这个规则文件不能在这里编辑或删除。',
+  'rules.noDescription': '（没有描述）',
+  'rules.bytesHint': '正文大小；注入时占用上下文预算',
+  'rules.preview': '预览',
+  'rules.detail.mention': '提及',
+  'rules.detail.mode': '生效方式',
+  'rules.detail.injected': '模型看到',
+  'rules.detail.description': '描述',
+  'rules.detail.activation': '生效范围',
+  'rules.detail.path': '路径',
+  'rules.detail.size': '大小',
+  'rules.detail.duplicate': '重名',
+  'rules.detail.enabled': '当前工作区生效',
+  'rules.detail.problem': '问题',
+  'rules.detail.shadowed': '被覆盖',
+  'rules.detail.frontmatter': 'frontmatter',
+  'rules.detail.body': '规则正文',
+  'rules.detail.bodyEmpty': '这个规则文件没有正文。',
+  'rules.loadFailed': '读取规则失败：{error}',
+  'rules.empty': '这个工作区还没有规则',
+  'rules.emptyFiltered': '没有符合条件的规则',
+  'rules.clearFilters': '清除筛选',
+  'rules.budget': '注入预算 {used} / {budget}',
+  'rules.budgetHint': '所有在范围内的规则正文合计占用的字节数，对比一次注入的上限；超出的部分会在注入时被省略或截断。',
+  'rules.injectionOff': '当前组合无法注入规则：{notes}',
+  'rules.loaderOff': '按需加载工具 rules_load 未注册（tools 服务不可用、注册失败或规则模块被关闭），智能与手动生效的规则模型无法自己加载。{notes}',
+  'rules.warningsTitle': '读取规则时的提示',
+  'rules.dialogNew': '新建规则',
+  'rules.dialogEdit': '编辑规则',
+  'rules.fieldName': '名称',
+  'rules.fieldNameHint': '小写字母、数字、连字符；同时是文件名与 @rule:<名字> 的解析键',
+  'rules.fieldMode': '生效方式',
+  'rules.fieldDescription': '描述',
+  'rules.fieldDescriptionHint': '智能生效时它是模型判断是否相关的唯一依据，必须写清适用场景',
+  'rules.descriptionRequired': '智能生效的规则必须写描述',
+  'rules.nameTaken': '同一目录层已有同名规则',
+  'rules.globalModeHint': '全局规则始终生效（忽略它的 frontmatter）。',
+  'rules.advanced': '直接编辑 frontmatter',
+  'rules.fieldFrontmatter': 'frontmatter 原文',
+  'rules.fieldFrontmatterHint': '只写两道 --- 围栏之间的部分。手改的 alwaysApply 必须是 true 或 false，否则保存会失败并返回这里修改。',
+  'rules.alwaysApplyInvalid': 'alwaysApply 必须是 true 或 false',
+  'rules.frontmatterNameMismatch': 'frontmatter 里的 name 必须与规则名一致',
+  'rules.fieldScope': '保存到',
+  'rules.scopeProject': '工作区',
+  'rules.scopeGlobal': '全局',
+  'rules.scopeProjectHint': '写入 <工作区>/.dsh/rules/{file}，只在这个工作区的会话里生效。',
+  'rules.scopeGlobalHint': '写入全局规则目录的 {file}，在所有会话里始终生效。',
+  'rules.fieldBody': '规则正文',
+  'rules.fieldBodyHint': 'Markdown；始终生效的规则会整段进入模型的上下文',
+  'rules.bodyTooLarge': '正文超过大小上限',
+  'rules.delete.title': '删除规则',
+  'rules.delete.confirm': '确定删除规则「{name}」吗？',
+  'rules.delete.trash': '文件会移到同目录的 .trash 里（{path}），不会直接销毁。',
+  'rules.saved': '已保存规则',
+  'rules.deleted': '已把规则移到 .trash',
+  'rules.action.enableGlobal': '全局启用此规则',
+  'rules.action.disableGlobal': '全局禁用此规则',
+  'rules.action.enableWorkspace': '仅在本工作区启用',
+  'rules.action.disableWorkspace': '仅在本工作区禁用',
+  'rules.disclaimer.scope': '会话目录到仓库根链上的规则始终在范围内；其它目录的规则只有在其中文件被提及或读、写、改后才进入范围。',
+  'rules.disclaimer.mention': '手动与智能规则可以在输入框里用 @rule:<名字> 提及；智能规则也会由模型在相关时用 rules_load 工具加载。',
+  'rules.disclaimer.notSystem': '规则正文只作为一条 user 角色的 system-reminder 追加，不会写入系统提示。',
+  'modules.rules': '规则管理',
+  'modules.rulesHint': '管理全局与文件夹规则：始终生效的规则整段注入上下文，智能与手动生效的按需加载。',
+  'modules.rulesEmpty': '还没有规则',
+
 }
 
 /** English copy. */
@@ -1471,6 +1685,113 @@ export const en: Dictionary = {
   'modules.columns.name': 'Name',
   'modules.columns.status': 'Status',
   'modules.columns.action': 'Action',
+
+  'tab.rules': 'Rules',
+  'tab.empty.rules': 'Turn rules on in Settings → Modules',
+  'rules.title': 'Rules',
+  'rules.new': 'New rule',
+  'rules.stats.line': 'Rules total {total} · enabled {enabled} · disabled {disabled} · always {always} · smart {smart} · manual {manual}',
+  'rules.search.placeholder': 'Search name, description or path',
+  'rules.search.label': 'Search rules',
+  'rules.filter.mode': 'Filter by how a rule applies',
+  'rules.filter.all': 'All',
+  'rules.mode.always': 'Always',
+  'rules.mode.smart': 'Smart',
+  'rules.mode.manual': 'Manual',
+  'rules.mode.alwaysHint': 'The whole body is injected, so the model sees it on every step.',
+  'rules.mode.smartHint': 'The body is not injected; the model sees only the name and description and loads it with the rules_load tool when relevant.',
+  'rules.mode.manualHint': 'Nothing is injected; a rule applies only when mentioned as @rule:<name> or loaded on demand.',
+  'rules.injected.always': 'The whole body',
+  'rules.injected.smart': 'Name and description only (loaded on demand)',
+  'rules.injected.manual': 'Nothing until mentioned or loaded',
+  'rules.groupGlobal': 'Global rules',
+  'rules.groupProject': 'Folder rules',
+  'rules.groupGlobalHint': 'Read from the global rules directory and always applied; their frontmatter is ignored.',
+  'rules.groupProjectHint': 'Read from this directory\'s .dsh/rules (up to 3 nested levels) and RULES.md / .dshrules; frontmatter decides how they apply; names are unique per layer, and the more specific layer wins across layers.',
+  'rules.groupLayer': 'Folder rules',
+  'rules.groupLayerNamed': 'Folder rules · {name}',
+  'rules.addGlobal': 'New in the global rules directory',
+  'rules.addProject': 'New in this directory layer',
+  'rules.intro': 'Rules are appended by the Host as one user-role system-reminder on agent/pre-step; the system prompt is never changed. A same-name rule uses the more specific directory layer.',
+  'rules.emptyHint': 'Put a Markdown file in the global rules directory or in a workspace .dsh/rules, or create one here.',
+  'rules.activation.chain': 'On the chain from the session directory to the repository root, in scope from the start',
+  'rules.activation.touched': 'Applies once touched',
+  'rules.activation.touchedHint': 'This directory is not on the session directory chain; it enters scope only after a file under it is mentioned or read, written or edited.',
+  'rules.activation.touchedLong': 'Not on the session directory chain: in scope only after a file under it is mentioned or read, written or edited',
+  'rules.duplicateTag': 'Duplicate',
+  'rules.duplicateHint': 'Another file declares this name too; both are listed, but only one takes effect by layer priority (the first loaded when in the same layer).',
+  'rules.invalidTag': 'Invalid',
+  'rules.invalidHint': 'This rule file cannot be applied (usually alwaysApply is not true/false); it is not injected. Open it to fix it.',
+  'rules.shadowedTag': 'Shadowed',
+  'rules.shadowedHint': 'A more specific directory layer or a higher-priority file declares the same name ({path}); this one is not applied but stays listed.',
+  'rules.linkedTag': 'Linked',
+  'rules.linkedHint': 'This rule file is a symbolic link.',
+  'rules.readonlyTag': 'Read-only',
+  'rules.readonlyHint': 'This rule file cannot be edited or deleted here.',
+  'rules.noDescription': '(no description)',
+  'rules.bytesHint': 'Body size; it counts against the injection budget',
+  'rules.preview': 'Preview',
+  'rules.detail.mention': 'Mention',
+  'rules.detail.mode': 'Applies',
+  'rules.detail.injected': 'The model sees',
+  'rules.detail.description': 'Description',
+  'rules.detail.activation': 'Scope',
+  'rules.detail.path': 'Path',
+  'rules.detail.size': 'Size',
+  'rules.detail.duplicate': 'Duplicate',
+  'rules.detail.enabled': 'Active in this workspace',
+  'rules.detail.problem': 'Problem',
+  'rules.detail.shadowed': 'Shadowed by',
+  'rules.detail.frontmatter': 'Frontmatter',
+  'rules.detail.body': 'Rule body',
+  'rules.detail.bodyEmpty': 'This rule file has no body.',
+  'rules.loadFailed': 'Failed to read the rule: {error}',
+  'rules.empty': 'This workspace has no rules yet',
+  'rules.emptyFiltered': 'No rules match the filters',
+  'rules.clearFilters': 'Clear filters',
+  'rules.budget': 'Injection budget {used} / {budget}',
+  'rules.budgetHint': 'Total body bytes of the rules in scope against the ceiling of one injection; what exceeds it is omitted or truncated when injecting.',
+  'rules.injectionOff': 'Rules cannot be injected in this composition: {notes}',
+  'rules.loaderOff': 'The on-demand loader tool rules_load is not registered (no tools service, registration failed, or the rules module is switched off), so the model cannot load smart or manual rules itself. {notes}',
+  'rules.warningsTitle': 'Notices while reading rules',
+  'rules.dialogNew': 'New rule',
+  'rules.dialogEdit': 'Edit rule',
+  'rules.fieldName': 'Name',
+  'rules.fieldNameHint': 'Lowercase letters, digits and hyphens; also the file name and the @rule:<name> key',
+  'rules.fieldMode': 'Applies',
+  'rules.fieldDescription': 'Description',
+  'rules.fieldDescriptionHint': 'For a smart rule this is the only thing the model judges relevance by, so say when it applies',
+  'rules.descriptionRequired': 'A smart rule needs a description',
+  'rules.nameTaken': 'A rule of this name already exists in this layer',
+  'rules.globalModeHint': 'Global rules always apply (their frontmatter is ignored).',
+  'rules.advanced': 'Edit frontmatter directly',
+  'rules.fieldFrontmatter': 'Frontmatter text',
+  'rules.fieldFrontmatterHint': 'Write only what is between the two --- fences. A hand-edited alwaysApply must be true or false; otherwise saving fails and returns here.',
+  'rules.alwaysApplyInvalid': 'alwaysApply must be true or false',
+  'rules.frontmatterNameMismatch': 'The frontmatter name must match the rule name',
+  'rules.fieldScope': 'Save to',
+  'rules.scopeProject': 'Workspace',
+  'rules.scopeGlobal': 'Global',
+  'rules.scopeProjectHint': 'Writes <workspace>/.dsh/rules/{file}; it applies only to sessions in this workspace.',
+  'rules.scopeGlobalHint': 'Writes {file} in the global rules directory; it always applies to every session.',
+  'rules.fieldBody': 'Rule body',
+  'rules.fieldBodyHint': 'Markdown; an always-applied rule enters the model context in full',
+  'rules.bodyTooLarge': 'The body exceeds the size limit',
+  'rules.delete.title': 'Delete rule',
+  'rules.delete.confirm': 'Delete the rule "{name}"?',
+  'rules.delete.trash': 'The file moves into .trash beside it ({path}); it is not destroyed.',
+  'rules.saved': 'Rule saved',
+  'rules.deleted': 'Rule moved to .trash',
+  'rules.action.enableGlobal': 'Enable this rule globally',
+  'rules.action.disableGlobal': 'Disable this rule globally',
+  'rules.action.enableWorkspace': 'Enable it in this workspace only',
+  'rules.action.disableWorkspace': 'Disable it in this workspace only',
+  'rules.disclaimer.scope': 'Rules on the chain from the session directory to the repository root are always in scope; rules elsewhere enter scope only after a file under them is mentioned or read, written or edited.',
+  'rules.disclaimer.mention': 'Smart and manual rules can be mentioned as @rule:<name>; a smart rule is also loaded by the model with the rules_load tool when relevant.',
+  'rules.disclaimer.notSystem': 'Rule text is appended as one user-role system-reminder; it is never written into the system prompt.',
+  'modules.rules': 'Rule management',
+  'modules.rulesHint': 'Manage global and folder rules: an always-applied rule is injected in full, while smart and manual rules are loaded on demand.',
+  'modules.rulesEmpty': 'No rules yet',
 
 }
 

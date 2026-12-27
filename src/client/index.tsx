@@ -16,6 +16,8 @@ import { SkillManagerPage } from './page.js'
 import { ModuleSettingsPage } from './components/module-settings.js'
 import { createMcpApi } from './mcp-api.js'
 import { requestPanelTab } from './panel-nav.js'
+import { createRulesApi } from './rules-api.js'
+import { registerRuleMentionSource } from './rules-mention.js'
 
 /** Stable id shared by the sidebar row and the main-slot page. */
 const PANEL_ID = 'skill-manager'
@@ -93,6 +95,7 @@ function safeEffect(ctx: ClientContext, body: () => () => void, label: string): 
 export function apply(ctx: ClientContext): void {
   const api = createApi()
   const mcpApi = createMcpApi()
+  const rulesApi = createRulesApi()
 
   safeEffect(
     ctx,
@@ -137,6 +140,7 @@ export function apply(ctx: ClientContext): void {
       <ModuleSettingsPage
         api={api}
         mcpApi={mcpApi}
+        rulesApi={rulesApi}
         tt={tt}
         onOpenPanel={(tab) => {
           requestPanelTab(tab)
@@ -150,6 +154,16 @@ export function apply(ctx: ClientContext): void {
     ctx,
     () => {
       const disposers: Array<() => void> = []
+
+      // The `@rule` mention source. It is registered defensively: a shell
+      // without the input-trigger service simply has no mention menu, and that
+      // must never take the rest of the plugin's seats down with it.
+      try {
+        const dispose = registerRuleMentionSource(ctx, rulesApi)
+        if (typeof dispose === 'function') disposers.push(dispose)
+      } catch {
+        // A missing or rejecting service costs the mention menu, nothing else.
+      }
 
       try {
         disposers.push(
