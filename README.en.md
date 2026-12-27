@@ -266,9 +266,10 @@ stopped without uninstalling the whole plugin:
 | MCP management | `modules.mcp` | MCP routes answer 403; the runtime stops mounting custom servers |
 | Subagent preset management | `modules.agents` | Agent routes answer 403; the model catalog and `delegate_agent` pause |
 | Skill management | `modules.skills` | Skill routes answer 403; the override provider serves no candidates |
+| Rule management | `modules.rules` | Rule routes answer 403; no rule is injected and the `rules_load` tool is unregistered |
 
-All three switches default to on. Turning one off only stops that module; saved
-MCP definitions, agent cards and skill configuration are kept. Each row carries a
+All four switches default to on. Turning one off only stops that module; saved
+MCP definitions, agent cards, skill configuration and rule files are kept. Each row carries a
 status pill, a compact live list (name / description / enablement) and a
 **Manage** button that opens the matching tab of the main panel. The same module
 switches also appear in the original settings dialog, and the settings route
@@ -304,6 +305,82 @@ by their own Host rows and are not listed here.
   accepted; any other `${...}` is refused, and there is no escape syntax, so
   literal values should avoid `${...}`.
 
+## Rules
+
+Rules are behavioural constraints written for the model. Global rules come from
+`~/.dsh/rules/*.md` (the directory can be overridden with the `rulesHome` config
+or `DSH_RULES_HOME`), folder rules from each directory's `.dsh/rules/**/*.md`
+(up to three nested levels) and from the compatible single files `RULES.md` and
+`.dshrules`.
+
+**Rules reach the model only through `system-reminder` and never through the
+system prompt.** What a step admits is one extra user-role message appended to
+the user batch, holding a single `<system-reminder>` frame: one sentence of
+guidance (more specific rules take precedence, and none of them override system,
+developer or direct user instructions), then one `Rules from: <path>` section per
+rule. A `</system-reminder>` inside a body is escaped, so a rule file cannot
+forge the frame boundary.
+
+### The three ways a rule applies
+
+| Rule | Condition | What the model sees |
+| --- | --- | --- |
+| Global | always | the whole body |
+| Folder · always | `alwaysApply: true`, or no frontmatter | the whole body |
+| Folder · smart | `alwaysApply: false` plus `description` | name and description only; the body is loaded with the `rules_load` tool when relevant |
+| Folder · manual | `alwaysApply: false` and no `description` | nothing until `@rule:<name>` is mentioned or the tool loads it |
+
+An `alwaysApply` that is present but not `true`/`false` causes the rule to be
+**dropped** (not injected, not announced, not addressable by `@rule:`) with a
+notice naming the file and the reason. An imported invalid file stays in the
+list tagged "Invalid" and recovers once fixed in the editor. Saving is the other
+way round: the mode buttons sync `alwaysApply` and `description` automatically,
+while a hand-edited frontmatter with an invalid `alwaysApply` is refused by the
+host with a 400 warning and the dialog stays open — nothing half-written lands
+on disk.
+
+### Name collisions and priority
+
+Names are decided per **directory layer**: the global directory is one layer,
+each directory that owns `.dsh/rules` is one layer (the single files `RULES.md`
+and `.dshrules` belong to their directory's layer). Creating a same-name rule in
+one layer is refused (blocked by the form and by the host with 409); if a layer
+already holds duplicate files (for example from an import), every file stays
+listed and warned about, and the first in load order applies. Across layers a
+duplicate is ordinary priority: the more specific layer wins, a project rule
+beats a global one, and the shadowed file stays listed tagged "Shadowed".
+Injection, `@rule:<name>` and `rules_load` all resolve to the winner only.
+
+### Scope
+
+- Every level on the chain from the session directory up to the git root is in
+  scope from the start.
+- Rules of any other subdirectory enter scope only after a file under it is
+  mentioned in a prompt or read, written or edited: a monorepo's module rules
+  must not leak into an unrelated module's session.
+
+Load order is global, then the repository root, then each level down to the
+session directory, so "more specific rules take precedence" is the order of the
+text rather than a sentence the model has to interpret. One injection is capped
+at 32K bytes by default (`rulesBudgetBytes`): past that the broadest rules are
+dropped first and the most specific one is truncated, and the frame says what it
+omitted and truncated.
+
+### Deltas and manual trigger
+
+A rule enters the conversation once; afterwards it is sent again only when its
+content changed (the frame says the file changed) or the file disappeared (the
+frame retires it). Typing `@` in the composer offers rule candidates; picking
+one inserts `@rule:<name>`, and that step carries the rule's full body. The
+panel's **Rules** tab mirrors the MCP, Agents and Skills tabs: the same header,
+search, scope/status filters, collapsible groups (with a "+" to add in that
+layer), the same status pill and four-cell enablement split, restore question
+and remembered view; plus a mode filter and an injection-budget bar. Enablement
+has two layers: the global switch writes `disabled: true` into the rule file,
+and the workspace layer uses a `rule:<name>` key in the shared `overrides.json`,
+like the other three modules. A disabled rule is not injected, announced or
+mentionable; one already in the conversation is retired on the next step.
+
 ## Configuration
 
 The bundle row accepts the usual optional config:
@@ -315,6 +392,8 @@ The bundle row accepts the usual optional config:
     dshHome: ~/.dsh          # where the global skill root and overrides live
     agentsHome: ~/.agents    # the agents-style global root
     customSkillDirs: []      # extra roots, ranked 300
+    rulesHome: ~/.dsh/rules  # the global rules directory
+    rulesBudgetBytes: 32768  # ceiling on one injected rule frame
     enabled: true            # set false to mount nothing
 ```
 

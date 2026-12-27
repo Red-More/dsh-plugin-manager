@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { AgentsPayload } from '../../shared/agent-types.js'
 import type { McpListPayload } from '../../shared/mcp-types.js'
+import type { RulesPayload } from '../../shared/rules-types.js'
 import {
   MODULE_IDS,
   mergeSettings,
@@ -31,6 +32,7 @@ import type { ListPayload } from '../../shared/types.js'
 import type { Api } from '../api.js'
 import type { Translate } from '../hooks.js'
 import type { McpApi } from '../mcp-api.js'
+import type { RulesApi } from '../rules-api.js'
 import { CSS } from '../styles.js'
 
 /** One item shown in a module's compact list. */
@@ -60,13 +62,14 @@ export interface ModuleSettingsViewProps {
   readonly tt: Translate
   readonly onToggle: (id: ModuleId, enabled: boolean) => void
   /** Open the full plugin panel on a given top tab. */
-  readonly onOpenPanel?: ((tab: 'mcp' | 'skills' | 'agents') => void) | undefined
+  readonly onOpenPanel?: ((tab: 'mcp' | 'skills' | 'agents' | 'rules') => void) | undefined
 }
 
 /** The copy for one module. */
 function moduleCopy(id: ModuleId, tt: Translate): { title: string; hint: string } {
   if (id === 'mcp') return { title: tt('modules.mcp'), hint: tt('modules.mcpHint') }
   if (id === 'agents') return { title: tt('modules.agents'), hint: tt('modules.agentsHint') }
+  if (id === 'rules') return { title: tt('modules.rules'), hint: tt('modules.rulesHint') }
   return { title: tt('modules.skills'), hint: tt('modules.skillsHint') }
 }
 
@@ -74,6 +77,7 @@ function moduleCopy(id: ModuleId, tt: Translate): { title: string; hint: string 
 function emptyCopy(id: ModuleId, tt: Translate): string {
   if (id === 'mcp') return tt('modules.mcpEmpty')
   if (id === 'agents') return tt('modules.agentsEmpty')
+  if (id === 'rules') return tt('modules.rulesEmpty')
   return tt('modules.skillsEmpty')
 }
 
@@ -110,6 +114,19 @@ export function entriesFromAgents(payload: AgentsPayload): ModuleEntry[] {
       name: card.name,
       description: card.description,
       enabled: card.effectiveEnabled ?? card.globalEnabled ?? !card.disabled,
+    }))
+}
+
+/** Build the compact rule list from a rules payload. */
+export function entriesFromRules(payload: RulesPayload): ModuleEntry[] {
+  return payload.rules
+    .filter((row) => row.shadowedBy === null)
+    .map((row) => ({
+      key: row.path,
+      name: row.name,
+      description: row.description === '' ? row.displayPath : row.description,
+      // 规则现在和其余三个模块一样有两级启停：状态列报告生效值，而不是模式。
+      enabled: row.effectiveEnabled,
     }))
 }
 
@@ -217,11 +234,12 @@ export function ModuleSettingsView(props: ModuleSettingsViewProps): ReactNode {
 export interface ModuleSettingsPageProps {
   readonly api: Api
   readonly mcpApi: McpApi
+  readonly rulesApi?: RulesApi | undefined
   readonly tt: Translate
   /** The workspace the lists should be read for; undefined means the host default. */
   readonly workspace?: string | undefined
   /** Open the full plugin panel on a given top tab. */
-  readonly onOpenPanel?: ((tab: 'mcp' | 'skills' | 'agents') => void) | undefined
+  readonly onOpenPanel?: ((tab: 'mcp' | 'skills' | 'agents' | 'rules') => void) | undefined
 }
 
 /**
@@ -232,7 +250,7 @@ export interface ModuleSettingsPageProps {
  *
  * @param props - the clients, copy and host wiring.
  */
-export function ModuleSettingsPage({ api, mcpApi, tt, workspace, onOpenPanel }: ModuleSettingsPageProps): ReactNode {
+export function ModuleSettingsPage({ api, mcpApi, rulesApi, tt, workspace, onOpenPanel }: ModuleSettingsPageProps): ReactNode {
   const [settings, setSettings] = useState<Settings | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
   const [busy, setBusy] = useState<ModuleId | null>(null)
@@ -240,6 +258,7 @@ export function ModuleSettingsPage({ api, mcpApi, tt, workspace, onOpenPanel }: 
     mcp: EMPTY_MODULE_LIST,
     agents: EMPTY_MODULE_LIST,
     skills: EMPTY_MODULE_LIST,
+    rules: EMPTY_MODULE_LIST,
   })
 
   useEffect(() => {
@@ -279,11 +298,14 @@ export function ModuleSettingsPage({ api, mcpApi, tt, workspace, onOpenPanel }: 
         api.list(workspace).then((payload) => done(entriesFromSkills(payload))).catch(fail)
       } else if (id === 'mcp') {
         mcpApi.list(workspace).then((payload) => done(entriesFromMcp(payload))).catch(fail)
+      } else if (id === 'rules') {
+        if (rulesApi === undefined) done([])
+        else rulesApi.list(workspace).then((payload) => done(entriesFromRules(payload))).catch(fail)
       } else {
         api.agents(workspace).then((payload) => done(entriesFromAgents(payload))).catch(fail)
       }
     },
-    [api, mcpApi, workspace],
+    [api, mcpApi, rulesApi, workspace],
   )
 
   /** Load a module's list whenever its switch is on (or settings arrived). */
@@ -299,7 +321,7 @@ export function ModuleSettingsPage({ api, mcpApi, tt, workspace, onOpenPanel }: 
       if (settings === undefined) return
       const previous = settings
       const patch: SettingsPatch = {
-        modules: id === 'mcp' ? { mcp: enabled } : id === 'agents' ? { agents: enabled } : { skills: enabled },
+        modules: { [id]: enabled },
       }
       setSettings(mergeSettings(settings, patch))
       setBusy(id)

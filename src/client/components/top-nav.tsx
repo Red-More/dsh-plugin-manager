@@ -19,6 +19,7 @@ export const TOP_TABS: ReadonlyArray<{ readonly id: TopTab; readonly labelKey: M
   { id: 'mcp', labelKey: 'tab.mcp' },
   { id: 'skills', labelKey: 'tab.skills' },
   { id: 'agents', labelKey: 'tab.agents' },
+  { id: 'rules', labelKey: 'tab.rules' },
 ]
 
 /** Props for the segmented control. */
@@ -56,14 +57,18 @@ export function TopNav({ active, tt, onChange, disabled }: TopNavProps): ReactNo
 
 /** Props for the explanatory state of a tab with no content yet. */
 export interface TabPlaceholderProps {
-  readonly tab: Exclude<TopTab, 'skills'>
+  readonly tab: Exclude<TopTab, 'skills' | 'rules'>
   readonly tt: Translate
 }
 
 /** Render the explanatory state for a tab with no content yet. */
 export function TabPlaceholder({ tab, tt }: TabPlaceholderProps): ReactNode {
   const titleKey: MessageKey =
-    tab === 'extensions' ? 'tab.empty.extensions' : tab === 'mcp' ? 'tab.empty.mcp' : 'tab.empty.agents'
+    tab === 'extensions'
+      ? 'tab.empty.extensions'
+      : tab === 'mcp'
+        ? 'tab.empty.mcp'
+        : 'tab.empty.agents'
   return (
     <div className="dsm-empty dsm-emptyPanel">
       <span className="dsm-emptyTitle">{tt(titleKey)}</span>

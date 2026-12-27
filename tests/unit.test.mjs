@@ -1243,6 +1243,7 @@ test('every declared route is mounted', async () => {
   const { createRoutes } = await import('../src/host/routes/index.js')
   const { createMcpRoutes } = await import('../src/host/mcp/routes.js')
   const { createAgentRoutes } = await import('../src/host/agents/routes.js')
+  const { createRuleRoutes } = await import('../src/host/rules/routes.js')
   const { ROUTES } = await import('../src/shared/constants.js')
 
   // Handlers are closures; only the table matters here.
@@ -1293,7 +1294,24 @@ test('every declared route is mounted', async () => {
     warn: () => {},
   })
 
-  const mounted = new Set([...routes, ...mcpRoutes, ...agentRoutes].map((entry) => entry.path))
+  // The rules module likewise: a rule write never touches a skill, a server or a card.
+  const ruleRoutes = createRuleRoutes({
+    read: async () => ({ rules: [], warnings: [], projectRoot: null, cwd: '/work/app' }),
+    defaultWorkspace: () => '/work/app',
+    globalDir: '/nonexistent-rules',
+    storeFor: () => ({
+      save: async () => ({ name: 'x', path: '/x', displayPath: 'x.md' }),
+      remove: async () => ({ name: 'x', trashed: '/x' }),
+      setGlobal: async () => ({ name: 'x', path: '/x', enabled: true }),
+    }),
+    injectionReady: () => true,
+    injectionNotes: () => [],
+    loaderReady: () => true,
+    loaderNotes: () => [],
+    warn: () => {},
+  })
+
+  const mounted = new Set([...routes, ...mcpRoutes, ...agentRoutes, ...ruleRoutes].map((entry) => entry.path))
   for (const path of Object.values(ROUTES)) assert.ok(mounted.has(path), `missing route ${path}`)
 })
 

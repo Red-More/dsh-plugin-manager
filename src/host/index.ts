@@ -17,6 +17,7 @@ import {
   mcpOverrideKey,
 } from '../shared/mcp-constants.js'
 import { OVERRIDE_FILE_NAME, SETTINGS_FILE_NAME, STATE_DIR_NAME } from '../shared/constants.js'
+import { RULES_DIR_NAME, ruleOverrideKey } from '../shared/rules-constants.js'
 import type { McpServerRecord } from '../shared/mcp-types.js'
 import type { ProvidedRow } from './scan/merge.js'
 import { parseFrontmatter } from './frontmatter/index.js'
@@ -32,6 +33,7 @@ import {
   getWorkingDirectory,
   optionalService,
   type HostContext,
+  type RuleAgentLike,
 } from './cordis.js'
 import { createCleanup } from './cleanup.js'
 import { createLifecycle } from './lifecycle.js'
@@ -54,6 +56,13 @@ import {
 } from './agents/index.js'
 import { getSystemPrompt } from './cordis.js'
 import { createRoutes } from './routes/index.js'
+import {
+  createRuleInjector,
+  createRuleRoutes,
+  createRuleStore,
+  createRulesLoadTool,
+  readRules,
+} from './rules/index.js'
 import { resolveRoots } from './scan/index.js'
 import { OverrideStore, canonicalWorkspaceRootSync, normalizeWorkspaceRoot } from './store/override-store.js'
 import { SettingsStore } from './store/settings-store.js'
@@ -84,6 +93,10 @@ export interface Config {
   readonly delegateMaxDepth?: number
   /** The Claude Code home the `.claude/agents` roots read. Defaults to `~/.claude`. */
   readonly claudeHome?: string
+  /** The global rules directory. Defaults to `<dshHome>/rules`. */
+  readonly rulesHome?: string
+  /** Ceiling on one injected rule frame, in UTF-8 bytes. */
+  readonly rulesBudgetBytes?: number
 }
 
 /** Resolve a home directory with an environment fallback. */
@@ -140,7 +153,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
    * bundle. The configuration is default-on, so a missing settings document
    * keeps every module working.
    */
-  const moduleOn = (id: 'mcp' | 'agents' | 'skills'): boolean => settingsStore.get().modules[id] !== false
+  const moduleOn = (id: 'mcp' | 'agents' | 'skills' | 'rules'): boolean => settingsStore.get().modules[id] !== false
 
   // Every module toggle change is broadcast so the panel and the MCP runtime
   // can react later, and switching MCP off must unmount what it started.
@@ -802,6 +815,271 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     }
   }
 
+  // ------------------------------------------------------------------- rules
+  /**
+   * The global rules directory.
+   *
+   * It sits beside the skill and agent homes so a user who overrides `dshHome`
+   * gets their rules from the same place as everything else this plugin reads.
+   */
+  const rulesHome = config.rulesHome !== undefined && config.rulesHome !== ''
+    ? path.resolve(config.rulesHome)
+    : process.env['DSH_RULES_HOME'] !== undefined && process.env['DSH_RULES_HOME'] !== ''
+      ? path.resolve(process.env['DSH_RULES_HOME'])
+      : path.join(dshHome, RULES_DIR_NAME)
+
+  /**
+   * The directory one agent works in.
+   *
+   * The working-directory service is authoritative; the session header is only a
+   * fallback for a composition that has no such service, because a header
+   * records where a session started, not where it works now.
+   */
+  const cwdOfAgent = (agent: unknown): string => {
+    if (typeof agent !== 'object' || agent === null) return defaultWorkspace()
+    const session = (agent as RuleAgentLike).session
+    const fromService = session === undefined ? null : workspaceOfSession(session)
+    if (fromService !== null && fromService !== '') return fromService
+    const header = session?.header?.cwd
+    return typeof header === 'string' && header !== '' ? header : defaultWorkspace()
+  }
+
+  const ruleInjector = createRuleInjector({
+    globalDir: rulesHome,
+    cwdOf: cwdOfAgent,
+    enabled: () => moduleOn('rules'),
+    overrideOf: (workspaceRoot, name) => store.get(workspaceRoot, ruleOverrideKey(name)),
+    paused: (workspaceRoot) => lifecycle.isPaused(canonicalWorkspaceRootSync(workspaceRoot)),
+    ...(config.rulesBudgetBytes === undefined ? {} : { budgetBytes: config.rulesBudgetBytes }),
+    warn,
+  })
+
+  /**
+   * Why injection is off, if it is.
+   *
+   * A user whose rules silently do nothing has no other way to tell "this
+   * composition cannot inject" from "the rules are empty", and the two need
+   * different fixes.
+   */
+  const injectionNotes = new Set<string>()
+
+  /**
+   * Why the loader tool is off, if it is.
+   *
+   * Kept apart from {@link injectionNotes} because the two answer different
+   * questions: always-applied rules reach the model without the tool, so a
+   * missing tool must never make the panel claim that no rule is injected.
+   */
+  const toolNotes = new Set<string>()
+
+  /** Whether the pre-step listener is actually subscribed. */
+  let ruleInjectionReady = false
+
+  ctx.effect(() => {
+    const listeners: Array<() => void> = []
+    const subscribe = (
+      event: string,
+      listener: (...args: unknown[]) => void,
+      options?: { prepend?: boolean },
+    ): void => {
+      try {
+        const off = ctx.on?.(event, listener, options)
+        if (typeof off === 'function') listeners.push(off)
+      } catch (error) {
+        warn(`skill-manager: cannot subscribe to '${event}': ${messageOf(error)}`)
+        injectionNotes.add(`cannot subscribe to '${event}': ${messageOf(error)}`)
+      }
+    }
+
+    // This listener only appends a message to the batch a step admits, so it
+    // never has to run before another one to be correct: the frame is added
+    // after the loop's own decision, and every other waterfall listener sees the
+    // same batch it would have seen anyway.
+    subscribe('agent/pre-step', (...args: unknown[]) => {
+      const payload = args[0] as Parameters<typeof ruleInjector.preStep>[0] | undefined
+      const next = args[1]
+      // A waterfall listener that returns without calling `next()` ends the
+      // chain, so an unexpected payload shape must still delegate.
+      if (payload === undefined || typeof next !== 'function') {
+        return typeof next === 'function' ? (next as () => Promise<unknown>)() : undefined
+      }
+      return ruleInjector.preStep(payload, next as () => Promise<never>)
+    })
+    subscribe('tools/result', (...args: unknown[]) => {
+      const exec = args[0] as Parameters<typeof ruleInjector.toolResult>[0] | undefined
+      const result = args[1] as { readonly isError?: boolean } | undefined
+      if (exec === undefined || result === undefined) return
+      ruleInjector.toolResult(exec, result)
+    })
+    subscribe('agent/disposed', (...args: unknown[]) => {
+      const payload = args[0] as { readonly agent?: unknown } | undefined
+      if (typeof payload?.agent === 'object' && payload.agent !== null) ruleInjector.forget(payload.agent)
+    })
+
+    // Only the step listener decides whether rules reach the model; the other
+    // two merely refine what is in scope.
+    ruleInjectionReady = ctx.on !== undefined && listeners.length > 0
+    if (!ruleInjectionReady) {
+      injectionNotes.add('this host context cannot subscribe to `agent/pre-step`, so rules are never injected')
+    }
+
+    return () => {
+      ruleInjectionReady = false
+      for (const off of listeners.splice(0)) off()
+    }
+  }, 'skill-manager: rule injection')
+
+  /** Flipped once the loader tool is registered, so the panel can say so. */
+  let rulesToolReady = false
+
+  /**
+   * The `tools` service that will own the loader tool, when it is mounted.
+   *
+   * The module switch can change after registration, so the tool is registered
+   * and disposed with the switch rather than only with the plugin.
+   */
+  let ruleToolService: { register(tool: unknown): () => void } | undefined
+  let disposeRuleTool: (() => void) | undefined
+
+  /** Drop the registered loader tool, if any. */
+  const dropRuleTool = (): void => {
+    const dispose = disposeRuleTool
+    disposeRuleTool = undefined
+    rulesToolReady = false
+    if (dispose === undefined) return
+    try {
+      dispose()
+    } catch (error) {
+      warn(`skill-manager: rule loader tool dispose failed: ${messageOf(error)}`)
+    }
+  }
+
+  /** Bring the loader tool in line with the module switch and the `tools` service. */
+  const syncRuleTool = (): void => {
+    if (ruleToolService === undefined) return
+    if (!moduleOn('rules')) {
+      dropRuleTool()
+      return
+    }
+    if (disposeRuleTool !== undefined) return
+    const definition = createRulesLoadTool({
+      loadFor: (agent, name) => ruleInjector.loadFor(agent, name),
+      markLoaded: (agent, name) => ruleInjector.markLoaded(agent, name),
+      availableFor: (agent) => ruleInjector.availableFor(agent),
+      enabled: () => moduleOn('rules'),
+    })
+    try {
+      const dispose = ruleToolService.register(definition)
+      disposeRuleTool = dispose
+      rulesToolReady = true
+      toolNotes.clear()
+    } catch (error) {
+      toolNotes.add(`the rule loader tool failed to register: ${messageOf(error)}`)
+      warn(`skill-manager: rule loader tool registration failed: ${messageOf(error)}`)
+    }
+  }
+
+  /** The loader tool, which waits for `tools` because that service may activate later. */
+  const ruleToolInject = ctx.inject
+  if (ruleToolInject === undefined) {
+    toolNotes.add('this host context has no `inject`, so the rule loader tool cannot wait for its services')
+  } else {
+    try {
+      ruleToolInject.call(ctx, ['tools'], (child: HostContext) => {
+        const tools = optionalService<{ register(tool: unknown): () => void }>(
+          child,
+          'tools',
+          (service) => typeof (service as { register?: unknown }).register === 'function',
+        )
+        if (tools === undefined) {
+          toolNotes.add('no `tools` service is mounted, so the model cannot load a smart or manual rule on demand')
+          return
+        }
+        ruleToolService = tools
+        child.effect(
+          () => {
+            syncRuleTool()
+            return () => {
+              ruleToolService = undefined
+              dropRuleTool()
+            }
+          },
+          'skill-manager: rule loader tool',
+        )
+      })
+    } catch (error) {
+      toolNotes.add(`the rule loader tool could not be wired: ${messageOf(error)}`)
+      warn(`skill-manager: rule loader tool unavailable: ${messageOf(error)}`)
+    }
+  }
+
+  // Settings changes emit `skills/change`; the module switch must take the
+  // loader tool with it (and bring it back when switched on again).
+  ctx.effect(() => {
+    if (typeof ctx.on !== 'function') return () => undefined
+    try {
+      const off = ctx.on('skills/change', () => {
+        syncRuleTool()
+      })
+      return () => {
+        if (typeof off === 'function') off()
+      }
+    } catch (error) {
+      warn(`skill-manager: cannot subscribe to 'skills/change' for the rule loader tool: ${messageOf(error)}`)
+      return () => undefined
+    }
+  }, 'skill-manager: rule loader tool module switch')
+
+  /** The rules in scope for one directory, read the way the model sees them. */
+  const readRulesFor = (workspaceRoot: string, touchedPaths?: readonly string[]) =>
+    readRules({
+      globalDir: rulesHome,
+      cwd: workspaceRoot,
+      ...(touchedPaths === undefined ? {} : { touchedPaths }),
+      overrideOf: (name) => store.get(workspaceRoot, ruleOverrideKey(name)),
+      paused: lifecycle.isPaused(canonicalWorkspaceRootSync(workspaceRoot)),
+    })
+
+  /**
+   * The directory one session works in, by session id.
+   *
+   * The mention menu asks for the rules of its own session, which is not
+   * necessarily the workspace the panel is showing.
+   */
+  const cwdOfSessionId = (sessionId: string): string | null => {
+    const agents = getAgents(ctx)
+    if (agents === undefined) return null
+    try {
+      const agent = agents.get(sessionId)
+      return agent?.session === undefined ? null : cwdOfAgent(agent)
+    } catch {
+      return null
+    }
+  }
+
+  const ruleRoutes = createRuleRoutes({
+    read: readRulesFor,
+    defaultWorkspace,
+    cwdOfSession: cwdOfSessionId,
+    globalDir: rulesHome,
+    overrides: store,
+    lifecycle,
+    storeFor: (workspaceRoot) =>
+      createRuleStore({
+        globalDir: rulesHome,
+        workspaceRoot,
+        read: async () => (await readRulesFor(workspaceRoot)).rules,
+        readLayer: async (scopeDir) => (await readRulesFor(workspaceRoot, [scopeDir])).rules,
+      }),
+    enabled: () => moduleOn('rules'),
+    injectionReady: () => ruleInjectionReady,
+    injectionNotes: () => [...injectionNotes],
+    loaderReady: () => rulesToolReady,
+    loaderNotes: () => [...toolNotes],
+    ...(config.rulesBudgetBytes === undefined ? {} : { budgetBytes: config.rulesBudgetBytes }),
+    warn,
+  })
+
   ctx.effect(() => {
     const routes = createRoutes({
       catalog,
@@ -857,7 +1135,9 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       enabled: () => moduleOn('agents'),
     })
 
-    const disposers = [...routes, ...mcpRoutes, ...agentRoutes].map((route) => ctx.webServer.register(route))
+    const disposers = [...routes, ...mcpRoutes, ...agentRoutes, ...ruleRoutes].map((route) =>
+      ctx.webServer.register(route),
+    )
     return () => {
       for (const dispose of disposers.splice(0)) dispose()
     }

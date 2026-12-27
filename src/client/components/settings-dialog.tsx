@@ -229,7 +229,13 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
   const { settings, busy, error, tt } = props
   const copy = RULE_COPY[settings.workspaceRule]
   const moduleTitle = (id: ModuleId): MessageKey =>
-    id === 'mcp' ? 'modules.mcp' : id === 'agents' ? 'modules.agents' : 'modules.skills'
+    id === 'mcp'
+      ? 'modules.mcp'
+      : id === 'agents'
+        ? 'modules.agents'
+        : id === 'rules'
+          ? 'modules.rules'
+          : 'modules.skills'
 
   return (
     <>
@@ -353,7 +359,7 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
       <section className="dsm-settingsSection">
         <h4 className="dsm-settingsTitle">{tt('modules.section')}</h4>
         <p className="dsm-hint">{tt('modules.hint')}</p>
-        {(['mcp', 'agents', 'skills'] as const).map((id) => {
+        {(['mcp', 'agents', 'skills', 'rules'] as const).map((id) => {
           const on = settings.modules?.[id] !== false
           return (
             <div key={id} className="dsm-moduleRow">
@@ -365,11 +371,7 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
                 data-active={on ? 'true' : undefined}
                 aria-pressed={on}
                 disabled={busy}
-                onClick={() =>
-                  props.onChange({
-                    modules: id === 'mcp' ? { mcp: true } : id === 'agents' ? { agents: true } : { skills: true },
-                  })
-                }
+                onClick={() => props.onChange({ modules: { [id]: true } })}
               >
                 {tt('modules.enabled')}
               </button>
@@ -379,11 +381,7 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
                 data-active={on ? undefined : 'true'}
                 aria-pressed={!on}
                 disabled={busy}
-                onClick={() =>
-                  props.onChange({
-                    modules: id === 'mcp' ? { mcp: false } : id === 'agents' ? { agents: false } : { skills: false },
-                  })
-                }
+                onClick={() => props.onChange({ modules: { [id]: false } })}
               >
                 {tt('modules.disabled')}
               </button>
