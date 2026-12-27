@@ -130,86 +130,10 @@ export interface LoaderService {
   entries(): Iterable<LoaderEntryLike>
 }
 
-/** One row from the configuration editor's `configuration()` read. */
-export interface ConfigEditorRowLike {
-  readonly entry: LoaderEntryLike
-}
-
-/** The configuration editor (`ctx.configEditor`), read for profile rows. */
-export interface ConfigEditorService {
-  configuration(): readonly ConfigEditorRowLike[]
-}
-
-/** One mounted MCP server instance, as the client host hands it back. */
-export interface McpServerInstanceLike {
-  readonly ready: Promise<unknown>
-  dispose(): Promise<unknown>
-}
-
-/**
- * The MCP client host (`ctx.mcpClientHost`).
- *
- * It is a process-wide singleton owned by the official MCP row, so this plugin
- * reuses it rather than creating one: a second host would collide on the
- * `serverName` namespace, which is global. `validate` refuses a config an instance
- * would refuse at startup, which is what makes a bad definition a reported row
- * error instead of a thrown mount.
- */
-export interface McpClientHostService {
-  validate(input: unknown, path: readonly string[]): unknown
-  mount(config: unknown): McpServerInstanceLike
-  probe(config: unknown, options?: Record<string, unknown>): Promise<unknown>
-}
-
-/** One server view from the official MCP manager (`ctx.mcpManager.list()`). */
-export interface McpManagedServerViewLike {
-  readonly name: string
-  readonly configured?: boolean | undefined
-  readonly status?: unknown
-}
-
-/**
- * The official MCP manager (`ctx.mcpManager`).
- *
- * This plugin does not mount through it; it only reads the manager's live
- * status for servers the user configured in the official plugin, so the MCP
- * tab can report the same connection state the official Connectors page does.
- */
-export interface McpManagerService {
-  list(): readonly McpManagedServerViewLike[]
-}
-
-/** One tool the registry can list. */
-export interface ToolEntryLike {
-  readonly name: string
-}
-
-/**
- * The tool registry (`ctx.tools`).
- *
- * `getAll` without a scope lists the global layer, which is where a mounted MCP
- * server registers. `restrict` is only legal on a scoped context (an agent), and
- * is what makes the workspace layer a real visibility boundary rather than a call
- * -time refusal.
- */
-export interface ToolsService {
-  getAll(scope?: object): readonly ToolEntryLike[]
-  /** Register one tool in this context's scope; absence means no tool registration. */
-  register?(tool: unknown): () => void
-  restrict?(filter: { readonly allow?: readonly string[]; readonly deny?: readonly string[] }): () => void
-  guard?(
-    guard: (exec: {
-      readonly name: string
-      readonly agent?: { readonly id: unknown } | undefined
-    }) => string | undefined,
-  ): () => void
-}
-
-/** One live agent, narrowed to what the MCP runtime reads. */
+/** One live agent, narrowed to what this plugin reads. */
 export interface AgentLike {
   readonly id: unknown
   readonly session?: { readonly header?: { readonly cwd?: string } | undefined } | undefined
-  readonly ctx?: { readonly tools?: ToolsService | undefined } | undefined
 }
 
 /** The agent service (`ctx.agents`). */
@@ -273,13 +197,6 @@ export function getLoader(context: HostContext): LoaderService | undefined {
   return undefined
 }
 
-/** Read the configuration editor when it is mounted. */
-export function getConfigEditor(context: HostContext): ConfigEditorService | undefined {
-  return optionalService<ConfigEditorService>(context, 'configEditor', (service) => {
-    return typeof (service as Partial<ConfigEditorService>).configuration === 'function'
-  })
-}
-
 /** Look one optional service up, tolerating a composition that lacks it. */
 export function optionalService<T>(context: HostContext, name: string, probe: (value: object) => boolean): T | undefined {
   try {
@@ -329,28 +246,6 @@ export function getSystemPrompt(context: HostContext): SystemPromptService | und
   return optionalService<SystemPromptService>(context, 'systemPrompt', (service) => {
     const face = service as Partial<SystemPromptService>
     return typeof face.context === 'function' && typeof face.getContextOrder === 'function'
-  })
-}
-
-/** Read the MCP client host when it is mounted. */
-export function getMcpClientHost(context: HostContext): McpClientHostService | undefined {
-  return optionalService<McpClientHostService>(context, 'mcpClientHost', (service) => {
-    const face = service as Partial<McpClientHostService>
-    return typeof face.mount === 'function' && typeof face.validate === 'function'
-  })
-}
-
-/** Read the official MCP manager when it is mounted. */
-export function getMcpManager(context: HostContext): McpManagerService | undefined {
-  return optionalService<McpManagerService>(context, 'mcpManager', (service) => {
-    return typeof (service as Partial<McpManagerService>).list === 'function'
-  })
-}
-
-/** Read the tool registry when it is mounted. */
-export function getTools(context: HostContext): ToolsService | undefined {
-  return optionalService<ToolsService>(context, 'tools', (service) => {
-    return typeof (service as Partial<ToolsService>).getAll === 'function'
   })
 }
 

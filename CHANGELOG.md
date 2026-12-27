@@ -2,6 +2,50 @@
 
 本文件记录面向用户的变更。版本号遵循语义化版本；更早的版本未单独记录。
 
+## 0.8.0 — 2026-12-27
+
+### 重构（MCP 标签改为官方 Connectors 同步入口）
+
+- **保留本插件的 MCP 顶部标签，但不再自建后端**：删除 `src/host/mcp/**`、`/mcp/*` 路由、
+  `src/client/mcp-api.ts`、独立的 `mcp.json` 存储、工作区级 MCP 覆盖与自建 MCP runtime。
+  MCP 服务器只在官方 profile 配置中保存，由官方 Connectors 与 MCP 管理器服务拥有。
+- **唯一数据源与写入路径**：浏览器端新增 `McpSyncController`，通过 DSH 0.4 的
+  `remote:connectors`（`watchServers` / `saveServer` / `removeServer` / `setServerEnabled`）
+  与 `remote:mcpManager`（`watch` / `probe` / `restart`）读写；任一侧保存、启停或删除都会
+  实时同步到另一侧。客户端模块依赖加入 `@deepseek-ai/dsh-api-remotes` 与
+  `@deepseek-ai/dsh-client-ui-connectors`，根上下文注入 `remote`，再用 `ctx.inject` 等待
+  两个命名空间；服务缺失时标签页显示不可用，不退回本地存储。
+- **默认 JSON 视图 + 表单视图**：每台服务器默认以 JSON 打开，可一键切到表单。JSON 是官方
+  服务器行配置（`serverName` + 当前 `transport` 字段，不含 `enabled`）；两种视图共用同一份
+  草稿并转换到官方 `ServerDraft`。JSON 编辑器有格式化、三种示例与实时校验：语法错误带行列，
+  语义错误带 JSON 路径与行列。转换与校验在浏览器端完成，不新增后端接口。
+- **与官方保存语义一致的限制**：已有行不能改名；`enabled` 被拒绝；官方表单不编辑的字段
+  （`toolLoading`、超时、`reconnect`、OAuth 的 `credentialKey` 等）显示在 JSON 中但必须保持
+  原值，新服务器不能设置；新凭据引用必须使用派生名称（`MCP_<名称>_ENV_<键>` /
+  `MCP_<名称>_HEADER_<键>` / `MCP_<名称>_TOKEN`）并在“凭据值”里填写，已有引用可留空保留；
+  未使用的其它引用、OAuth 与 Bearer 冲突、凭据引用共享、模板语法、OAuth 名称规则等都会被
+  提前校验。凭据值只用于本次保存并写入官方凭据库，不进入 JSON。
+- **实时同步与冲突处理**：列表与运行状态跟随官方两条流；无未保存修改时编辑器自动跟随
+  外部改动；有本地修改时显示冲突并禁用保存，要求“重新加载官方配置”。保存/启停/删除冲突会
+  自动重开列表流并显示官方返回的原因。
+- **操作与状态对齐官方**：行状态（已启用/已停用/启动失败）+ 官方管理器运行状态（已连接与
+  工具数、连接中、重连中、等待凭据/授权、失败、已断开等）；继承行可编辑启停但不可删除；
+  官方表单无法读取的行只读显示；已启用行可测试连接、官方管理器已知的已配置行可重启；
+  保存或启用本地命令前需风险确认（停用行不需要）；删除前确认并说明会删除保存的密钥与授权。
+- **模块开关语义更新**：`modules.mcp` 现在只控制本插件的 MCP 管理标签入口，不影响官方
+  Connectors 与正在运行的服务器；模块管理页的 MCP 紧凑列表直接来自官方服务器流并实时更新；
+  设置对话框中的 MCP 说明改为官方同步与全局配置语义。
+- **测试与文档**：`tests/mcp.unit.test.mjs` 重写为官方表单转换、JSON 校验与 Remote 控制器
+  测试（26 项）；`tests/mcp.render.test.mjs` 重写为列表/编辑器/风险确认/JSON↔表单交互与
+  保存参数测试（18 项）；删除自建后端的 `mcp.e2e` 与 `mcp.runtime` 套件；更新路由/模块/
+  条目映射测试；README、README.en、本记录与 `docs/plan-mcp-module.md` 同步更新。
+- **基线与构建**：基于 origin/main `e7d5de1`（DSH 0.4.0-rc.1 兼容与规则模块）继续开发，
+  保留规则、子智能体与技能功能；`dist/host/index.js`、`client.js` 已重建；全量测试通过
+  （289 项）。预览脚本 `scripts/preview/mcp-ssr-entry.tsx` 改用真实组件与快照桩控制器。
+- 说明：旧版本保存的 `~/.dsh/dsh-plugin-manager/mcp.json` 与 `mcp:` 工作区覆盖不再被读取，
+  也不会自动迁移到官方 Connectors；需要在官方 Connectors 中重新添加（或在 profile 配置中添加
+  `@deepseek-ai/dsh-mcp-manager/server` 行）。
+
 ## 0.7.0 — 2026-12-27
 
 ### 适配（DSH 0.4.0-rc.1）

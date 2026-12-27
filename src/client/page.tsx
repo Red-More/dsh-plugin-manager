@@ -10,19 +10,17 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { McpListPayload, McpRow } from '../shared/mcp-types.js'
 import type { ListPayload, TopTab } from '../shared/types.js'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings, type SettingsPatch } from '../shared/settings.js'
 import type { Api } from './api.js'
 import { AgentsPane } from './components/agents-pane.js'
 import { CreateDialog, ConfirmDeleteDialog, EditDialog } from './components/form-dialogs.js'
-import { McpDeleteDialog, McpFormDialog } from './components/mcp-form-dialog.js'
 import { SettingsDialog } from './components/settings-dialog.js'
 import { UploadDialog } from './components/upload-dialog.js'
 import { RulesPane } from './components/rules-pane.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
-import { createMcpApi, type McpApi } from './mcp-api.js'
-import { McpPanel, type McpDialogState } from './mcp-panel.js'
+import type { McpSyncController } from './mcp-controller.js'
+import { McpPanel } from './mcp-panel.js'
 import { createRulesApi, type RulesApi } from './rules-api.js'
 import { SkillManagerPanel, type DialogState } from './panel.js'
 import { CSS } from './styles.js'
@@ -31,27 +29,16 @@ import { CSS } from './styles.js'
 export interface SkillManagerPageProps {
   readonly api: Api
   readonly locale: string
+  /** The shared official-Remote controller; absent in shells without the MCP Remote. */
+  readonly mcpController?: McpSyncController | undefined
 }
 
-/**
- * Which dialog is on top.
- *
- * The two modules' states are kept apart rather than merged into one union: a
- * skills dialog can never be opened from the MCP tab, and merging them would make
- * every branch have to prove that.
- */
-type AnyDialog =
-  | { readonly module: 'skills'; readonly state: DialogState }
-  | { readonly module: 'mcp'; readonly state: McpDialogState }
-
 /** Render the panel surface and its dialogs. */
-export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactNode {
-  const mcpApi: McpApi = useMemo(() => createMcpApi(), [])
+export function SkillManagerPage({ api, locale, mcpController }: SkillManagerPageProps): ReactNode {
   const rulesApi: RulesApi = useMemo(() => createRulesApi(), [])
 
-  const [dialog, setDialog] = useState<AnyDialog | undefined>(undefined)
+  const [dialog, setDialog] = useState<DialogState | undefined>(undefined)
   const [payload, setPayload] = useState<ListPayload | undefined>(undefined)
-  const [mcpPayload, setMcpPayload] = useState<McpListPayload | undefined>(undefined)
   const [topTab, setTopTab] = useState<TopTab>('skills')
   const [revision, setRevision] = useState(0)
   const [settings, setSettings] = useState<Settings | undefined>(undefined)
@@ -79,10 +66,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
       setSettingsOpen(true)
       return
     }
-    setDialog({ module: 'skills', state })
-  }, [])
-  const openMcpDialog = useCallback((state: McpDialogState): void => {
-    setDialog({ module: 'mcp', state })
+    setDialog(state)
   }, [])
 
   // The panel needs one preference (whether to explain a workspace disable), so
@@ -132,36 +116,17 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
     [api, refresh],
   )
 
-  /**
-   * The workspace both panels work in.
-   *
-   * The MCP panel reports the workspace the host resolved for it, which is how the
-   * picker and the two catalogs stay on the same directory even when the skills
-   * tab has not loaded yet.
-   */
+  /** The workspace the skills, agents and rules panels work in. */
   const settleWorkspace = useCallback((root: string): void => {
     setPayload((current) => (current === undefined || current.workspace === root ? current : { ...current, workspace: root }))
   }, [])
 
   /**
-   * The MCP tab body.
-   *
-   * Built from the workspace the shared picker reports, so both tabs read the same
-   * directory even before the skills catalog has loaded. A render prop rather than
-   * a node keeps the picker's state authoritative.
+   * The MCP tab body: custom MCP server rows are profile-wide official
+   * Connectors rows, so they are independent of the workspace picker.
    */
-  const mcpContent = (workspaceRoot: string): ReactNode => (
-    <McpPanel
-      api={mcpApi}
-      locale={locale}
-      workspace={workspaceRoot}
-      onWorkspaceSettled={settleWorkspace}
-      revision={revision}
-      onOpenDialog={openMcpDialog}
-      onPayload={setMcpPayload}
-      onRestore={answerRestore}
-      onOpenSettings={() => setSettingsOpen(true)}
-    />
+  const mcpContent = (): ReactNode => (
+    <McpPanel controller={mcpController} tt={tt} />
   )
 
   /**
@@ -198,18 +163,6 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
     />
   )
 
-  /** The names already in use, so the MCP form can refuse a duplicate before the host does. */
-  const mcpTaken = (mcpPayload?.groups ?? []).flatMap((group) => group.servers.map((row) => row.name))
-
-  /** Every known row, so "duplicate as template" can find the one it came from. */
-  const mcpRows: readonly McpRow[] = (mcpPayload?.groups ?? []).flatMap((group) => group.servers)
-  /** The row a duplicate dialog copies; looked up outside JSX so narrowing survives the callback. */
-  const duplicateTemplate = (() => {
-    if (dialog === undefined || dialog.module !== 'mcp' || dialog.state.kind !== 'duplicate') return undefined
-    const name = dialog.state.row.name
-    return mcpRows.find((row) => row.name === name)
-  })()
-
   return (
     <div className="dsm-view">
       <style>{CSS}</style>
@@ -245,8 +198,7 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
         />
       ) : null}
 
-      {dialog === undefined ? null : dialog.module === 'skills' ? (
-        dialog.state.kind === 'upload' ? (
+      {dialog === undefined ? null : dialog.kind === 'upload' ? (
           <UploadDialog
             api={api}
             tt={tt}
@@ -255,66 +207,27 @@ export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactN
             onClose={close}
             onInstalled={refresh}
           />
-        ) : dialog.state.kind === 'edit' ? (
-          <EditDialog api={api} tt={tt} row={dialog.state.row} workspace={workspace} onClose={close} onSaved={done} />
-        ) : dialog.state.kind === 'duplicate' ? (
+        ) : dialog.kind === 'edit' ? (
+          <EditDialog api={api} tt={tt} row={dialog.row} workspace={workspace} onClose={close} onSaved={done} />
+        ) : dialog.kind === 'duplicate' ? (
           <CreateDialog
             api={api}
             tt={tt}
-            draft={dialog.state.row}
+            draft={dialog.row}
             workspace={workspace}
             onClose={close}
             onCreated={done}
           />
-        ) : dialog.state.kind === 'delete' ? (
+        ) : dialog.kind === 'delete' ? (
           <ConfirmDeleteDialog
             api={api}
             tt={tt}
-            row={dialog.state.row}
+            row={dialog.row}
             workspace={workspace}
             onClose={close}
             onDeleted={done}
           />
-        ) : null
-      ) : dialog.state.kind === 'delete' ? (
-        <McpDeleteDialog api={mcpApi} tt={tt} row={dialog.state.row} onClose={close} onDeleted={done} />
-      ) : dialog.state.kind === 'edit' ? (
-        <McpFormDialog
-          api={mcpApi}
-          tt={tt}
-          row={dialog.state.row}
-          template={undefined}
-          scope={dialog.state.row.scope}
-          workspace={workspace === '' ? undefined : workspace}
-          taken={mcpTaken}
-          onClose={close}
-          onSaved={done}
-        />
-      ) : dialog.state.kind === 'duplicate' ? (
-        <McpFormDialog
-          api={mcpApi}
-          tt={tt}
-          row={undefined}
-          template={duplicateTemplate}
-          scope={dialog.state.row.scope}
-          workspace={workspace === '' ? undefined : workspace}
-          taken={mcpTaken}
-          onClose={close}
-          onSaved={done}
-        />
-      ) : (
-        <McpFormDialog
-          api={mcpApi}
-          tt={tt}
-          row={undefined}
-          template={undefined}
-          scope={dialog.state.scope}
-          workspace={workspace === '' ? undefined : workspace}
-          taken={mcpTaken}
-          onClose={close}
-          onSaved={done}
-        />
-      )}
+        ) : null}
     </div>
   )
 }

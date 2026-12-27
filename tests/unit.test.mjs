@@ -1242,7 +1242,6 @@ test('load reports the duplicate entries it collapsed', async () => {
 
 test('every declared route is mounted', async () => {
   const { createRoutes } = await import('../src/host/routes/index.js')
-  const { createMcpRoutes } = await import('../src/host/mcp/routes.js')
   const { createAgentRoutes } = await import('../src/host/agents/routes.js')
   const { createRuleRoutes } = await import('../src/host/rules/routes.js')
   const { ROUTES } = await import('../src/shared/constants.js')
@@ -1263,30 +1262,8 @@ test('every declared route is mounted', async () => {
     warn: () => {},
   })
 
-  // The MCP module has its own table, for the same reason it has its own module:
-  // install never touches the catalog, and an MCP write never touches a skill.
-  const mcpRoutes = createMcpRoutes({
-    store: { has: () => false, get: () => undefined, all: () => [], save: async () => ({ ok: false }) },
-    storeReady: Promise.resolve(),
-    overrides: {},
-    catalog: {},
-    runtime: {
-      available: () => false,
-      info: () => ({ state: 'disabled', toolCount: 0, lastError: null, tools: [] }),
-      reconcile: async () => {},
-      restart: async () => {},
-      probe: async () => ({}),
-      refreshVisibility: () => {},
-      dispose: () => {},
-    },
-    lifecycle: { run: async () => {}, isPaused: () => false, restorable: () => null, decide: async () => {} },
-    defaultWorkspace: () => '/work/app',
-    invalidate: () => {},
-    warn: () => {},
-  })
-
-  // The agent module keeps its own table for the same reason MCP does: its
-  // cards live outside both stores, so a card write never touches a skill.
+  // The agent module keeps its own table: its cards live outside the skill
+  // store, so a card write never touches a skill.
   const agentRoutes = createAgentRoutes({
     catalog: { cards: async () => [], inspectFor: async () => ({ cards: [], warnings: [], shadowedCount: 0 }), invalidate: () => {} },
     store: { save: async () => ({ name: 'x', path: '/x', root: '/x' }), remove: async () => ({ name: 'x', trashed: '/x', unlinked: false }), copy: async () => ({ name: 'x', path: '/x' }) },
@@ -1312,7 +1289,7 @@ test('every declared route is mounted', async () => {
     warn: () => {},
   })
 
-  const mounted = new Set([...routes, ...mcpRoutes, ...agentRoutes, ...ruleRoutes].map((entry) => entry.path))
+  const mounted = new Set([...routes, ...agentRoutes, ...ruleRoutes].map((entry) => entry.path))
   for (const path of Object.values(ROUTES)) assert.ok(mounted.has(path), `missing route ${path}`)
 })
 

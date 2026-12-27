@@ -1,12 +1,8 @@
 /**
- * Render tests for the MCP module.
- *
- * Server rendering enforces the same hook rules as the browser, so it catches the
- * class of defect that surfaced as "Minified React error #321". It also pins the
- * things a unit test cannot see: which controls a card offers in each of the four
- * states, that the action bar keeps one row, that the form refuses to look valid
- * before it is submitted, and that the risk confirmation cannot be confirmed
- * without the acknowledgement.
+ * Render tests for the official-sync MCP tab: the list follows the official
+ * state shapes, the editor defaults to the JSON view, the form and JSON views
+ * convert through the same draft, and a local command needs an explicit risk
+ * acknowledgement before save or enable.
  */
 
 import { test } from 'node:test'
@@ -15,1009 +11,679 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import TestRenderer from 'react-test-renderer'
 
-import { McpCard } from '../src/client/components/mcp-card.js'
-import { McpGroupSection } from '../src/client/components/mcp-group.js'
-import { McpDeleteDialog, McpFormDialog } from '../src/client/components/mcp-form-dialog.js'
-import { RiskConfirmation } from '../src/client/components/mcp-risk.js'
 import { McpPanel } from '../src/client/mcp-panel.js'
+import { McpEditor, McpProblemList } from '../src/client/components/mcp-editor.js'
+import { McpDeleteDialog, McpRiskDialog } from '../src/client/components/mcp-dialogs.js'
+import { EMPTY_MCP_SYNC_STATE } from '../src/client/mcp-controller.js'
+import { preservedFieldNames } from '../src/client/mcp-view.js'
 import { dictionaryFor, format } from '../src/client/hooks.js'
-import {
-  countMcpRows,
-  draftOf,
-  filterMcpGroups,
-  mcpRowActions,
-  mcpRowStateOf,
-  validateMcpDraft,
-} from '../src/client/mcp-view.js'
-import { CSS } from '../src/client/styles.js'
 
 const tt = (key, values) => format(key, values, dictionaryFor('zh'))
-
 const { act } = TestRenderer
 
-/** A promise whose settlement the test controls. */
-function deferred() {
-  let resolve
-  let reject
-  const promise = new Promise((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
+/** Wait for a resolved promise chain started by a UI handler. */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-/** Flatten the text carried by a React node tree. */
 function textOf(node) {
   if (node === null || node === undefined || node === false || node === true) return ''
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(textOf).join('')
+  if (typeof node === 'object' && node.children !== undefined) return textOf(node.children)
   if (typeof node === 'object' && node.props !== undefined) return textOf(node.props.children)
   return ''
 }
 
-/** A minimal browser-shaped global so effect listeners can register. */
-function withDom(run) {
+/** A minimal browser-shaped global for Dialogs and act(). */
+async function withDom(run) {
   const previous = {
     document: globalThis.document,
     window: globalThis.window,
     actEnvironment: globalThis.IS_REACT_ACT_ENVIRONMENT,
   }
-  const target = {
-    addEventListener() {},
-    removeEventListener() {},
-  }
+  const target = { addEventListener() {}, removeEventListener() {} }
   globalThis.document = {
     ...target,
     visibilityState: 'visible',
     documentElement: { lang: 'zh-CN' },
+    querySelector: () => null,
   }
-  globalThis.window = {
-    ...target,
-    innerHeight: 800,
-    innerWidth: 1200,
-  }
+  globalThis.window = { ...target, innerHeight: 800, innerWidth: 1200 }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  return Promise.resolve()
-    .then(run)
-    .finally(() => {
-      for (const [key, value] of [
-        ['document', previous.document],
-        ['window', previous.window],
-        ['IS_REACT_ACT_ENVIRONMENT', previous.actEnvironment],
-      ]) {
-        if (value === undefined) delete globalThis[key]
-        else globalThis[key] = value
-      }
-    })
-}
-
-/** A probe payload for one tool list. */
-function probeResult(toolNames) {
-  return {
-    ok: true,
-    stage: null,
-    message: '',
-    durationMs: 1,
-    toolNames,
-    truncated: false,
-    serverInfo: null,
+  try {
+    await run()
+  } finally {
+    for (const [key, value] of [
+      ['document', previous.document],
+      ['window', previous.window],
+      ['IS_REACT_ACT_ENVIRONMENT', previous.actEnvironment],
+    ]) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
   }
 }
 
-/** A row with sensible defaults. */
-function row(overrides = {}) {
+function buttonTagWith(html, marker) {
+  const match = html.match(new RegExp(`<button[^>]*${marker}[^>]*>`))
+  return match?.[0] ?? ''
+}
+
+function buttonByText(root, label) {
+  return root.findAllByType('button').find((button) => textOf(button.props.children).trim() === label)
+}
+
+function fakeController(snapshot, overrides = {}) {
+  const calls = { save: [], remove: [], setEnabled: [], probe: [], restart: [] }
+  const controller = {
+    calls,
+    ensure() {},
+    refresh() {},
+    retry() {},
+    dismissFailure() {},
+    subscribe() { return () => {} },
+    getSnapshot() { return snapshot },
+    save: async (draft, id) => { calls.save.push({ draft, id }); return { ok: true } },
+    remove: async (id) => { calls.remove.push(id); return { ok: true } },
+    setEnabled: async (id, enabled) => { calls.setEnabled.push({ id, enabled }); return { ok: true } },
+    probe: async (name) => { calls.probe.push(name) },
+    restart: async (name) => { calls.restart.push(name); return { ok: true } },
+    ...overrides,
+  }
+  return controller
+}
+
+async function mount(element) {
+  let renderer
+  await act(async () => {
+    renderer = TestRenderer.create(element)
+  })
+  return renderer
+}
+
+function readyState(overrides = {}) {
   return {
-    name: 'demo',
-    description: 'Demo MCP server',
-    definition: { transport: 'stdio', command: 'npx', args: ['-y', 'demo-mcp'], env: [], cwd: '' },
-    scope: 'global',
-    workspaceRoot: null,
-    globalEnabled: true,
-    override: 'default',
-    effectiveEnabled: true,
-    runtime: { state: 'connected', toolCount: 3, lastError: null, tools: ['mcp__demo__search'] },
-    reason: null,
-    paused: false,
+    ...EMPTY_MCP_SYNC_STATE,
+    status: 'ready',
+    connectorsAttached: true,
+    managerAttached: true,
+    runtimeStatus: 'ready',
+    revision: 'rev-1',
     ...overrides,
   }
 }
 
-/** A group holding the given rows. */
-function group(servers, scope = 'global') {
+function server(overrides = {}) {
   return {
-    scope,
-    label: { zh: scope === 'global' ? '全局 MCP' : '当前工作区 MCP', en: scope },
-    servers,
+    id: 'mcp-server-demo',
+    name: 'demo',
+    state: 'on',
+    raw: { serverName: 'demo', transport: 'stdio', command: 'npx', args: ['-y', 'demo-mcp'] },
+    inherited: false,
+    ...overrides,
   }
 }
 
-/** A stub API that never resolves; render tests do not run effects that await it. */
-function api() {
-  const reject = async () => {
-    throw new Error('not used in a render test')
-  }
-  return {
-    list: reject,
-    save: reject,
-    remove: reject,
-    setGlobal: reject,
-    setOverride: reject,
-    probe: reject,
-    reconnect: reject,
-  }
-}
+const CONNECTED_RUNTIME = [
+  { name: 'demo', configured: true, status: { state: 'connected', toolCount: 3, connectedAt: 1 } },
+  { name: 'api', configured: true, status: { state: 'failed', reason: 'gave-up', lastError: 'connect refused' } },
+  { name: 'unreadable', configured: true, status: { state: 'waiting-credentials', lastError: 'credential not configured' } },
+]
 
-/** Every injected handler a dialog needs. */
-function noop() {}
+// ------------------------------------------------------------------ panel
 
-// --------------------------------------------------------------- the card
-
-test('a card renders its identity, endpoint and controls', () => {
-  const html = renderToStaticMarkup(
-    createElement(McpCard, {
-      row: row(),
-      busy: false,
-      tt,
-      error: undefined,
-      onCommand: noop,
-      onEdit: noop,
-      onDuplicate: noop,
-      onDelete: noop,
-      onTest: noop,
-      onReconnect: noop,
-    }),
-  )
-
-  // Identity: the name, the plug tile and the transport tag.
-  assert.match(html, /demo/)
-  assert.match(html, /本地命令/)
-  // The endpoint is its own line: "what does it connect to" is the first question.
-  assert.match(html, /npx -y demo-mcp/)
-  assert.match(html, /Demo MCP server/)
-  // The action bar carries the split control and the more trigger.
-  assert.match(html, /dsm-splitMain/)
-  assert.match(html, /dsm-cardFoot/)
-  assert.match(html, /dsm-toolBtn/)
+test('the MCP panel shows an unavailable notice without the official Connectors service', () => {
+  const html = renderToStaticMarkup(createElement(McpPanel, { tt }))
+  assert.ok(html.includes('data-mcp-panel'))
+  assert.ok(html.includes('官方连接器服务不可用'))
+  assert.ok(html.includes('请启用官方 Connectors 插件'))
+  assert.ok(buttonTagWith(html, 'data-mcp-add').includes('disabled'))
+  assert.ok(!html.includes('data-mcp-server'))
 })
 
-test('a profile MCP row is shown as custom profile config, never official, and read-only', () => {
-  const html = renderToStaticMarkup(
-    createElement(McpCard, {
-      row: row({
-        name: 'codegraph',
-        source: 'profile',
-        definition: { transport: 'stdio', command: 'node.exe', args: ['serve', '--mcp'], env: [], cwd: '' },
-        runtime: { state: 'connected', toolCount: 2, lastError: null, tools: [] },
+test('the MCP panel reports a profile that cannot hold custom servers', () => {
+  const snapshot = readyState({ status: 'unavailable', connectorsAttached: true })
+  const controller = fakeController(snapshot)
+  const html = renderToStaticMarkup(createElement(McpPanel, { controller, tt }))
+  assert.ok(html.includes('当前 profile 不支持自定义 MCP 服务器'))
+})
+
+test('the MCP panel lists official rows with targets, states, runtime status and tags', () => {
+  const snapshot = readyState({
+    servers: [
+      server({ id: 'mcp-server-demo', name: 'demo', raw: { serverName: 'demo', transport: 'stdio', command: 'npx', args: ['-y', 'demo-mcp'] } }),
+      server({
+        id: 'mcp-server-api',
+        name: 'api',
+        inherited: true,
+        raw: { serverName: 'api', transport: 'streamable-http', url: 'https://mcp.example.com/mcp' },
       }),
-      busy: false,
-      tt,
-      error: undefined,
-      onCommand: noop,
-      onEdit: noop,
-      onDuplicate: noop,
-      onDelete: noop,
-      onTest: noop,
-      onReconnect: noop,
-    }),
-  )
-
-  // Identity and live state are still visible.
-  assert.match(html, /codegraph/)
-  assert.match(html, /配置档案/)
-  // A custom server from the profile composition must never carry the official label.
-  assert.doesNotMatch(html, /官方 MCP/)
-  assert.doesNotMatch(html, /由官方管理/)
-  assert.match(html, /已连接 · 2 个工具/)
-  assert.match(html, /配置档案（只读）/)
-  // The profile composition owns the row's writes: no split button, no more menu.
-  assert.doesNotMatch(html, /dsm-splitMain/)
-  assert.doesNotMatch(html, /dsm-toolBtn/)
-})
-
-test('a card names the layer that decides it', () => {
-  const cases = [
-    [{ globalEnabled: true, override: 'default', effectiveEnabled: true }, '全局启用'],
-    [{ globalEnabled: false, override: 'default', effectiveEnabled: false }, '全局禁用'],
-    [{ globalEnabled: true, override: 'enabled', effectiveEnabled: true }, '当前工作区启用'],
-    [{ globalEnabled: true, override: 'disabled', effectiveEnabled: false }, '当前工作区禁用'],
-  ]
-  for (const [patch, label] of cases) {
-    const html = renderToStaticMarkup(
-      createElement(McpCard, {
-        row: row(patch),
-        busy: false,
-        tt,
-        error: undefined,
-        onCommand: noop,
-        onEdit: noop,
-        onDuplicate: noop,
-        onDelete: noop,
-        onTest: noop,
-        onReconnect: noop,
+      server({
+        id: 'mcp-server-broken',
+        name: 'broken',
+        state: 'failed',
+        error: 'spawn failed',
+        raw: { serverName: 'broken', transport: 'stdio', command: 'bad' },
       }),
-    )
-    assert.ok(html.includes(label), `expected "${label}" in ${html.slice(0, 200)}`)
-  }
-})
-
-test('the connection capsule appears only when there is a connection to report', () => {
-  // A working server reports its state and its tool count.
-  const on = renderToStaticMarkup(
-    createElement(McpCard, {
-      row: row(),
-      busy: false,
-      tt,
-      error: undefined,
-      onCommand: noop,
-      onEdit: noop,
-      onDuplicate: noop,
-      onDelete: noop,
-      onTest: noop,
-      onReconnect: noop,
-    }),
-  )
-  assert.match(on, /已连接/)
-  assert.match(on, /3 个工具/)
-
-  // A disabled row says "disabled" in the status pill already; a second capsule
-  // repeating it would be noise.
-  const off = renderToStaticMarkup(
-    createElement(McpCard, {
-      row: row({ effectiveEnabled: false, globalEnabled: false, runtime: { state: 'disabled', toolCount: 0, lastError: null, tools: [] } }),
-      busy: false,
-      tt,
-      error: undefined,
-      onCommand: noop,
-      onEdit: noop,
-      onDuplicate: noop,
-      onDelete: noop,
-      onTest: noop,
-      onReconnect: noop,
-    }),
-  )
-  assert.doesNotMatch(off, /已连接/)
-
-  // A failed row keeps its capsule even when it is off, because the failure is the
-  // reason it is off.
-  const failed = renderToStaticMarkup(
-    createElement(McpCard, {
-      row: row({
-        effectiveEnabled: false,
-        globalEnabled: false,
-        runtime: { state: 'failed', toolCount: 0, lastError: 'spawn ENOENT', tools: [] },
-        reason: 'failed',
-      }),
-      busy: false,
-      tt,
-      error: undefined,
-      onCommand: noop,
-      onEdit: noop,
-      onDuplicate: noop,
-      onDelete: noop,
-      onTest: noop,
-      onReconnect: noop,
-    }),
-  )
-  assert.match(failed, /连接失败/)
-})
-
-test('a paused row says so instead of pretending its switches work', () => {
-  const html = renderToStaticMarkup(
-    createElement(McpCard, {
-      row: row({ paused: true }),
-      busy: false,
-      tt,
-      error: undefined,
-      onCommand: noop,
-      onEdit: noop,
-      onDuplicate: noop,
-      onDelete: noop,
-      onTest: noop,
-      onReconnect: noop,
-    }),
-  )
-  assert.match(html, /配置已暂停/)
-  assert.match(html, /data-paused="true"/)
-})
-
-test('every state offers exactly its two reverse actions', () => {
-  // The same rule the skill split button follows: the menu is derived from the row
-  // on every render, so a state change can never leave a stale option behind.
-  const enabled = mcpRowActions(row({ effectiveEnabled: true }), tt)
-  assert.deepEqual(enabled.choices.map((choice) => choice.label), ['禁用（工作区）', '禁用'])
-
-  const disabled = mcpRowActions(row({ effectiveEnabled: false }), tt)
-  assert.deepEqual(disabled.choices.map((choice) => choice.label), ['启用', '启用（工作区）'])
-
-  // The main button always flips the durable global layer.
-  assert.equal(enabled.main.global, false)
-  assert.equal(enabled.main.override, 'default')
-  assert.equal(disabled.main.global, true)
-  assert.equal(disabled.main.override, 'default')
-
-  // The menu choices write one layer each.
-  const disableHere = enabled.choices[0]
-  assert.equal(disableHere.override, 'disabled')
-  assert.equal(disableHere.global, undefined)
-  const enableHere = disabled.choices[1]
-  assert.equal(enableHere.override, 'enabled')
-  assert.equal(enableHere.global, undefined)
-})
-
-test('the four states are named by the layer that decides them', () => {
-  assert.equal(mcpRowStateOf(row({ globalEnabled: true, override: 'default' })), 'global-enabled')
-  assert.equal(mcpRowStateOf(row({ globalEnabled: false, override: 'default' })), 'global-disabled')
-  assert.equal(mcpRowStateOf(row({ override: 'enabled' })), 'workspace-enabled')
-  assert.equal(mcpRowStateOf(row({ override: 'disabled' })), 'workspace-disabled')
-})
-
-test('the more menu carries test and reconnect, which skills have no analogue for', () => {
-  const html = renderToStaticMarkup(
-    createElement(McpCard, {
-      row: row(),
-      busy: false,
-      tt,
-      error: undefined,
-      onCommand: noop,
-      onEdit: noop,
-      onDuplicate: noop,
-      onDelete: noop,
-      onTest: noop,
-      onReconnect: noop,
-      moreOpen: true,
-    }),
-  )
-  // The menus are closed by default, so their items are not in the markup; the
-  // trigger is, and that is what the card owes the user.
-  assert.match(html, /更多操作/)
-})
-
-// --------------------------------------------------------------- the group
-
-test('a group head offers adding into that exact bucket', () => {
-  const html = renderToStaticMarkup(
-    createElement(McpGroupSection, {
-      group: group([row()], 'workspace'),
-      collapsed: false,
-      locale: 'zh-CN',
-      tt,
-      busyKey: null,
-      rowErrors: {},
-      onToggle: noop,
-      onAdd: noop,
-      onCommand: noop,
-      onEdit: noop,
-      onDuplicate: noop,
-      onDelete: noop,
-      onTest: noop,
-      onReconnect: noop,
-    }),
-  )
-  assert.match(html, /当前工作区 MCP/)
-  assert.match(html, /新建工作区 MCP/)
-  assert.match(html, /1 个/)
-})
-
-test('a collapsed group renders no cards', () => {
-  const html = renderToStaticMarkup(
-    createElement(McpGroupSection, {
-      group: group([row()]),
-      collapsed: true,
-      locale: 'zh-CN',
-      tt,
-      busyKey: null,
-      rowErrors: {},
-      onToggle: noop,
-      onAdd: noop,
-      onCommand: noop,
-      onEdit: noop,
-      onDuplicate: noop,
-      onDelete: noop,
-      onTest: noop,
-      onReconnect: noop,
-    }),
-  )
-  assert.doesNotMatch(html, /dsm-grid/)
-  assert.match(html, /aria-expanded="false"/)
-})
-
-// ---------------------------------------------------------------- the form
-
-test('the form shows a problem list only after a save attempt', () => {
-  const html = renderToStaticMarkup(
-    createElement(McpFormDialog, {
-      api: api(),
-      tt,
-      row: undefined,
-      template: undefined,
-      scope: 'global',
-      workspace: '/work/app',
-      taken: [],
-      onClose: noop,
-      onSaved: noop,
-    }),
-  )
-  // Nothing was submitted, so an empty form is not yet an error.
-  assert.doesNotMatch(html, /dsm-problemList/)
-  // The fields are there, and so is the naming rule.
-  assert.match(html, /名称/)
-  assert.match(html, /启动命令/)
-  assert.match(html, /mcp__名称__工具/)
-})
-
-test('the form marks the transport it is on', () => {
-  const stdioForm = renderToStaticMarkup(
-    createElement(McpFormDialog, {
-      api: api(),
-      tt,
-      row: row(),
-      template: undefined,
-      scope: 'global',
-      workspace: '/work/app',
-      taken: [],
-      onClose: noop,
-      onSaved: noop,
-    }),
-  )
-  // A local command shows a command field and no URL field.
-  assert.match(stdioForm, /启动命令/)
-  assert.doesNotMatch(stdioForm, /认证方式/)
-
-  const httpForm = renderToStaticMarkup(
-    createElement(McpFormDialog, {
-      api: api(),
-      tt,
-      row: row({
-        definition: { transport: 'streamable-http', url: 'https://example.test/mcp', headers: [], auth: 'none' },
-      }),
-      template: undefined,
-      scope: 'global',
-      workspace: '/work/app',
-      taken: [],
-      onClose: noop,
-      onSaved: noop,
-    }),
-  )
-  assert.match(httpForm, /认证方式/)
-  assert.match(httpForm, /请求头/)
-  assert.doesNotMatch(httpForm, /工作目录/)
-})
-
-test('an edited definition does not offer to move between layers', () => {
-  // Moving an existing server would change its visibility for every workspace at
-  // once, so it is a delete-and-re-add decision rather than an edit.
-  const editing = renderToStaticMarkup(
-    createElement(McpFormDialog, {
-      api: api(),
-      tt,
-      row: row(),
-      template: undefined,
-      scope: 'global',
-      workspace: '/work/app',
-      taken: [],
-      onClose: noop,
-      onSaved: noop,
-    }),
-  )
-  assert.doesNotMatch(editing, /保存到/)
-
-  const creating = renderToStaticMarkup(
-    createElement(McpFormDialog, {
-      api: api(),
-      tt,
-      row: undefined,
-      template: undefined,
-      scope: 'global',
-      workspace: '/work/app',
-      taken: [],
-      onClose: noop,
-      onSaved: noop,
-    }),
-  )
-  assert.match(creating, /保存到/)
-})
-
-test('the form collects every problem instead of stopping at the first', () => {
-  // A user who mistyped three fields should not have to press save three times.
-  const problems = validateMcpDraft(
-    {
-      name: 'bad name',
-      description: '',
-      definition: { transport: 'stdio', command: '  ', args: [], env: [], cwd: '' },
-      env: [{ key: '', value: 'orphan' }],
-      headers: [],
-      args: [],
-    },
-    [],
-  )
-  assert.deepEqual(
-    problems.map((problem) => problem.messageKey),
-    ['mcp.form.problem.name', 'mcp.form.problem.command', 'mcp.form.problem.rowKey'],
-  )
-})
-
-test('a duplicate name is refused before the host has to', () => {
-  const problems = validateMcpDraft(draftOf(row()), ['demo', 'other'])
-  assert.deepEqual(problems.map((problem) => problem.messageKey), ['mcp.form.problem.nameTaken'])
-  // The case-insensitive rule exists because two names differing only in case are
-  // indistinguishable in a list.
-  assert.deepEqual(
-    validateMcpDraft({ ...draftOf(row()), name: 'DEMO' }, ['demo']).map((problem) => problem.messageKey),
-    ['mcp.form.problem.nameTaken'],
-  )
-})
-
-test('a URL definition is checked for a usable address', () => {
-  const base = {
-    name: 'web',
-    description: '',
-    definition: { transport: 'streamable-http', url: '', headers: [], auth: 'none' },
-    env: [],
-    headers: [],
-    args: [],
-  }
-  assert.deepEqual(validateMcpDraft(base, []).map((p) => p.messageKey), ['mcp.form.problem.url'])
-  assert.deepEqual(
-    validateMcpDraft({ ...base, definition: { ...base.definition, url: 'ftp://x' } }, []).map((p) => p.messageKey),
-    ['mcp.form.problem.urlInvalid'],
-  )
-  assert.deepEqual(
-    validateMcpDraft({ ...base, definition: { ...base.definition, url: 'https://ok.test' } }, []),
-    [],
-  )
-})
-
-test('a token-authenticated definition needs a credential name', () => {
-  const problems = validateMcpDraft(
-    {
-      name: 'web',
-      description: '',
-      definition: { transport: 'streamable-http', url: 'https://ok.test', headers: [], auth: 'token' },
-      env: [],
-      headers: [],
-      args: [],
-    },
-    [],
-  )
-  assert.deepEqual(problems.map((p) => p.messageKey), ['mcp.form.problem.token'])
-})
-
-// ------------------------------------------------------------ risk gate
-
-test('the risk confirmation cannot be confirmed without the acknowledgement', () => {
-  const unchecked = renderToStaticMarkup(
-    createElement(RiskConfirmation, {
-      tt,
-      accepted: false,
-      onAccepted: noop,
-      onClose: noop,
-      onConfirm: noop,
-    }),
-  )
-  // The primary action is in the markup but disabled: the point of the dialog is
-  // that the user said they understood.
-  assert.match(unchecked, /保存并运行/)
-  assert.match(unchecked, /disabled/)
-
-  const checked = renderToStaticMarkup(
-    createElement(RiskConfirmation, {
-      tt,
-      accepted: true,
-      onAccepted: noop,
-      onClose: noop,
-      onConfirm: noop,
-    }),
-  )
-  assert.match(checked, /checked/)
-})
-
-// ---------------------------------------------------------------- delete
-
-test('the delete dialog names what else it removes', () => {
-  const html = renderToStaticMarkup(
-    createElement(McpDeleteDialog, {
-      api: api(),
-      tt,
-      row: row(),
-      onClose: noop,
-      onDeleted: noop,
-    }),
-  )
-  assert.match(html, /删除 MCP 服务器/)
-  assert.match(html, /demo/)
-  // The workspace switch records go with it; the other configurations do not.
-  assert.match(html, /工作区开关记录也会一并清除/)
-  assert.match(html, /其他配置不受影响/)
-})
-
-test('the secret placeholder and form hints show the normalized credential reference', () => {
-  // The server normalizes `x-api-key` to `x_api_key`; the form must tell the
-  // user the reference name it will actually look up instead of leaving the
-  // placeholder empty or naming the raw key.
-  const html = renderToStaticMarkup(
-    createElement(McpFormDialog, {
-      api: api(),
-      tt,
-      row: row({
-        definition: {
-          transport: 'stdio',
-          command: 'npx',
-          args: [],
-          env: [{ key: 'x-api-key', value: '', secret: true }],
-          cwd: '',
-        },
-      }),
-      template: undefined,
-      scope: 'global',
-      workspace: '/work/app',
-      taken: [],
-      onClose: noop,
-      onSaved: noop,
-    }),
-  )
-  assert.match(html, /placeholder="凭据引用：\$\{credential:x_api_key\}"/)
-  assert.match(html, /没有转义写法/)
-  assert.match(html, /不同行名可能归一为同一引用/)
-
-  // An empty row key must not render the placeholder as an empty reference.
-  const empty = renderToStaticMarkup(
-    createElement(McpFormDialog, {
-      api: api(),
-      tt,
-      row: row({
-        definition: {
-          transport: 'stdio',
-          command: 'npx',
-          args: [],
-          env: [{ key: '', value: '', secret: true }],
-          cwd: '',
-        },
-      }),
-      template: undefined,
-      scope: 'global',
-      workspace: '/work/app',
-      taken: [],
-      onClose: noop,
-      onSaved: noop,
-    }),
-  )
-  assert.match(empty, /placeholder="凭据引用：\$\{credential:REF\}"/)
-
-  // The Bearer token field shows the normalized reference it will use.
-  const tokenHtml = renderToStaticMarkup(
-    createElement(McpFormDialog, {
-      api: api(),
-      tt,
-      row: row({
-        definition: {
-          transport: 'streamable-http',
-          url: 'https://example.test/mcp',
-          headers: [],
-          auth: 'token',
-          tokenRef: 'x-api-key',
-        },
-      }),
-      template: undefined,
-      scope: 'global',
-      workspace: '/work/app',
-      taken: [],
-      onClose: noop,
-      onSaved: noop,
-    }),
-  )
-  assert.match(tokenHtml, /将使用凭据引用 \$\{credential:x_api_key\}/)
-})
-
-// ------------------------------------------------------- stale response guards
-
-test('the form dialog drops a stale probe response and keeps probing owned by the newest call', async () => {
-  await withDom(async () => {
-    const pending = []
-    const apiStub = {
-      ...api(),
-      probe(name, definition) {
-        const gate = deferred()
-        pending.push({ name, definition, gate })
-        return gate.promise
-      },
-    }
-
-    let renderer
-    await act(async () => {
-      renderer = TestRenderer.create(
-        createElement(McpFormDialog, {
-          api: apiStub,
-          tt,
-          row: row(),
-          template: undefined,
-          scope: 'global',
-          workspace: '/work/app',
-          taken: [],
-          onClose: noop,
-          onSaved: noop,
-        }),
-      )
-    })
-
-    /** The footer's test button. */
-    const buttonWith = (label) =>
-      renderer.root.findAll((node) => node.type === 'button' && textOf(node.props.children) === label)
-
-    // Start a probe, then change the draft while it is still in flight: the
-    // draft-change effect bumps the generation and clears the result.
-    await act(async () => {
-      buttonWith('测试连接')[0].props.onClick()
-    })
-    assert.equal(pending.length, 1)
-    assert.equal(buttonWith('测试中').length > 0, true, 'the first probe shows testing')
-
-    const commandInput = renderer.root.findAll((node) => node.type === 'input' && node.props.value === 'npx')[0]
-    await act(async () => {
-      commandInput.props.onChange({ target: { value: 'node' } })
-    })
-    // Settle the old response after the draft changed: it must not reappear.
-    await act(async () => {
-      pending[0].gate.resolve(probeResult(['mcp__demo__stale']))
-    })
-    assert.equal(renderer.root.findAll((node) => node.type === 'div' && textOf(node.props.children).includes('连接成功')).length, 0, 'the stale result is dropped')
-    assert.equal(buttonWith('测试中').length, 0, 'the stale probe does not leave the form stuck')
-
-    // Start probe two on the new draft, then probe three. When probe two settles
-    // late it must not clear probe three's testing state or overwrite its result.
-    await act(async () => {
-      buttonWith('测试连接')[0].props.onClick()
-    })
-    const second = pending[1]
-    assert.equal(second.definition.command, 'node')
-
-    const extraArgs = renderer.root.findAll((node) => node.type === 'textarea')[0]
-    await act(async () => {
-      extraArgs.props.onChange({ target: { value: '-y\ndemo-mcp\n--verbose' } })
-    })
-    assert.equal(buttonWith('测试中').length, 0)
-
-    await act(async () => {
-      buttonWith('测试连接')[0].props.onClick()
-    })
-    const third = pending[2]
-    assert.equal(third.definition.args.includes('--verbose'), true)
-
-    // Probe two settles while probe three is still in flight: the form must stay
-    // in its testing state and must not show probe two's result.
-    await act(async () => {
-      second.gate.resolve(probeResult(['mcp__demo__old']))
-    })
-    assert.equal(buttonWith('测试中').length > 0, true, 'probing stays owned by the newest call')
-    assert.equal(renderer.root.findAll((node) => node.type === 'div' && textOf(node.props.children).includes('mcp__demo__old')).length, 0)
-
-    // Probe three settles: only its tools are reported.
-    await act(async () => {
-      third.gate.resolve(probeResult(['mcp__demo__fresh']))
-    })
-    assert.equal(buttonWith('测试连接').length > 0, true)
-    assert.equal(buttonWith('测试中').length, 0, 'testing ends when the newest probe settles')
-    const resultBanner = renderer.root.findAll(
-      (node) => node.type === 'div' && node.props.className === 'dsm-banner' && textOf(node.props.children).includes('连接成功'),
-    )
-    assert.equal(resultBanner.length, 1)
-    assert.match(textOf(resultBanner[0].props.children), /1 个工具/)
-
-    await act(async () => {
-      renderer.unmount()
-    })
-  })
-})
-
-test('the MCP panel drops a stale list response and keeps loading owned by the newest request', async () => {
-  await withDom(async () => {
-    const pending = []
-    const apiStub = {
-      ...api(),
-      list(workspace) {
-        const gate = deferred()
-        pending.push({ workspace, gate })
-        return gate.promise
-      },
-    }
-
-    const listPayload = (name) => ({
-      available: true,
-      workspace: '/work/app',
-      workspaces: [{ root: '/work/app', name: 'app', active: true, missing: false, registered: true }],
-      stats: { total: 1, enabled: 1, disabled: 0 },
-      groups: [{ scope: 'workspace', label: { zh: '当前工作区', en: 'Workspace' }, servers: [row({ name, scope: 'workspace' })] }],
-      warnings: [],
-      restorable: null,
-    })
-
-    let renderer
-    await act(async () => {
-      renderer = TestRenderer.create(
-        createElement(McpPanel, {
-          api: apiStub,
-          locale: 'zh-CN',
-          workspace: '/work/app',
-          onWorkspaceSettled: noop,
-          revision: 0,
-          onOpenDialog: noop,
-          onPayload: noop,
-          onRestore: noop,
-        }),
-      )
-    })
-
-    // On mount there is at least one in-flight list call, and the panel shows
-    // loading. Keep every request made before the revision bump as potential
-    // stale responses.
-    assert.equal(pending.length >= 1, true)
-    const first = pending[0]
-    const buttonWith = (label) =>
-      renderer.root.findAll((node) => node.type === 'button' && textOf(node.props.children).includes(label))
-    assert.equal(buttonWith('刷新中').length > 0, true, 'the first request keeps the panel loading')
-
-    // A newer request (the revision bump) starts while the first is still in
-    // flight. The older response arrives first and must not end loading or set
-    // its stale rows.
-    await act(async () => {
-      renderer.update(
-        createElement(McpPanel, {
-          api: apiStub,
-          locale: 'zh-CN',
-          workspace: '/work/app',
-          onWorkspaceSettled: noop,
-          revision: 1,
-          onOpenDialog: noop,
-          onPayload: noop,
-          onRestore: noop,
-        }),
-      )
-    })
-    const second = pending[pending.length - 1]
-    assert.notEqual(second, first)
-    // Settle every pre-revision request: they are all stale now.
-    await act(async () => {
-      for (const entry of pending.slice(0, -1)) entry.gate.resolve(listPayload('stale-server'))
-    })
-    assert.equal(buttonWith('刷新中').length > 0, true, 'the stale response does not clear loading')
-    assert.equal(renderer.root.findAll((node) => node.type === 'span' && node.props.children === 'stale-server').length, 0, 'stale rows are not rendered')
-
-    // The newest response settles: its rows render and loading ends.
-    await act(async () => {
-      second.gate.resolve(listPayload('fresh-server'))
-    })
-    assert.equal(renderer.root.findAll((node) => node.type === 'span' && node.props.children === 'fresh-server').length > 0, true)
-    assert.equal(renderer.root.findAll((node) => node.type === 'span' && node.props.children === 'stale-server').length, 0)
-    assert.equal(buttonWith('刷新中').length, 0, 'loading ends for the newest request')
-    assert.equal(buttonWith('刷新').length > 0, true)
-
-    await act(async () => {
-      renderer.unmount()
-    })
-  })
-})
-
-// --------------------------------------------------------------- filtering
-
-test('a query ranks a name hit above a tool hit above a description hit', () => {
-  const groups = [
-    group([
-      // Description only: the default fixture's tool list would otherwise give every
-      // row a tool-name hit and flatten the ranking.
-      row({
-        name: 'alpha',
-        description: 'search helper',
-        runtime: { state: 'connected', toolCount: 0, lastError: null, tools: [] },
-      }),
-      row({
-        name: 'beta',
-        description: 'unrelated',
-        runtime: { state: 'connected', toolCount: 1, lastError: null, tools: ['mcp__beta__search'] },
-      }),
-      // A URL that mentions the term ranks with a description hit, not above it.
-      row({
-        name: 'gamma',
-        description: 'a search server',
-        runtime: { state: 'connected', toolCount: 1, lastError: null, tools: [] },
-      }),
-    ]),
-  ]
-  const filtered = filterMcpGroups(groups, { query: 'search', scope: 'all', status: 'all' })
-  // `beta` wins on a tool hit; `alpha` and `gamma` tie on a description hit and
-  // fall back to name order, which is what keeps the list stable between reads.
-  assert.deepEqual(filtered[0].servers.map((entry) => entry.name), ['beta', 'alpha', 'gamma'])
-  assert.equal(countMcpRows(filtered), 3)
-
-  // A name hit wins outright, whatever the other rows say.
-  const byName = filterMcpGroups(
-    [
-      group([
-        row({ name: 'search-box', runtime: { state: 'connected', toolCount: 0, lastError: null, tools: [] } }),
-        row({
-          name: 'omega',
-          description: '',
-          runtime: { state: 'connected', toolCount: 1, lastError: null, tools: ['mcp__omega__search'] },
-        }),
-      ]),
+      server({ id: 'mcp-server-unreadable', name: 'unreadable', state: 'off', raw: undefined }),
     ],
-    { query: 'search', scope: 'all', status: 'all' },
-  )
-  assert.deepEqual(byName[0].servers.map((entry) => entry.name), ['search-box', 'omega'])
+    runtime: CONNECTED_RUNTIME,
+  })
+  const html = renderToStaticMarkup(createElement(McpPanel, { controller: fakeController(snapshot), tt }))
+  assert.ok(html.includes('data-mcp-server="demo"'))
+  assert.ok(html.includes('data-mcp-server="api"'))
+  assert.ok(html.includes('data-mcp-server="broken"'))
+  assert.ok(html.includes('data-mcp-server="unreadable"'))
+  assert.ok(html.includes('MCP 总数 4 · 已启用 3 · 已禁用 1'))
+  assert.ok(html.includes('npx -y demo-mcp'))
+  assert.ok(html.includes('https://mcp.example.com/mcp'))
+  assert.ok(html.includes('继承行'))
+  assert.ok(html.includes('无法识别'))
+  assert.ok(html.includes('启动失败：spawn failed'))
+  assert.ok(html.includes('已连接'))
+  assert.ok(html.includes('3 个工具'))
+  assert.ok(html.includes('连接失败'))
+  assert.ok(html.includes('connect refused'))
+  assert.ok(html.includes('等待凭据'))
+  assert.ok((html.match(/data-mcp-toggle/g) ?? []).length === 4)
 })
 
-test('a filter that matches nothing drops the whole group', () => {
-  const groups = [group([row({ name: 'alpha' })]), group([row({ name: 'beta', scope: 'workspace' })], 'workspace')]
-  const filtered = filterMcpGroups(groups, { query: 'nothing-matches', scope: 'all', status: 'all' })
-  assert.deepEqual(filtered, [])
-
-  // A scope filter drops the bucket it does not name.
-  const workspaceOnly = filterMcpGroups(groups, { query: '', scope: 'workspace', status: 'all' })
-  assert.deepEqual(workspaceOnly.map((entry) => entry.scope), ['workspace'])
-
-  // The status filter follows the effective layer.
-  const enabledOnly = filterMcpGroups(
-    [group([row({ name: 'on' }), row({ name: 'off', globalEnabled: false, effectiveEnabled: false })])],
-    { query: '', scope: 'all', status: 'enabled' },
-  )
-  assert.deepEqual(enabledOnly[0].servers.map((entry) => entry.name), ['on'])
+test('the empty list points at both entry points and stays in sync', () => {
+  const html = renderToStaticMarkup(createElement(McpPanel, {
+    controller: fakeController(readyState({ servers: [] })),
+    tt,
+  }))
+  assert.ok(html.includes('还没有自定义 MCP 服务器'))
+  assert.ok(html.includes('两边会实时同步'))
 })
 
-// -------------------------------------------------------------- the panel
+test('stream and change failures are shown with retry/close controls', () => {
+  const error = renderToStaticMarkup(createElement(McpPanel, {
+    controller: fakeController(readyState({ status: 'error', streamError: 'socket gone', servers: [] })),
+    tt,
+  }))
+  assert.ok(error.includes('读取服务器列表失败：socket gone'))
+  assert.ok(error.includes('重试'))
 
-test('the panel renders without violating hook rules', () => {
-  // Server rendering enforces the same hook rules as the browser, which is what
-  // catches a hook called outside a component.
-  const html = renderToStaticMarkup(
-    createElement(McpPanel, {
-      api: api(),
-      locale: 'zh-CN',
-      workspace: '/work/app',
-      onWorkspaceSettled: noop,
-      revision: 0,
-      onOpenDialog: noop,
-      onPayload: noop,
-      onRestore: noop,
+  const refused = renderToStaticMarkup(createElement(McpPanel, {
+    controller: fakeController(readyState({
+      servers: [server()],
+      runtime: CONNECTED_RUNTIME,
+      failure: { kind: 'refused', message: 'the server would not start' },
+    })),
+    tt,
+  }))
+  assert.ok(refused.includes('操作未完成：the server would not start'))
+
+  const conflict = renderToStaticMarkup(createElement(McpPanel, {
+    controller: fakeController(readyState({ servers: [], failure: { kind: 'conflict', message: 'stale' } })),
+    tt,
+  }))
+  assert.ok(conflict.includes('配置已在别处修改，列表已重新加载'))
+
+  const managerMissing = renderToStaticMarkup(createElement(McpPanel, {
+    controller: fakeController(readyState({ managerAttached: false, runtimeStatus: 'unavailable', servers: [server()] })),
+    tt,
+  }))
+  assert.ok(managerMissing.includes('官方 MCP 管理器不可用'))
+})
+
+// ----------------------------------------------------------------- editor
+
+function renderEditor(props) {
+  const snapshot = props.state ?? readyState()
+  const controller = props.controller ?? fakeController(snapshot)
+  return {
+    controller,
+    html: renderToStaticMarkup(createElement(McpEditor, {
+      controller,
+      state: snapshot,
+      tt,
+      row: undefined,
+      editingId: undefined,
+      servers: [],
+      onClose: () => {},
+      ...props,
+    })),
+  }
+}
+
+test('the editor opens in JSON mode by default with hints, examples and disabled save', () => {
+  const { html } = renderEditor({})
+  assert.ok(html.includes('data-mcp-mode="json"'))
+  assert.ok(html.includes('data-mcp-json'))
+  assert.ok(html.includes('JSON'))
+  assert.ok(html.includes('表单'))
+  assert.ok(html.includes('服务器配置（JSON）'))
+  assert.ok(html.includes('${credential:引用名}'))
+  assert.ok(html.includes('data-mcp-example="stdio"'))
+  assert.ok(html.includes('data-mcp-example="http"'))
+  assert.ok(html.includes('data-mcp-example="oauth"'))
+  assert.ok(html.includes('格式化'))
+  assert.ok(html.includes('保存后可测试连接'))
+  assert.ok(buttonTagWith(html, 'data-mcp-save').includes('disabled'))
+  assert.ok(!html.includes('data-mcp-probe'))
+  assert.ok(!html.includes('data-mcp-delete'))
+})
+
+test('editing an existing row keeps its stored secret reference without requiring a value', () => {
+  const row = server({
+    raw: {
+      serverName: 'demo',
+      transport: 'stdio',
+      command: 'npx',
+      env: { API_KEY: '${credential:MCP_DEMO_ENV_API_KEY}' },
+    },
+  })
+  const snapshot = readyState({ servers: [row] })
+  const { html } = renderEditor({ row, editingId: row.id, servers: [row], state: snapshot })
+  assert.ok(html.includes('data-mcp-mode="json"'))
+  assert.ok(html.includes('MCP_DEMO_ENV_API_KEY'))
+  assert.ok(html.includes('data-secret-ref="MCP_DEMO_ENV_API_KEY"'))
+  assert.ok(html.includes('已保存'))
+  assert.ok(html.includes('data-mcp-probe'))
+  assert.ok(html.includes('data-mcp-delete'))
+  assert.ok(buttonTagWith(html, 'data-mcp-save').includes('disabled') === false)
+  assert.ok(html.includes('MCP_DEMO_ENV_API_KEY'))
+})
+
+test('an external change reloads a clean editor and blocks a dirty one until reload', async () => {
+  await withDom(async () => {
+    const base = server({
+      raw: { serverName: 'demo', transport: 'streamable-http', url: 'https://one.example/mcp' },
+    })
+    const controller = fakeController(readyState({ servers: [base] }))
+    const props = (row) => ({
+      controller,
+      state: readyState({ servers: [row] }),
+      tt,
+      row,
+      editingId: row.id,
+      servers: [row],
+      onClose: () => {},
+    })
+    const rendered = await mount(createElement(McpEditor, props(base)))
+    let root = rendered.root
+    assert.ok(root.findByType('textarea').props.value.includes('https://one.example/mcp'))
+
+    // A clean editor follows the official row automatically.
+    const cleanChange = server({
+      raw: { ...base.raw, url: 'https://two.example/mcp' },
+    })
+    await act(async () => {
+      rendered.update(createElement(McpEditor, props(cleanChange)))
+      await flush()
+    })
+    root = rendered.root
+    assert.ok(root.findByType('textarea').props.value.includes('https://two.example/mcp'))
+    assert.ok(!textOf(rendered.toJSON()).includes('已在别处更新'))
+
+    // A dirty editor keeps local edits, disables saving, and reloads explicitly.
+    await act(async () => {
+      root.findByType('textarea').props.onChange({
+        target: {
+          value: JSON.stringify({
+            serverName: 'demo',
+            transport: 'streamable-http',
+            url: 'https://local.example/mcp',
+          }),
+        },
+      })
+      await flush()
+    })
+    const dirtyChange = server({
+      raw: { ...base.raw, url: 'https://three.example/mcp' },
+    })
+    await act(async () => {
+      rendered.update(createElement(McpEditor, props(dirtyChange)))
+      await flush()
+    })
+    root = rendered.root
+    assert.ok(textOf(rendered.toJSON()).includes('已在别处更新'))
+    assert.equal(root.findByProps({ 'data-mcp-save': true }).props.disabled, true)
+    assert.ok(root.findByType('textarea').props.value.includes('https://local.example/mcp'))
+
+    await act(async () => {
+      root.findByProps({ 'data-mcp-reload': true }).props.onClick()
+      await flush()
+    })
+    root = rendered.root
+    assert.ok(root.findByType('textarea').props.value.includes('https://three.example/mcp'))
+    assert.ok(!textOf(rendered.toJSON()).includes('已在别处更新'))
+    assert.equal(root.findByProps({ 'data-mcp-save': true }).props.disabled, false)
+    await act(async () => { rendered.unmount() })
+  })
+})
+
+test('the editor explains missing and unreadable rows and stops editing them', () => {
+  const gone = renderToStaticMarkup(createElement(McpEditor, {
+    controller: fakeController(readyState()),
+    state: readyState(),
+    tt,
+    row: undefined,
+    editingId: 'mcp-server-gone',
+    servers: [],
+    onClose: () => {},
+  }))
+  assert.ok(gone.includes('data-mcp-state="gone"'))
+  assert.ok(gone.includes('已在别处删除'))
+
+  const unreadable = server({ raw: undefined })
+  const snapshot = readyState({ servers: [unreadable] })
+  const html = renderEditor({ row: unreadable, editingId: unreadable.id, servers: [unreadable], state: snapshot }).html
+  assert.ok(html.includes('data-mcp-state="unreadable"'))
+  assert.ok(html.includes('无法由官方表单读取'))
+})
+
+test('the problem list shows line/column, JSON path and translated message', () => {
+  const html = renderToStaticMarkup(createElement(McpProblemList, {
+    tt,
+    problems: [
+      { code: 'mcp.problem.name-invalid', messageKey: 'mcp.problem.name-invalid', path: '$.serverName', line: 2, column: 5 },
+      { code: 'mcp.problem.syntax-unexpected-token', messageKey: 'mcp.problem.syntax-unexpected-token', args: { token: '}' } },
+    ],
+  }))
+  assert.ok(html.includes('第 2 行第 5 列'))
+  assert.ok(html.includes('$.serverName'))
+  assert.ok(html.includes('名称只能包含字母、数字、- 和 _'))
+  assert.ok(html.includes('意外的字符：}'))
+  assert.ok(html.includes('data-problem-code="mcp.problem.name-invalid"'))
+})
+
+test('preserved field names include OAuth metadata for the form note', () => {
+  assert.deepEqual(
+    preservedFieldNames({
+      serverName: 'demo',
+      transport: 'streamable-http',
+      url: 'https://example.com',
+      toolLoading: 'eager',
+      oauth: { credentialKey: 'mcp-client/demo', clientId: 'c', requestTimeoutMs: 1000 },
     }),
+    ['toolLoading', 'oauth.credentialKey', 'oauth.requestTimeoutMs'],
   )
-  assert.match(html, /MCP/)
-  assert.match(html, /新建 MCP/)
-  // The top bar belongs to the shared panel, so the MCP body must not render one.
-  assert.doesNotMatch(html, /dsm-segments/)
-  assert.doesNotMatch(html, /dsm-topbar/)
 })
 
-test('the panel offers only the two scope chips that have rows behind them', () => {
-  const html = renderToStaticMarkup(
-    createElement(McpPanel, {
-      api: api(),
-      locale: 'zh-CN',
-      workspace: '/work/app',
-      onWorkspaceSettled: noop,
-      revision: 0,
-      onOpenDialog: noop,
-      onPayload: noop,
-      onRestore: noop,
-    }),
-  )
-  assert.match(html, /全部/)
-  assert.match(html, /全局/)
-  assert.match(html, /工作区/)
-  // These would be dead controls here: a custom MCP server has no built-in or
-  // extension variant.
-  assert.doesNotMatch(html, /内置/)
-  assert.doesNotMatch(html, /拓展/)
+// ---------------------------------------------------------------- dialogs
+
+test('the local-command confirmation cannot be confirmed before acknowledging', () => {
+  const html = renderToStaticMarkup(createElement(McpRiskDialog, {
+    tt,
+    title: '运行本地命令？',
+    body: '保存后，DSH 会以你的权限运行“npx demo”。',
+    confirmLabel: '保存并运行',
+    onCancel: () => {},
+    onConfirm: () => {},
+  }))
+  assert.ok(html.includes('npx demo'))
+  assert.ok(html.includes('type="checkbox"'))
+  const confirm = html.match(/<button[^>]*>保存并运行<\/button>/)?.[0] ?? ''
+  assert.ok(confirm.includes('disabled'))
 })
 
-// -------------------------------------------------------------- stylesheet
+test('the delete confirmation names the server and mentions secrets', () => {
+  const html = renderToStaticMarkup(createElement(McpDeleteDialog, {
+    tt,
+    name: 'demo',
+    onCancel: () => {},
+    onConfirm: () => {},
+  }))
+  assert.ok(html.includes('demo'))
+  assert.ok(html.includes('密钥和授权'))
+})
 
-test('the MCP styles reuse the shared control geometry', () => {
-  // Nothing in the MCP block introduces a new unit or a hard-coded colour, which is
-  // what keeps the two tabs looking like one product.
-  assert.match(CSS, /\.dsm-mcpEndpoint\{/)
-  assert.match(CSS, /\.dsm-groupHeadRow\{/)
-  assert.match(CSS, /\.dsm-dashedBtn\{/)
-  assert.match(CSS, /\.dsm-row\{/)
-  // The MCP rules must use the shared variables rather than literal sizes.
-  const mcpBlock = CSS.slice(CSS.indexOf('---- MCP module'))
-  assert.match(mcpBlock, /var\(--dsm-stroke\)/)
-  assert.doesNotMatch(mcpBlock, /#(?:[0-9a-fA-F]{3}){1,2}\b/)
+// ------------------------------------------------------------ interactions
+
+test('a new HTTP server can be saved from the JSON view with a secret value', async () => {
+  await withDom(async () => {
+    const snapshot = readyState({ servers: [] })
+    const controller = fakeController(snapshot)
+    let saved = 0
+    const rendered = await mount(createElement(McpEditor, {
+      controller,
+      state: snapshot,
+      tt,
+      row: undefined,
+      editingId: undefined,
+      servers: [],
+      onClose: () => {},
+      onSaved: () => { saved += 1 },
+    }))
+    await act(async () => {
+      rendered.root.findByProps({ 'data-mcp-example': 'http' }).props.onClick()
+      await flush()
+    })
+    const root = rendered.root
+    assert.ok(buttonByText(root, '格式化'))
+    assert.ok(root.findByProps({ 'data-secret-ref': 'MCP_EXAMPLE_TOKEN' }))
+    assert.ok(textOf(rendered.toJSON()).includes('请填写凭据'))
+    assert.equal(root.findByProps({ 'data-mcp-save': true }).props.disabled, true)
+
+    const secretInput = root.findAllByType('input').find((input) => input.props.type === 'password')
+    assert.ok(secretInput)
+    await act(async () => {
+      secretInput.props.onChange({ target: { value: 'tok-123' } })
+      await flush()
+    })
+    const saveButton = root.findByProps({ 'data-mcp-save': true })
+    assert.equal(saveButton.props.disabled, false)
+    await act(async () => {
+      saveButton.props.onClick()
+      await flush()
+    })
+    assert.equal(controller.calls.save.length, 1)
+    assert.equal(controller.calls.save[0].draft.name, 'example')
+    assert.equal(controller.calls.save[0].draft.auth, 'token')
+    assert.equal(controller.calls.save[0].draft.token, 'tok-123')
+    assert.equal(controller.calls.save[0].draft.tokenRef, undefined)
+    assert.equal(controller.calls.save[0].id, undefined)
+    assert.equal(saved, 1)
+    await act(async () => { rendered.unmount() })
+  })
+})
+
+test('JSON and form views convert through the same draft and save the form values', async () => {
+  await withDom(async () => {
+    const snapshot = readyState({ servers: [] })
+    const controller = fakeController(snapshot)
+    let saved = 0
+    const rendered = await mount(createElement(McpEditor, {
+      controller,
+      state: snapshot,
+      tt,
+      row: undefined,
+      editingId: undefined,
+      servers: [],
+      onClose: () => {},
+      onSaved: () => { saved += 1 },
+    }))
+    const root = rendered.root
+    const textarea = root.findByType('textarea')
+    const json = JSON.stringify({
+      serverName: 'plain',
+      transport: 'streamable-http',
+      url: 'https://example.com/mcp',
+    })
+    await act(async () => {
+      textarea.props.onChange({ target: { value: json } })
+      await flush()
+    })
+    assert.equal(root.findByProps({ 'data-mcp-save': true }).props.disabled, false)
+    await act(async () => {
+      buttonByText(root, '表单').props.onClick()
+      await flush()
+    })
+    assert.ok(root.findByProps({ 'data-mcp-mode': 'form' }))
+    const nameInput = root.findByProps({ 'data-mcp-field': 'name' })
+    assert.equal(nameInput.props.value, 'plain')
+    assert.equal(nameInput.props.disabled, false)
+    const urlInput = root.findByProps({ 'data-mcp-field': 'url' })
+    assert.equal(urlInput.props.value, 'https://example.com/mcp')
+
+    await act(async () => {
+      buttonByText(root, 'JSON').props.onClick()
+      await flush()
+    })
+    assert.ok(root.findByProps({ 'data-mcp-mode': 'json' }))
+    const after = root.findByType('textarea').props.value
+    assert.ok(after.includes('"serverName": "plain"'))
+    assert.ok(after.includes('"url": "https://example.com/mcp"'))
+
+    await act(async () => {
+      root.findByProps({ 'data-mcp-save': true }).props.onClick()
+      await flush()
+    })
+    assert.equal(controller.calls.save.length, 1)
+    assert.equal(controller.calls.save[0].draft.name, 'plain')
+    assert.equal(controller.calls.save[0].draft.transport, 'streamable-http')
+    assert.equal(saved, 1)
+    await act(async () => { rendered.unmount() })
+  })
+})
+
+test('switching to the form view is blocked while the JSON has an unfilled new credential', async () => {
+  await withDom(async () => {
+    const snapshot = readyState({ servers: [] })
+    const controller = fakeController(snapshot)
+    const rendered = await mount(createElement(McpEditor, {
+      controller,
+      state: snapshot,
+      tt,
+      row: undefined,
+      editingId: undefined,
+      servers: [],
+      onClose: () => {},
+    }))
+    const root = rendered.root
+    await act(async () => {
+      root.findByProps({ 'data-mcp-example': 'stdio' }).props.onClick()
+      await flush()
+    })
+    await act(async () => {
+      buttonByText(root, '表单').props.onClick()
+      await flush()
+    })
+    assert.ok(root.findByProps({ 'data-mcp-mode': 'json' }))
+    assert.ok(textOf(rendered.toJSON()).includes('请先修正 JSON 的问题'))
+    await act(async () => { rendered.unmount() })
+  })
+})
+
+test('a new local command asks for risk acknowledgement before saving', async () => {
+  await withDom(async () => {
+    const snapshot = readyState({ servers: [] })
+    const controller = fakeController(snapshot)
+    let saved = 0
+    const rendered = await mount(createElement(McpEditor, {
+      controller,
+      state: snapshot,
+      tt,
+      row: undefined,
+      editingId: undefined,
+      servers: [],
+      onClose: () => {},
+      onSaved: () => { saved += 1 },
+    }))
+    const root = rendered.root
+    await act(async () => {
+      root.findByType('textarea').props.onChange({
+        target: {
+          value: JSON.stringify({
+            serverName: 'local',
+            transport: 'stdio',
+            command: 'echo',
+          }),
+        },
+      })
+      await flush()
+    })
+    await act(async () => {
+      root.findByProps({ 'data-mcp-save': true }).props.onClick()
+      await flush()
+    })
+    assert.equal(controller.calls.save.length, 0)
+    const confirm = buttonByText(root, '保存并运行')
+    assert.ok(confirm)
+    assert.equal(confirm.props.disabled, true)
+    const checkbox = root.findAllByType('input').find((input) => input.props.type === 'checkbox')
+    assert.ok(checkbox)
+    await act(async () => {
+      checkbox.props.onChange({ target: { checked: true } })
+      await flush()
+    })
+    const readyConfirm = buttonByText(root, '保存并运行')
+    assert.equal(readyConfirm.props.disabled, false)
+    await act(async () => {
+      readyConfirm.props.onClick()
+      await flush()
+    })
+    assert.equal(controller.calls.save.length, 1)
+    assert.equal(controller.calls.save[0].draft.name, 'local')
+    assert.equal(controller.calls.save[0].draft.transport, 'stdio')
+    assert.equal(saved, 1)
+    await act(async () => { rendered.unmount() })
+  })
+})
+
+test('editing an existing HTTP row with preserved fields shows the read-only note in the form view', async () => {
+  await withDom(async () => {
+    const row = server({
+      raw: {
+        serverName: 'demo',
+        transport: 'streamable-http',
+        url: 'https://example.com/mcp',
+        toolLoading: 'on-demand',
+      },
+    })
+    const snapshot = readyState({ servers: [row] })
+    const controller = fakeController(snapshot)
+    const rendered = await mount(createElement(McpEditor, {
+      controller,
+      state: snapshot,
+      tt,
+      row,
+      editingId: row.id,
+      servers: [row],
+      onClose: () => {},
+    }))
+    const root = rendered.root
+    assert.ok(root.findByType('textarea').props.value.includes('"toolLoading": "on-demand"'))
+    await act(async () => {
+      buttonByText(root, '表单').props.onClick()
+      await flush()
+    })
+    assert.ok(root.findByProps({ 'data-mcp-mode': 'form' }))
+    assert.ok(textOf(rendered.toJSON()).includes('toolLoading'))
+    assert.ok(textOf(rendered.toJSON()).includes('不能在此修改'))
+    assert.ok(root.findByProps({ 'data-mcp-field': 'name' }).props.disabled)
+    await act(async () => { rendered.unmount() })
+  })
+})
+
+test('enabling a stopped local command from the list asks for acknowledgement first', async () => {
+  await withDom(async () => {
+    const row = server({ state: 'off' })
+    const snapshot = readyState({ servers: [row] })
+    const controller = fakeController(snapshot)
+    const rendered = await mount(createElement(McpPanel, { controller, tt }))
+    const root = rendered.root
+    const toggle = root.findByProps({ role: 'switch' })
+    await act(async () => {
+      toggle.props.onClick()
+      await flush()
+    })
+    assert.equal(controller.calls.setEnabled.length, 0)
+    const confirm = buttonByText(root, '启用并运行')
+    assert.ok(confirm)
+    assert.equal(confirm.props.disabled, true)
+    const checkbox = root.findAllByType('input').find((input) => input.props.type === 'checkbox')
+    await act(async () => {
+      checkbox.props.onChange({ target: { checked: true } })
+      await flush()
+    })
+    await act(async () => {
+      buttonByText(root, '启用并运行').props.onClick()
+      await flush()
+    })
+    assert.deepEqual(controller.calls.setEnabled, [{ id: 'mcp-server-demo', enabled: true }])
+    await act(async () => { rendered.unmount() })
+  })
 })

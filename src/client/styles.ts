@@ -286,6 +286,66 @@ export const CSS = `
 /* Form problems: a list inside the error banner, which is where the official
    connectors dialog puts them too. */
 .dsm-problemList{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px;font-size:11.5px;line-height:1.6}
+
+/* Official-sync MCP tab */
+.dsm-mcpPane{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding-right:2px}
+.dsm-mcpHead{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dsm-mcpTitleBlock{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 240px}
+.dsm-mcpTitle{margin:0;font-size:20px;font-weight:700;line-height:26px;letter-spacing:-.01em}
+.dsm-mcpTitleBlock .dsm-hint{margin:0}
+.dsm-mcpList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;min-width:0}
+.dsm-mcpRow{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--dsm-stroke);border-radius:10px;background:transparent;min-width:0}
+.dsm-mcpRow:hover{border-color:var(--dsm-stroke-strong)}
+.dsm-mcpRowMain{appearance:none;flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;border:0;background:transparent;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:6px}
+.dsm-mcpRowMain:disabled{cursor:default}
+.dsm-mcpRowMain:disabled .dsm-mcpRowName{color:var(--dsw-alias-label-secondary)}
+.dsm-mcpRowTitle{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.dsm-mcpRowName{font-weight:650;font-size:13.5px;overflow-wrap:anywhere}
+.dsm-mcpRowError{font-size:11.5px;line-height:1.5;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}
+.dsm-mcpRuntime{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.dsm-mcpRuntimeDetail{font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.dsm-mcpRowActions{flex:none;display:flex;align-items:center;gap:6px;padding-top:2px}
+.dsm-mcpEditor{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dsm-mcpEditorHead{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.dsm-mcpEditorTitle{margin:0;font-size:16px;font-weight:650;line-height:22px;overflow-wrap:anywhere}
+.dsm-mcpMode{display:flex;align-items:center}
+.dsm-mcpMode .dsm-tabs{flex:none}
+.dsm-mcpMode .dsm-tabBtn{flex:none;min-width:64px}
+.dsm-mcpJsonPane{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dsm-mcpEditor p.dsm-hint{margin:0}
+.dsm-mcpJson{min-height:320px;font-size:12px;line-height:1.6;white-space:pre;tab-size:2;overflow:auto;resize:vertical}
+.dsm-mcpJsonTools{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.dsm-mcpExamples{font-size:12px;min-width:0;flex:1 1 240px}
+.dsm-mcpExamples summary{cursor:pointer;color:var(--dsw-alias-label-secondary);user-select:none}
+.dsm-mcpExampleList{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.dsm-mcpExampleItem{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--dsm-stroke);border-radius:8px;min-width:0}
+.dsm-mcpExampleHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dsm-mcpExample{max-height:170px;overflow:auto;margin:0;font-size:11px;line-height:1.55}
+.dsm-mcpProblems{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-state-error-primary)}
+.dsm-mcpProblem{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;overflow-wrap:anywhere}
+.dsm-mcpProblemLoc{font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsm-mcpProblemPath{font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11px;padding:0 4px;border-radius:4px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
+.dsm-mcpSecrets{display:flex;flex-direction:column;gap:8px;margin-top:4px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1);min-width:0}
+.dsm-mcpSectionTitle{margin:0;font-size:13px;font-weight:650}
+.dsm-mcpSecretRow{display:flex;flex-direction:column;gap:5px;min-width:0}
+.dsm-mcpSecretHead{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.dsm-mcpSecretRef{font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11px;padding:1px 5px;border-radius:4px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.dsm-mcpSecretKind{font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.dsm-mcpForm{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dsm-mcpFieldset{display:flex;flex-direction:column;gap:6px;margin:0;padding:8px 10px 10px;border:1px solid var(--dsm-stroke);border-radius:9px;min-width:0}
+.dsm-mcpFieldset legend{padding:0 4px}
+.dsm-mcpArgLine{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}
+.dsm-mcpRowLine{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto auto;gap:6px;align-items:center}
+.dsm-mcpRowLine .dsm-input{font-size:12px;padding:5px 8px}
+.dsm-mcpEditorFoot{flex:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1)}
+.dsm-mcpProbeText{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
+.dsm-mcpProbeText[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}
+.dsm-mcpProbeText[data-tone="ok"]{color:var(--dsw-alias-state-success-primary)}
+.dsm-mcpPreserved{margin:0}
+.dsm-statusPill[data-tone="error"]{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
+.dsm-tag[data-tone="error"]{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
+.dsm-dangerButton{border-color:transparent;background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary));font-weight:600}
+.dsm-dangerButton:hover:not(:disabled){background:var(--dsw-alias-state-error-primary);opacity:.9}
 /* ================================================================ preview
    The preview always lives inside the workspace body, in all three modes and
    both layerings: that is the one rule that keeps the shell's global header

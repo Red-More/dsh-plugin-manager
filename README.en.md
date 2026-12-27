@@ -2,8 +2,10 @@
 
 # Skill manager for DeepSeek Harness
 
-One place to see every skill the harness can load, install new ones, add custom
-MCP servers, and decide which workspace gets which skill or server.
+One place to see every skill the harness can load, install new ones, manage
+subagents and rules, and manage custom MCP servers through the official
+Connectors service; the workspace picker applies only to skills, subagents and
+rules.
 
 DeepSeek Harness discovers skills from several places at once — the project you
 are in, your home directory, the harness itself, and any plugin that ships its
@@ -16,7 +18,7 @@ disagree with the global configuration without touching anyone else's.
 
 ![The MCP panel](docs/screenshot-mcp.png)
 
-> The MCP tab: custom MCP servers with their connection state and tool count, and per-workspace visibility overrides.
+> The MCP tab: custom MCP servers through the official Connectors and MCP manager services, with JSON as the default view, a form view, and two-way live sync with the official Connectors page.
 
 **Double-click any skill card** to open the side preview: the same workspace
 keeps the list on the left and shows that skill's detail on the right — two tags
@@ -48,13 +50,14 @@ Harness 0.4.0-rc.1 or a later compatible 0.4.x release
 The **Skill manager** row sits in the sidebar. Selecting it opens a page in the
 center column:
 
-- **Tabs across the top** separate 拓展 (extensions), MCP, 技能 (skills) and
-  智能体 (agents). 技能, MCP and 智能体 are implemented; 拓展 is a placeholder
-  that says so instead of doing nothing.
+- **Tabs across the top** separate 拓展 (extensions), MCP, 技能 (skills),
+  智能体 (agents) and 规则 (rules). 技能, MCP, 智能体 and 规则 are
+  implemented; 拓展 is a placeholder that says so instead of doing nothing.
 - **A workspace picker** on the right scopes the page to exactly one workspace.
   There is no "all workspaces" entry: an override belongs to one workspace, and
   a scope that nothing is stored against would silently show another
-  workspace's state.
+  workspace's state. The MCP tab reads profile-wide official server rows and
+  does not change with this picker.
 - **A settings entry** in the header picks how the panel chooses its starting
   workspace when it has no remembered one (first in the list, or the workspace
   of the most recently created session), and can turn off the workspace-disable
@@ -265,13 +268,14 @@ stopped without uninstalling the whole plugin:
 
 | Module | Switch (`settings.json`) | Effect when off |
 | --- | --- | --- |
-| MCP management | `modules.mcp` | MCP routes answer 403; the runtime stops mounting custom servers |
+| MCP management | `modules.mcp` | Only this plugin’s MCP management tab is hidden; official connectors and configured MCP servers keep running |
 | Subagent preset management | `modules.agents` | Agent routes answer 403; the model catalog and `delegate_agent` pause |
 | Skill management | `modules.skills` | Skill routes answer 403; the override provider serves no candidates |
 | Rule management | `modules.rules` | Rule routes answer 403; no rule is injected and the `rules_load` tool is unregistered |
 
-All four switches default to on. Turning one off only stops that module; saved
-MCP definitions, agent cards, skill configuration and rule files are kept. Each row carries a
+All four switches default to on. Turning one off only stops this plugin’s module;
+agent cards, skill configuration and rule files are kept, and custom MCP servers
+remain owned by the official Connectors service. Each row carries a
 status pill, a compact live list (name / description / enablement) and a
 **Manage** button that opens the matching tab of the main panel. The same module
 switches also appear in the original settings dialog, and the settings route
@@ -279,34 +283,32 @@ stays reachable while any module is off.
 
 ## MCP servers
 
-The **MCP** tab lists custom MCP servers. Custom servers declared in the profile
-composition (the profile's `@deepseek-ai/dsh-mcp-manager/server` rows or the
-`servers` dictionary of `@deepseek-ai/dsh-mcp-manager`, for example CodeGraph)
-also appear there, tagged **Profile config** and shown read-only. They are user
-custom servers, not official connector components: their connection state and
-tool count come from `mcpManager.list()`, while editing, enabling and deleting
-stay with the profile composition's writer. When both sources carry the same
-name, this plugin's own definition wins. Official connector bundles (Feishu,
-WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs, Linear) are registered
-by their own Host rows and are not listed here.
+The **MCP** tab is this plugin’s second entry point for official MCP server management. It keeps no server configuration of its own: it reads and writes server rows through the official Connectors `connectors` Remote and reads runtime status, connection tests and restarts through the official MCP manager’s `mcpManager` Remote. It therefore shares the same profile configuration and the same write validation as the official Connectors page; a save, switch or removal on either side appears on the other in real time. Official connector components (Feishu, WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs, Linear) are registered by their own Host rows and are not custom server rows, so they never appear in this list.
 
-### Credentials and template expansion
+The tab requires the official Connectors plugin and MCP manager in the current profile; when the services are absent it shows an unavailable notice and never falls back to local storage.
 
-- **A secret row stores only a credential reference**: `mcp.json` gets
-  `${credential:REF}`, never the plain value. `REF` is normalized from the row
-  name: characters outside letters, digits and `_` become `_`, and a leading
-  digit gets an `MCP_` prefix (for example `X-Api-Key` → `X_Api_Key`). Two
-  different row names can normalize to the same reference, so save the
-  credential under the normalized name; the form placeholder and hints show the
-  reference that will be used.
-- **Bearer tokens** work the same way: you name a credential, and the name is
-  normalized into a template reference (for example `x-api-key` → `x_api_key`).
-- **Template scope**: with `expandTemplates` enabled, every `${...}` in
-  `command`, `args`, environment values, `cwd`, `url` and header values is
-  treated as a credential template. Only a complete `${credential:REF}` is
-  accepted; any other `${...}` is refused, and there is no escape syntax, so
-  literal values should avoid `${...}`.
+### JSON view (default) and form view
 
+- Every server opens in **JSON** by default and can switch to **form** in one click. Both views convert to the official `ServerDraft` in the browser and call `connectors.saveServer`; no new backend route, local store or MCP runtime was added.
+- The JSON document is the official server-row config: `serverName` plus the fields of the current `transport` (`stdio` uses `command/args/env/cwd`, `streamable-http` uses `url/headers/oauth`), **without `enabled`** (use the list switch for on/off). Fields the official form does not edit (`toolLoading`, timeouts, `reconnect`, OAuth `credentialKey`, etc.) are displayed in the JSON but preserved by the official interface on save; they cannot be changed here, and a new server cannot set them.
+- JSON syntax errors report line and column; semantic errors report a JSON path and line/column (name rules, URL, duplicate keys, OAuth rules, preserved-field changes, renames, credential-reference rules, …). The JSON view offers three starting examples and a format action.
+- JSON and form share one draft: switching to the form requires valid JSON and all required credential values to be filled; a form edit switched back to JSON regenerates the equivalent official configuration.
+- Both creating and editing default to JSON; an existing row cannot be renamed (the official save interface refuses it). While editing an existing row, an external official change is followed automatically when there are no unsaved edits; with local edits the editor shows a conflict and disables saving until “Reload official configuration” is pressed, so one side never silently overwrites the other.
+
+### Credentials and templates
+
+- The JSON never carries a real secret, only `${credential:REF}`. Whole-value credentials (environment variables / headers) and `Authorization: Bearer ${credential:REF}` tokens are recognized as credential references:
+  - a reference already used by the server’s previous entry may be kept: an empty credential value keeps the stored value, a filled value rotates it;
+  - a new reference must use the official derived name `MCP_<NAME>_ENV_<KEY>`, `MCP_<NAME>_HEADER_<KEY>` or `MCP_<NAME>_TOKEN` and a value entered under Credential values; the value is used for this save only, stored in the official credentials store, never written into the JSON and never echoed back;
+  - any other reference that neither appeared in the row’s previous entry nor matches the derived name is refused, matching the official save interface’s restriction.
+- Template expansion follows the official rules: ${...} in `command`, `args`, environment values, `cwd`, `url` and header values must be whole `${credential:REF}` tokens and there is no escape syntax. Inline references elsewhere are preserved as-is; a missing credential makes the server show “waiting for credentials” in the official MCP manager.
+
+### Runtime status and actions
+
+- Each row shows the official row state (enabled / disabled / failed to start) and the `mcpManager.watch` runtime state (connected with tool count, connecting, reconnecting, waiting for credentials/authorization, failed, closed, …). Inherited rows can be edited and switched but not removed; rows the official form cannot read (for example containing `__jsExpr`) show as unreadable and cannot be edited or switched here.
+- Running servers can be probed; configured rows known to the official manager can be restarted; both are disabled when the official MCP manager is unavailable. Removal goes through the official `removeServer` and explains that saved secrets and authorization are deleted with the row.
+- Saving or enabling a local command requires ticking a risk acknowledgement; a disabled row runs no local command and asks nothing. A conflict or refusal shows the reason returned by the official service; a conflict re-subscribes the server list automatically.
+- Custom MCP servers are profile-wide global configuration, not layered per workspace; the workspace picker applies only to skills, subagents and rules.
 ## Rules
 
 Rules are behavioural constraints written for the model. Global rules come from
@@ -407,10 +409,14 @@ when that plugin is mounted.
 ```
 src/shared/     types and constants shared by both halves
 src/host/       scan → merge → enablement → catalog → lifecycle/cleanup → routes,
-                plus the shadow provider
+                plus the shadow provider, agents, rules and the workspace lifecycle
 src/client/     the panel: data flow, filters, cards, dialogs (settings, restore,
-                notice), the side preview, the Markdown reader, styles
-tests/          unit tests for the pure logic, render tests for the components
+                notice), the side preview, the Markdown reader, styles;
+                mcp-controller follows the official connectors and mcpManager
+                Remotes; mcp-panel/mcp-editor/mcp-view/mcp-dialogs are the
+                official-sync MCP tab (JSON default, form view)
+tests/          unit tests for the pure logic, render tests for the components,
+                MCP JSON/controller tests, Markdown/preview suites
 scripts/        esbuild pipelines (host ESM, client CJS envelope, test bundles)
 docs/           field reference and the lifecycle/design plan
 ```
@@ -432,10 +438,10 @@ Individual steps:
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 247 assertions: parsing, merging, enablement, provider contract,
-                   # the request fence, remembered view state, the Markdown reader, the
-                   # preview and its view modes, the MCP store/visibility/runtime rules,
-                   # the MCP lifecycle, and server-rendered component tests
+npm run test       # parsing, merging, enablement, provider contract, the request fence,
+                   # remembered view state, the Markdown reader/preview, official-sync MCP
+                   # JSON conversion/validation, Remote controller streams, and rendered
+                   # component tests for every module including rules and MCP
 ```
 
 Two build-time guarantees are worth knowing about:
@@ -450,6 +456,9 @@ Two build-time guarantees are worth knowing about:
 for visual checks — the preview is generated from the shipped components, so it
 cannot drift from what users see.
 `docs/screenshot.png` is that page captured with Playwright.
+`scripts/preview/build-mcp-preview.mjs` renders the MCP tab the same way, with
+a ready-snapshot stub controller feeding the real components; both previews
+share the stylesheet, so a visual divergence is immediately visible.
 
 `scripts/preview/build-harness.mjs` does the same for the interactive half: it
 bundles the real page with a stubbed `fetch` into `.preview/harness.html`, which
@@ -464,6 +473,9 @@ effects, so this is what checks the interaction.
 - [docs/plan-workspace-config-lifecycle.md](docs/plan-workspace-config-lifecycle.md)
   — the settings surface, the workspace-config lifecycle (retention, restore
   prompt, explicit cleanup) and the decisions behind them (中文).
+- [docs/plan-mcp-module.md](docs/plan-mcp-module.md) — architecture, JSON/form
+  conversion, credential and preserved-field rules, live sync and acceptance
+  criteria for the official-sync MCP tab (中文).
 - [CHANGELOG.md](CHANGELOG.md) — per-version changes (中文).
 
 ## Agents
@@ -520,8 +532,8 @@ the card file; use "copy to my directory" when the link must be preserved.
 
 ## Limitations
 
-- 技能, MCP and 智能体 tabs are functional; 拓展 is a visible entry slot with no
-  behavior yet.
+- 技能, MCP, 智能体 and 规则 tabs are functional; 拓展 is a visible entry slot
+  with no behavior yet.
 - The preview's **Model** and **Extension** sections show an em dash placeholder:
   a skill is not bound to a model and no third-party bundle can ship skills yet.
   The sections keep their final shape so binding one later is a data change.
@@ -535,6 +547,26 @@ the card file; use "copy to my directory" when the link must be preserved.
   removes the places a reader would surprise you.
 - Provider-backed skills cannot be deleted or edited from the panel; the file
   belongs to a package.
+- **The MCP tab depends entirely on the official Connectors and MCP manager
+  services** (`remote:connectors` / `remote:mcpManager` in DSH 0.4). When those
+  services are absent or the profile cannot hold custom server rows, the tab
+  shows an unavailable notice and never falls back to local storage. The plugin
+  no longer writes `mcp.json` or starts/hides MCP servers.
+- **The official save interface accepts only form fields**: `toolLoading`,
+  timeouts, `reconnect`, OAuth `credentialKey` and similar fields cannot be
+  changed or set on a new row here; edit the profile config instead. The JSON
+  view shows preserved fields and requires them to keep their previous values.
+  Existing rows cannot be renamed; new credential references must use the
+  official derived names and be given a value; `enabled` is not part of a row
+  config (use the list switch).
+- **MCP servers are global configuration** and are not layered per workspace;
+  `modules.mcp` only hides this plugin’s MCP tab and never affects the official
+  Connectors page or running servers. Connection tests are offered only on
+  enabled rows; restarts only on configured rows known to the official manager.
+  OAuth credential-key uniqueness is checked by the official MCP manager when a
+  server is enabled; this page does not pre-empt that check. The JSON view shows
+  the official-form-equivalent config (for example trimmed args or a normalized
+  Bearer header name) while preserved and unknown row fields stay untouched.
 - Symlinked skills can be toggled but not deleted or edited in place.
 - Deletion moves a bundle into a `.trash` directory beside it; nothing is
   destroyed.

@@ -1124,10 +1124,26 @@ test('module list entries are derived from the four real payload shapes', () => 
     groups: [{ source: 'global-dsh', skills: [{ name: 'alpha', description: 'A', effectiveEnabled: true }] }],
   })
   assert.deepEqual(skills, [{ key: 'global-dsh:alpha', name: 'alpha', description: 'A', enabled: true }])
-  const mcp = entriesFromMcp({
-    groups: [{ scope: 'workspace', servers: [{ name: 'demo', description: 'D', effectiveEnabled: false }] }],
-  })
-  assert.deepEqual(mcp, [{ key: 'workspace:demo', name: 'demo', description: 'D', enabled: false }])
+  const mcp = entriesFromMcp([
+    {
+      id: 'mcp-server-demo',
+      name: 'demo',
+      state: 'off',
+      raw: { serverName: 'demo', transport: 'stdio', command: 'npx', args: ['-y', 'demo'] },
+      inherited: false,
+    },
+    {
+      id: 'mcp-server-http',
+      name: 'http',
+      state: 'on',
+      raw: { serverName: 'http', transport: 'streamable-http', url: 'https://example.com/mcp' },
+      inherited: false,
+    },
+  ])
+  assert.deepEqual(mcp, [
+    { key: 'mcp-server-demo', name: 'demo', description: 'npx -y demo', enabled: false },
+    { key: 'mcp-server-http', name: 'http', description: 'https://example.com/mcp', enabled: true },
+  ])
   const agents = entriesFromAgents({
     cards: [
       agentCard({ name: 'reviewer', description: 'R', effectiveEnabled: true }),

@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { AgentsPayload } from '../../shared/agent-types.js'
-import type { McpListPayload } from '../../shared/mcp-types.js'
+import type { McpCustomServerView } from '../../shared/mcp-types.js'
 import type { RulesPayload } from '../../shared/rules-types.js'
 import {
   MODULE_IDS,
@@ -31,7 +31,7 @@ import {
 import type { ListPayload } from '../../shared/types.js'
 import type { Api } from '../api.js'
 import type { Translate } from '../hooks.js'
-import type { McpApi } from '../mcp-api.js'
+import type { McpSyncController, McpSyncState } from '../mcp-controller.js'
 import type { RulesApi } from '../rules-api.js'
 import { CSS } from '../styles.js'
 
@@ -93,16 +93,25 @@ export function entriesFromSkills(payload: ListPayload): ModuleEntry[] {
   )
 }
 
-/** Build the compact MCP list from a list payload. */
-export function entriesFromMcp(payload: McpListPayload): ModuleEntry[] {
-  return payload.groups.flatMap((group) =>
-    group.servers.map((row) => ({
-      key: `${group.scope}:${row.name}`,
-      name: row.name,
-      description: row.description,
-      enabled: row.effectiveEnabled,
-    })),
-  )
+/** Build the compact MCP list from the official Connectors rows. */
+export function entriesFromMcp(servers: readonly McpCustomServerView[]): ModuleEntry[] {
+  return servers.map((server) => {
+    const raw = server.raw
+    let description = ''
+    if (raw !== undefined) {
+      if (raw['transport'] === 'stdio') {
+        const command = typeof raw['command'] === 'string' ? raw['command'] : ''
+        const args = Array.isArray(raw['args'])
+          ? raw['args'].filter((arg): arg is string => typeof arg === 'string' && arg !== '')
+          : []
+        description = [command, ...args].filter((part) => part !== '').join(' ')
+      } else {
+        description = typeof raw['url'] === 'string' ? raw['url'] : ''
+      }
+    }
+    if (server.state === 'failed') description = server.error
+    return { key: server.id, name: server.name, description, enabled: server.state !== 'off' }
+  })
 }
 
 /** Build the compact subagent list from an agents payload. */
@@ -233,7 +242,8 @@ export function ModuleSettingsView(props: ModuleSettingsViewProps): ReactNode {
 /** Props for {@link ModuleSettingsPage}. */
 export interface ModuleSettingsPageProps {
   readonly api: Api
-  readonly mcpApi: McpApi
+  /** Shared controller of the official Connectors and MCP manager Remotes. */
+  readonly mcpController?: McpSyncController | undefined
   readonly rulesApi?: RulesApi | undefined
   readonly tt: Translate
   /** The workspace the lists should be read for; undefined means the host default. */
@@ -250,10 +260,11 @@ export interface ModuleSettingsPageProps {
  *
  * @param props - the clients, copy and host wiring.
  */
-export function ModuleSettingsPage({ api, mcpApi, rulesApi, tt, workspace, onOpenPanel }: ModuleSettingsPageProps): ReactNode {
+export function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace, onOpenPanel }: ModuleSettingsPageProps): ReactNode {
   const [settings, setSettings] = useState<Settings | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
   const [busy, setBusy] = useState<ModuleId | null>(null)
+  const [mcpSnapshot, setMcpSnapshot] = useState<McpSyncState | undefined>(() => mcpController?.getSnapshot())
   const [lists, setLists] = useState<Record<ModuleId, ModuleListState>>({
     mcp: EMPTY_MODULE_LIST,
     agents: EMPTY_MODULE_LIST,
@@ -278,6 +289,17 @@ export function ModuleSettingsPage({ api, mcpApi, rulesApi, tt, workspace, onOpe
     }
   }, [api, tt])
 
+  // The MCP rows come from the official connectors stream, not from a plugin route.
+  useEffect(() => {
+    if (mcpController === undefined) {
+      setMcpSnapshot(undefined)
+      return undefined
+    }
+    mcpController.ensure()
+    setMcpSnapshot(mcpController.getSnapshot())
+    return mcpController.subscribe(() => setMcpSnapshot(mcpController.getSnapshot()))
+  }, [mcpController])
+
   const loadList = useCallback(
     (id: ModuleId): void => {
       setLists((current) => ({ ...current, [id]: { ...current[id], loading: true, error: undefined } }))
@@ -296,8 +318,6 @@ export function ModuleSettingsPage({ api, mcpApi, rulesApi, tt, workspace, onOpe
       }
       if (id === 'skills') {
         api.list(workspace).then((payload) => done(entriesFromSkills(payload))).catch(fail)
-      } else if (id === 'mcp') {
-        mcpApi.list(workspace).then((payload) => done(entriesFromMcp(payload))).catch(fail)
       } else if (id === 'rules') {
         if (rulesApi === undefined) done([])
         else rulesApi.list(workspace).then((payload) => done(entriesFromRules(payload))).catch(fail)
@@ -305,14 +325,14 @@ export function ModuleSettingsPage({ api, mcpApi, rulesApi, tt, workspace, onOpe
         api.agents(workspace).then((payload) => done(entriesFromAgents(payload))).catch(fail)
       }
     },
-    [api, mcpApi, rulesApi, workspace],
+    [api, rulesApi, workspace],
   )
 
   /** Load a module's list whenever its switch is on (or settings arrived). */
   useEffect(() => {
     if (settings === undefined) return
     for (const id of MODULE_IDS) {
-      if (settings.modules[id]) loadList(id)
+      if (settings.modules[id] && id !== 'mcp') loadList(id)
     }
   }, [settings, loadList])
 
@@ -330,8 +350,10 @@ export function ModuleSettingsPage({ api, mcpApi, rulesApi, tt, workspace, onOpe
         .saveSettings(patch)
         .then((saved) => {
           setSettings(saved)
-          if (enabled) loadList(id)
-          else {
+          if (enabled) {
+            if (id === 'mcp') mcpController?.ensure()
+            else loadList(id)
+          } else {
             setLists((current) => ({ ...current, [id]: { loading: false, error: undefined, entries: [] } }))
           }
         })
@@ -341,13 +363,37 @@ export function ModuleSettingsPage({ api, mcpApi, rulesApi, tt, workspace, onOpe
         })
         .finally(() => setBusy(null))
     },
-    [api, loadList, settings, tt],
+    [api, loadList, mcpController, settings, tt],
   )
+
+  const mcpList: ModuleListState = (() => {
+    if (mcpController === undefined || mcpSnapshot === undefined) {
+      return { loading: false, error: tt('mcp.sync.unavailableTitle'), entries: [] }
+    }
+    if (!mcpSnapshot.connectorsAttached) {
+      if (mcpSnapshot.status === 'idle' || mcpSnapshot.status === 'loading') return EMPTY_MODULE_LIST
+      return { loading: false, error: tt('mcp.sync.unavailableTitle'), entries: [] }
+    }
+    if (mcpSnapshot.status === 'unavailable') {
+      return { loading: false, error: tt('mcp.sync.unavailableHost'), entries: [] }
+    }
+    if (mcpSnapshot.status === 'error') {
+      return {
+        loading: false,
+        error: mcpSnapshot.streamError === undefined
+          ? tt('mcp.sync.streamErrorGeneric')
+          : tt('mcp.sync.streamError', { message: mcpSnapshot.streamError }),
+        entries: [],
+      }
+    }
+    if (mcpSnapshot.status !== 'ready') return EMPTY_MODULE_LIST
+    return { loading: false, error: undefined, entries: entriesFromMcp(mcpSnapshot.servers) }
+  })()
 
   return (
     <ModuleSettingsView
       settings={settings}
-      lists={lists}
+      lists={{ ...lists, mcp: mcpList }}
       busy={busy}
       error={error}
       tt={tt}
