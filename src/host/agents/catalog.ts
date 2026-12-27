@@ -3,7 +3,7 @@
  *
  * Two access paths, because the two callers cannot use the same one:
  *
- * - the model-facing prompt section is evaluated **synchronously** during
+ * - the model-facing runtime context is evaluated **synchronously** during
  *   assembly, so it may only read a snapshot ({@link AgentCatalog.cachedFor}) and
  *   must never wait for disk;
  * - the delegation tool and the `/agents` route are asynchronous, so they read
@@ -11,7 +11,7 @@
  *
  * A cache miss therefore returns an empty catalog and starts a background scan;
  * the next assembly sees the result. This mirrors how every other deferred
- * discovery in the harness behaves, and it keeps the system prompt from blocking
+ * discovery in the harness behaves, and it keeps prompt assembly from blocking
  * a model request on a filesystem walk.
  *
  * @module dsh-plugin-manager/host/agents/catalog

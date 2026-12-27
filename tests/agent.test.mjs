@@ -15,7 +15,13 @@ import { Readable } from 'node:stream'
 import { createAgentCatalog } from '../src/host/agents/catalog.js'
 import { mergeAgentCards, routableCards } from '../src/host/agents/merge.js'
 import { parseAgentDocument, parseModelRoute, sequenceLooksLost, stringList } from '../src/host/agents/parse-card.js'
-import { renderCatalog } from '../src/host/agents/prompt.js'
+import {
+  AGENT_CATALOG_CONTEXT,
+  AGENT_CATALOG_CONTEXT_OFFSET,
+  AGENT_CATALOG_CONTEXT_ORDER,
+  registerAgentCatalogContext,
+  renderCatalog,
+} from '../src/host/agents/prompt.js'
 import { resolveAgentRoots, writableRootFor } from '../src/host/agents/roots.js'
 import { createAgentRoutes } from '../src/host/agents/routes.js'
 import { createAgentStore } from '../src/host/agents/store.js'
@@ -228,15 +234,24 @@ test('the catalog does not double the sentence stop between parts', () => {
   assert.match(text, /审查改动。合并前/)
 })
 
-test('the catalog hides a recommended route identical to the caller\'s', () => {
+test('the catalog always prints a recommended route, independent of the caller\'s model', () => {
   const route = { provider: 'workbuddy', model: 'deepseek-v4-pro' }
-  const shown = renderCatalog([card({ model: route })], { currentRoute: null })
+  const shown = renderCatalog([card({ model: route })])
   assert.match(shown, /推荐模型/)
+  assert.equal(renderCatalog([card({ model: route })]), shown)
+  // No caller route is an option: the text cannot change when the user
+  // switches models, so no fresh runtime-context snapshot is appended.
+  assert.equal(renderCatalog([card({ model: route })], { maxChars: 4000 }), shown)
+})
 
-  const same = renderCatalog([card({ model: route })], {
-    currentRoute: { provider: 'workbuddy', model: 'deepseek-v4-pro' },
-  })
-  assert.equal(same.includes('推荐模型'), false)
+test('the catalog sorts by code unit, not by locale', () => {
+  const text = renderCatalog([
+    card({ name: 'alpha', description: 'lower' }),
+    card({ name: 'Beta', description: 'upper' }),
+  ])
+  const lines = text.split('\n')
+  assert.match(lines[1], /`Beta`/)
+  assert.match(lines[2], /`alpha`/)
 })
 
 test('the catalog respects its character ceiling and says what it dropped', () => {
@@ -245,6 +260,100 @@ test('the catalog respects its character ceiling and says what it dropped', () =
   const text = renderCatalog(cards, { maxChars: 600 })
   assert.ok(text.length <= 700, `ceiling respected: ${text.length}`)
   assert.match(text, /另有 \d+ 个未列出/)
+})
+
+test('the catalog registers as a runtime context and never as a system-prompt section', () => {
+  const contexts = []
+  const sections = []
+  const orderNames = []
+  const registry = {
+    context(entry) {
+      contexts.push(entry)
+      return () => {}
+    },
+    getContextOrder(name) {
+      orderNames.push(name)
+      return name === AGENT_CATALOG_CONTEXT_ORDER ? 777 : Number.NaN
+    },
+    // Present only to prove the plugin never calls it: a section would extend
+    // the official system prompt, which this plugin must not do.
+    section(entry) {
+      sections.push(entry)
+      return () => {}
+    },
+    getSectionOrder() {
+      throw new Error('the official system prompt must not be touched')
+    },
+  }
+
+  const seen = []
+  const dispose = registerAgentCatalogContext(registry, {
+    cachedFor: (workspaceRoot) => {
+      seen.push(workspaceRoot)
+      return [card({ name: 'reviewer' })]
+    },
+    workspaceOf: () => '/w',
+    fallbackWorkspace: () => '/fallback',
+  })
+  assert.equal(typeof dispose, 'function')
+  assert.deepEqual(sections, [], 'no system-prompt section is registered')
+  assert.deepEqual(orderNames, ['SUBAGENT_DELEGATION'], 'placement is asked from the host by name')
+  assert.equal(contexts.length, 1)
+
+  const entry = contexts[0]
+  assert.equal(entry.name, AGENT_CATALOG_CONTEXT)
+  assert.equal(entry.order, 777 + AGENT_CATALOG_CONTEXT_OFFSET, 'order is the host value plus our offset')
+  assert.equal(entry.interpolate, false, 'a card description with {{...}} stays literal')
+  assert.equal(entry.required, true, 'the catalog survives runtime-context suppression')
+
+  // The host owns the `<system-reminder>` frame; this module contributes text.
+  const withoutAgent = entry.text({})
+  assert.deepEqual(seen, ['/fallback'])
+  assert.match(withoutAgent, /reviewer/)
+  assert.equal(withoutAgent.includes('system-reminder'), false)
+
+  const withAgent = entry.text({ agent: { session: { header: {} } } })
+  assert.deepEqual(seen, ['/fallback', '/w'])
+  assert.match(withAgent, /reviewer/)
+})
+
+test('a host without a known context order skips the catalog instead of throwing', () => {
+  const contexts = []
+  const warnings = []
+  const registry = {
+    context(entry) { contexts.push(entry); return () => {} },
+    getContextOrder: () => undefined,
+  }
+  const dispose = registerAgentCatalogContext(registry, {
+    cachedFor: () => [card({ name: 'reviewer' })],
+    workspaceOf: () => '/w',
+    fallbackWorkspace: () => '/w',
+    warn: (message) => warnings.push(message),
+  })
+  assert.equal(typeof dispose, 'function')
+  assert.equal(contexts.length, 0)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /SUBAGENT_DELEGATION/)
+})
+
+test('the catalog context is empty at the delegation depth limit', () => {
+  const contexts = []
+  registerAgentCatalogContext(
+    {
+      context(entry) { contexts.push(entry); return () => {} },
+      getContextOrder: () => 777,
+    },
+    {
+      cachedFor: () => [card({ name: 'reviewer' })],
+      workspaceOf: () => '/w',
+      fallbackWorkspace: () => '/w',
+      maxDepth: 1,
+    },
+  )
+
+  const entry = contexts[0]
+  assert.equal(entry.text({ agent: { session: { header: { delegationDepth: 1 } } } }), '')
+  assert.match(entry.text({ agent: { session: { header: { delegationDepth: 0 } } } }), /delegate_agent/)
 })
 
 test('the full description is kept on the card; only the catalog truncates it', () => {
