@@ -190,10 +190,19 @@ async function hostComposition(label, extraServices = {}) {
     workspaceRegistry: {
       list: () =>
         registry.map((root, index) => ({
-          path: root,
           title: nodePath.basename(root),
           id: `w-${index}-${nodePath.basename(root)}`,
+          defaultEnvironmentId: `env-${index}-${nodePath.basename(root)}`,
         })),
+      environments: {
+        mainDirectory: (id) => {
+          const index = registry.findIndex(
+            (root, at) => `env-${at}-${nodePath.basename(root)}` === id,
+          )
+          if (index < 0) throw new Error(`unknown environment ${id}`)
+          return registry[index]
+        },
+      },
     },
     sessions: { list: () => [] },
     logger: { warn: (...args) => warnings.push(args) },
@@ -882,7 +891,15 @@ test('the plugin entry mounts the MCP routes and a working runtime', async () =>
       snapshot: async () => ({ skills: [], complete: true }),
     },
     webServer: { register: (route) => (registered.push(route), () => {}) },
-    workspaceRegistry: { list: () => [{ path: workspace, title: 'work', id: 'w1' }] },
+    workspaceRegistry: {
+      list: () => [{ title: 'work', id: 'w1', defaultEnvironmentId: 'env-1' }],
+      environments: {
+        mainDirectory: (id) => {
+          if (id !== 'env-1') throw new Error(`unknown environment ${id}`)
+          return workspace
+        },
+      },
+    },
     sessions: { list: () => [] },
     logger: { warn: () => {} },
     effect(body) {

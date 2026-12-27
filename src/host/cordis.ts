@@ -61,10 +61,8 @@ export interface WebServerService {
 
 /** A workspace record from the registry. */
 export interface WorkspaceRecordLike {
-  readonly path: string
-  readonly title: string
   /**
-   * The registry's stable id for this workspace.
+   * The workspace's stable id.
    *
    * Deleting and re-creating a workspace at the same path yields a new id, which
    * is the only reliable way to notice that a path was re-added rather than never
@@ -72,11 +70,29 @@ export interface WorkspaceRecordLike {
    * distinguish the two.
    */
   readonly id?: string | undefined
+  readonly title: string
+  /**
+   * The environment the workspace owns and its new Sessions start in.
+   *
+   * Since DSH 0.4.0 a workspace no longer stores a directory: `Workspace.path` is
+   * gone and the main directory is read from the environment store below.
+   */
+  readonly defaultEnvironmentId?: string | undefined
+}
+
+/** The environment store (`ctx.workspaceRegistry.environments`). */
+export interface WorkspaceEnvironmentStoreLike {
+  /**
+   * Read the main directory of an environment.
+   * @throws when no environment record has the id.
+   */
+  mainDirectory(id: string): string
 }
 
 /** The workspace registry service (`ctx.workspaceRegistry`). */
 export interface WorkspaceRegistryService {
   list(): readonly WorkspaceRecordLike[]
+  readonly environments?: WorkspaceEnvironmentStoreLike | undefined
 }
 
 /** A live session, only the part this plugin reads. */

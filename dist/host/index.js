@@ -36,7 +36,7 @@ function mcpToolPrefix(name2) {
 
 // src/shared/constants.ts
 var API_PREFIX = "/api/dsh-plugin-manager";
-var VERSION = "0.6.0";
+var VERSION = "0.7.0";
 var ROUTES = {
   list: `${API_PREFIX}/list`,
   read: `${API_PREFIX}/read`,
@@ -6938,11 +6938,20 @@ function apply(ctx, config = {}) {
   const registryEntries = () => {
     const rows = [];
     try {
+      const environments = ctx.workspaceRegistry?.environments;
       for (const workspace of ctx.workspaceRegistry?.list() ?? []) {
-        if (typeof workspace.path !== "string" || workspace.path === "") continue;
+        const environmentId = workspace.defaultEnvironmentId;
+        if (environments === void 0 || typeof environmentId !== "string" || environmentId === "") continue;
+        let root;
+        try {
+          root = environments.mainDirectory(environmentId);
+        } catch {
+          continue;
+        }
+        if (typeof root !== "string" || root === "") continue;
         rows.push({
-          root: workspace.path,
-          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path24.basename(workspace.path),
+          root,
+          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path24.basename(root),
           ...typeof workspace.id === "string" && workspace.id !== "" ? { id: workspace.id } : {}
         });
       }

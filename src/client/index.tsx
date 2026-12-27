@@ -131,8 +131,14 @@ export function apply(ctx: ClientContext): void {
     return <SkillManagerPage api={api} locale={locale} />
   }
 
+  /** Owner props the settings shell supplies to each `settings.section` entry. */
+  interface SettingsSectionProps {
+    /** Leave the settings surface: close the dialog, or return to the Plugins view. */
+    readonly close?: () => void
+  }
+
   /** The system-settings page: module switches plus inline management lists. */
-  const SettingsPage = (): ReactNode => {
+  const SettingsPage = (props: SettingsSectionProps): ReactNode => {
     const locale = activeLocale(ctx)
     const dictionary = dictionaryFor(locale)
     const tt: Translate = (key, values) => format(key, values, dictionary)
@@ -145,6 +151,9 @@ export function apply(ctx: ClientContext): void {
         onOpenPanel={(tab) => {
           requestPanelTab(tab)
           openPanel()
+          // Leave the settings surface so the selected panel is visible; a shell
+          // that supplies no `close` still switches the panel behind it.
+          props.close?.()
         }}
       />
     )

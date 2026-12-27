@@ -38,8 +38,10 @@ plugin_manager install_bundle <path-to-this-repo>
 ```
 
 The built artifacts (`dist/host/index.js` and `client.js`) are committed, so
-installing from a git URL does not require a build step. Reload the profile
-after installing; the **技能管理** row appears in the sidebar.
+installing from a git URL does not require a build step. It requires DeepSeek
+Harness 0.4.0-rc.1 or a later compatible 0.4.x release
+(`engines.dsh: ^0.4.0-rc.1`). Reload the profile after installing; the
+**技能管理** row appears in the sidebar.
 
 ## What it does
 

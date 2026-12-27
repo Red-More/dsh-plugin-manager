@@ -24,7 +24,7 @@ import { applyCommand, writesOf, type RowCommand } from './components/split-butt
 import { TabPlaceholder, TopNav } from './components/top-nav.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
 import { loadViewState, normalizeInitialScope, saveViewState, type ViewState } from './view-state.js'
-import { consumePanelTab } from './panel-nav.js'
+import { consumePanelTab, subscribePanelTab } from './panel-nav.js'
 import { nextSelection } from './workspace-sync.js'
 
 /** Which dialog is open, and for which row. */
@@ -109,6 +109,17 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
   const [initialView] = useState<ViewState>(() => loadViewState())
 
   const [topTab, setTopTab] = useState<TopTab>(() => consumePanelTab() ?? initialView.topTab)
+
+  // The settings page may ask for another tab while this panel is still mounted
+  // (the main panel is already open); a mount-time consume alone would miss it.
+  useEffect(
+    () =>
+      subscribePanelTab((tab) => {
+        consumePanelTab()
+        setTopTab(tab)
+      }),
+    [],
+  )
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<ScopeFilter>(initialView.scope)
   const [status, setStatus] = useState<StatusFilter>(initialView.status)

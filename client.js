@@ -8482,13 +8482,21 @@ function TabPlaceholder({ tab, tt }) {
 
 // src/client/panel-nav.ts
 var pending;
+var listeners = /* @__PURE__ */ new Set();
 function requestPanelTab(tab) {
   pending = tab;
+  for (const listener of listeners) listener(tab);
 }
 function consumePanelTab() {
   const tab = pending;
   pending = void 0;
   return tab;
+}
+function subscribePanelTab(listener) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 // src/client/workspace-sync.ts
@@ -8513,6 +8521,13 @@ function SkillManagerPanel(props) {
   const [error, setError] = (0, import_react21.useState)(void 0);
   const [initialView] = (0, import_react21.useState)(() => loadViewState());
   const [topTab, setTopTab] = (0, import_react21.useState)(() => consumePanelTab() ?? initialView.topTab);
+  (0, import_react21.useEffect)(
+    () => subscribePanelTab((tab) => {
+      consumePanelTab();
+      setTopTab(tab);
+    }),
+    []
+  );
   const [query, setQuery] = (0, import_react21.useState)("");
   const [scope, setScope] = (0, import_react21.useState)(initialView.scope);
   const [status, setStatus] = (0, import_react21.useState)(initialView.status);
@@ -9896,7 +9911,7 @@ function apply(ctx) {
     const locale = activeLocale(ctx);
     return /* @__PURE__ */ (0, import_jsx_runtime35.jsx)(SkillManagerPage, { api, locale });
   };
-  const SettingsPage = () => {
+  const SettingsPage = (props) => {
     const locale = activeLocale(ctx);
     const dictionary = dictionaryFor(locale);
     const tt = (key, values) => format(key, values, dictionary);
@@ -9910,6 +9925,7 @@ function apply(ctx) {
         onOpenPanel: (tab) => {
           requestPanelTab(tab);
           openPanel();
+          props.close?.();
         }
       }
     );

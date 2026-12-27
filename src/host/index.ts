@@ -186,11 +186,24 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   const registryEntries = (): Array<{ root: string; name: string; id?: string }> => {
     const rows: Array<{ root: string; name: string; id?: string }> = []
     try {
+      const environments = ctx.workspaceRegistry?.environments
       for (const workspace of ctx.workspaceRegistry?.list() ?? []) {
-        if (typeof workspace.path !== 'string' || workspace.path === '') continue
+        // A workspace names no directory of its own since DSH 0.4.0: the main
+        // directory of its default environment is where its Sessions start.
+        // A workspace whose environment cannot be read is skipped rather than
+        // taking the whole list (and the lifecycle) down with it.
+        const environmentId = workspace.defaultEnvironmentId
+        if (environments === undefined || typeof environmentId !== 'string' || environmentId === '') continue
+        let root: string
+        try {
+          root = environments.mainDirectory(environmentId)
+        } catch {
+          continue
+        }
+        if (typeof root !== 'string' || root === '') continue
         rows.push({
-          root: workspace.path,
-          name: typeof workspace.title === 'string' && workspace.title !== '' ? workspace.title : path.basename(workspace.path),
+          root,
+          name: typeof workspace.title === 'string' && workspace.title !== '' ? workspace.title : path.basename(root),
           ...(typeof workspace.id === 'string' && workspace.id !== '' ? { id: workspace.id } : {}),
         })
       }

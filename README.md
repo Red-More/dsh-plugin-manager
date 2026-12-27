@@ -34,7 +34,8 @@ plugin_manager install_bundle <path-to-this-repo>
 ```
 
 构建产物（`dist/host/index.js` 与 `client.js`）已提交到仓库，因此从 git URL 安装
-不需要构建步骤。安装后重新加载 profile；侧边栏会出现 **技能管理** 一行。
+不需要构建步骤。需要 DeepSeek Harness 0.4.0-rc.1 或更新的 0.4.x 版本
+（`engines.dsh: ^0.4.0-rc.1`）。安装后重新加载 profile；侧边栏会出现 **技能管理** 一行。
 
 ## 功能
 

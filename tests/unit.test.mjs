@@ -13,6 +13,7 @@ import { mergeRows } from '../src/host/scan/merge.js'
 import { resolveEnablement } from '../src/host/enablement/resolve.js'
 import { parseGithubUrl } from '../src/host/install/sources.js'
 import { filterGroups, countRows } from '../src/client/catalog-view.js'
+import { consumePanelTab, requestPanelTab, subscribePanelTab } from '../src/client/panel-nav.js'
 import { en, format, zh } from '../src/client/i18n.js'
 import { isSkillName } from '../src/shared/constants.js'
 
@@ -2231,4 +2232,25 @@ test('the install route takes the policy from the settings when unset', async ()
   await rm(nodePath.join(workspace, '.agents', 'skills', 'alpha'), { recursive: true, force: true })
   await rm(nodePath.join(workspace, '.agents', 'skills', 'renamed-beta'), { recursive: true, force: true })
   await rm(dir, { recursive: true, force: true })
+})
+
+test('panel tab requests reach a mounted panel and reach a later mount', () => {
+  const seen = []
+  const off = subscribePanelTab((tab) => seen.push(tab))
+  try {
+    requestPanelTab('mcp')
+    // A mounted panel is notified immediately, even though the request stays
+    // pending until it is consumed.
+    assert.deepEqual(seen, ['mcp'])
+    assert.equal(consumePanelTab(), 'mcp')
+    assert.equal(consumePanelTab(), undefined)
+  } finally {
+    off()
+  }
+
+  // After unsubscribing the listener is gone, but a panel that mounts later can
+  // still consume the request.
+  requestPanelTab('rules')
+  assert.deepEqual(seen, ['mcp'])
+  assert.equal(consumePanelTab(), 'rules')
 })

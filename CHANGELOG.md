@@ -2,6 +2,40 @@
 
 本文件记录面向用户的变更。版本号遵循语义化版本；更早的版本未单独记录。
 
+## 0.7.0 — 2026-12-27
+
+### 适配（DSH 0.4.0-rc.1）
+
+- **兼容版本**：`engines.dsh` 由 `^0.3.0-rc.2` 提升为 `^0.4.0-rc.1`；插件版本升至 0.7.0，
+  并重新构建 `dist/host/index.js` 与 `client.js`。旧声明会让 0.4.0-rc.1 直接以
+  `incompatible-version` 拒绝加载整个 bundle。
+- **工作区目录读取**：DSH 0.4.0 起 `Workspace` 不再带 `path` 和 `status()`，改为拥有一个列出
+  目录的环境（记录字段为 `id`、`title`、`defaultEnvironmentId`）。插件的注册工作区列表改从
+  `ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)` 读取主目录；
+  环境无法读取的工作区条目会被跳过，不再让整个列表与生命周期对账失败。主目录相同的工作区按
+  注册顺序取第一个（覆盖项按目录存放，这是 0.4.0 允许的新情形）。工作区改名、移除后的保留、
+  恢复询问与清理行为不变。
+- **客户端模块依赖**：`dsh.client.inject` 补上 `@deepseek-ai/dsh-client-input-trigger`——0.4.0
+  起 `inputTriggers` 服务由该包提供（`dsh-client-ui-input-trigger` 只负责候选菜单），这样
+  `@rule` 提及源注册时服务已就绪。
+- **逐条核对无变化的接口**：`systemPrompt.context`/`getContextOrder('SUBAGENT_DELEGATION')`、
+  `subagents.startActivation`、`tools.register`、`skills.registerProvider`/`snapshot`、
+  `mcpClientHost.validate/mount/probe`、`mcpManager.list`、`webServer.register`、
+  `agent/pre-step`/`tools/result`/`agent/created`/`agent/disposed` 事件、客户端
+  `sidebar.panellist`/`main`/`settings.section` 插槽与 `locale`/`layout` 服务，以及
+  `window.__ModuleLoader__.load` 客户端包格式，在 0.4.0-rc.1 中签名均保持兼容。
+- **测试**：`tests/mcp.e2e.test.mjs` 的宿主替身改为 0.4.0 的工作区结构（`list()` 返回
+  `defaultEnvironmentId`，新增 `environments.mainDirectory`）；`npm run verify` 全量通过。
+- 本版本同时包含 0.6.0 之后未发版的规则模块、模块管理设置页、子智能体/MCP/技能交互对齐与
+  若干修复（详见下方未标版本号的条目）。
+
+### 修复（设置页「管理」跳转）
+
+- **跳转后关闭设置弹窗**：系统设置 `settings.section` 条目收到的 `close` 属性现在会被调用，
+  从「模块管理」点「管理」后设置界面关闭，对应的插件标签页直接可见。
+- **已挂载的面板即时切换标签**：`panel-nav.ts` 新增 `subscribePanelTab` 订阅，主面板已经打开时
+  `requestPanelTab` 也能切换标签，而不是只在下次挂载时才生效；新增 1 项单元测试。
+
 ### 新增（规则模块）
 
 - **规则发现**：全局规则来自 `~/.dsh/rules/*.md`（可用配置 `rulesHome` 或 `DSH_RULES_HOME` 覆盖），文件夹规则来自各级目录的 `.dsh/rules/**/*.md`（递归最多 3 层）与兼容单文件 `RULES.md`、`.dshrules`。加载顺序为全局 → 仓库根 → 各级子目录。
