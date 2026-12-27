@@ -1,514 +1,339 @@
 /**
- * The MCP tab body: data flow and composition.
+ * The plugin's MCP tab.
  *
- * Deliberately the twin of `panel.tsx`. It owns fetching and the wiring around it
- * only; filtering lives in `mcp-view.ts`, and the cards and groups are their own
- * components. The top bar — the segmented control and the workspace picker — is
- * *not* rendered here: it belongs to the shared panel, so switching tabs never
- * changes the workspace and the two tabs cannot disagree about which one is
- * selected.
- *
- * Every behaviour a user can observe — the optimistic patch and its rollback, the
- * restore banner, and the one-question-per-retirement rule — follows the same code
- * path as the skills tab rather than a second implementation that would drift.
+ * It is a second window onto the official Connectors custom-server rows: the
+ * list and editor follow the official `connectors` and `mcpManager` Remote
+ * streams, and every change is submitted through the official services. The
+ * official page and this tab therefore show the same rows and stay in sync.
  *
  * @module dsh-plugin-manager/client/mcp-panel
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react'
-import type { McpListPayload, McpRow, McpScope } from '../shared/mcp-types.js'
-import type { ScopeFilter, StatusFilter } from '../shared/types.js'
-import { FilterRow, SearchBox } from './components/filters.js'
-import { McpGroupSection, mcpRowKey } from './components/mcp-group.js'
-import { RestoreBanner } from './components/restore-banner.js'
-import { RestoreDialog } from './components/restore-dialog.js'
-import { dictionaryFor, format, type Translate } from './hooks.js'
-import type { McpApi } from './mcp-api.js'
-import { countMcpRows, filterMcpGroups, mcpScopeOf, type McpActions } from './mcp-view.js'
-import { loadViewState, normalizeInitialScope, saveViewState } from './view-state.js'
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { McpCustomServerView, McpManagedServerView } from '../shared/mcp-types.js'
+import type { Translate } from './hooks.js'
+import {
+  EMPTY_MCP_SYNC_STATE,
+  type McpSyncController,
+  type McpSyncFailure,
+  type McpSyncState,
+} from './mcp-controller.js'
+import {
+  runtimeSummary,
+  runtimeViewOf,
+  serverStateLabel,
+  serverTarget,
+} from './mcp-view.js'
+import { McpEditor } from './components/mcp-editor.js'
+import { McpRiskDialog } from './components/mcp-dialogs.js'
 
-/** Counters shown before the first load. */
-const EMPTY_STATS = { total: 0, enabled: 0, disabled: 0 } as const
+const NOOP_SUBSCRIBE = (): (() => void) => () => undefined
+const EMPTY_SNAPSHOT = (): McpSyncState => EMPTY_MCP_SYNC_STATE
 
-/** Which MCP dialog is open, and for which row. */
-export type McpDialogState =
-  | { readonly kind: 'create'; readonly scope: McpScope }
-  | { readonly kind: 'edit'; readonly row: McpRow }
-  | { readonly kind: 'duplicate'; readonly row: McpRow }
-  | { readonly kind: 'delete'; readonly row: McpRow }
-
-/**
- * The scope chips this tab offers.
- *
- * Only two buckets exist here, because a custom MCP server is either global or
- * owned by one workspace. Offering the skills tab's "built-in" and "extension"
- * chips would be dead controls that promise a filter with no rows behind it.
- */
-const MCP_SCOPE_FILTERS: ReadonlyArray<{
-  readonly id: ScopeFilter
-  readonly labelKey: 'mcp.scope.all' | 'mcp.scope.global' | 'mcp.scope.workspace'
-}> = [
-  { id: 'all', labelKey: 'mcp.scope.all' },
-  { id: 'global', labelKey: 'mcp.scope.global' },
-  { id: 'workspace', labelKey: 'mcp.scope.workspace' },
-]
+type McpView = { readonly kind: 'list' } | { readonly kind: 'new' } | { readonly kind: 'edit'; readonly id: string }
 
 /** Props for {@link McpPanel}. */
 export interface McpPanelProps {
-  readonly api: McpApi
-  readonly locale: string
-  /** The workspace chosen in the shared top bar. */
-  readonly workspace: string
-  /** Asked when the host resolves a different workspace than the one requested. */
-  readonly onWorkspaceSettled: (root: string) => void
-  readonly revision: number
-  readonly onOpenDialog: (dialog: McpDialogState) => void
-  readonly onPayload: (payload: McpListPayload | undefined) => void
-  readonly onRestore: (root: string, restore: boolean) => void
-  /** Open the shared settings dialog from the header. */
-  readonly onOpenSettings?: (() => void) | undefined
+  readonly controller?: McpSyncController | undefined
+  readonly tt: Translate
+}
+
+function failureText(failure: McpSyncFailure, tt: Translate): string {
+  if (failure.kind === 'conflict') return tt('mcp.sync.conflict')
+  if (failure.kind === 'refused') return tt('mcp.sync.refused', { message: failure.message })
+  return tt('mcp.sync.errorAction', { message: failure.message })
+}
+
+function transportTag(server: McpCustomServerView, tt: Translate): ReactNode {
+  if (server.raw === undefined) return null
+  const stdio = server.raw['transport'] === 'stdio'
+  return <span className="dsm-tag">{tt(stdio ? 'mcp.transport.stdio' : 'mcp.transport.http')}</span>
+}
+
+function McpRow({ server, runtimeView, managerAttached, ready, busy, saving, tt, onEdit, onToggle }: {
+  readonly server: McpCustomServerView
+  readonly runtimeView: McpManagedServerView | undefined
+  readonly managerAttached: boolean
+  readonly ready: boolean
+  readonly busy: boolean
+  readonly saving: boolean
+  readonly tt: Translate
+  readonly onEdit: (server: McpCustomServerView) => void
+  readonly onToggle: (server: McpCustomServerView, next: boolean) => void
+}): ReactNode {
+  const raw = server.raw
+  const target = serverTarget(server)
+  const runtime = managerAttached ? runtimeSummary(runtimeView, tt) : undefined
+  const toggleDisabled = raw === undefined || !ready || busy || saving
+  const tone = server.state === 'on' ? 'on' : server.state === 'failed' ? 'error' : undefined
+  return (
+    <li className="dsm-mcpRow" data-mcp-server={server.name} data-mcp-state={server.state}>
+      <button
+        type="button"
+        className="dsm-mcpRowMain"
+        disabled={raw === undefined}
+        onClick={() => onEdit(server)}
+        title={raw === undefined ? tt('mcp.row.unreadableHint') : tt('mcp.row.editHint')}
+        aria-label={tt('mcp.row.editLabel', { name: server.name })}
+      >
+        <span className="dsm-mcpRowTitle">
+          <span className="dsm-mcpRowName">{server.name}</span>
+          <span className="dsm-statusPill" data-on={tone === 'on' ? 'true' : undefined} data-tone={tone === 'error' ? 'error' : undefined}>
+            {serverStateLabel(server, tt)}
+          </span>
+          {transportTag(server, tt)}
+          {server.inherited ? (
+            <span className="dsm-tag" title={tt('mcp.row.inheritedHint')}>{tt('mcp.row.inheritedTag')}</span>
+          ) : null}
+          {raw === undefined ? (
+            <span className="dsm-tag" data-tone="warn">{tt('mcp.row.unreadableTag')}</span>
+          ) : null}
+        </span>
+        {target !== undefined && target !== '' ? <span className="dsm-mcpEndpoint">{target}</span> : null}
+        {server.state === 'failed' ? (
+          <span className="dsm-mcpRowError">{tt('mcp.row.failed', { message: server.error })}</span>
+        ) : null}
+        {runtime === undefined ? null : (
+          <span className="dsm-mcpRuntime">
+            <span
+              className="dsm-tag"
+              data-tone={runtime.tone === 'ok' ? 'ok' : runtime.tone === 'error' ? 'error' : runtime.tone === 'warn' ? 'warn' : 'muted'}
+            >
+              {runtime.label}
+            </span>
+            {runtime.detail === undefined ? null : (
+              <span className="dsm-mcpRuntimeDetail" title={runtime.detail}>{runtime.detail}</span>
+            )}
+          </span>
+        )}
+      </button>
+      <div className="dsm-mcpRowActions">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={server.state !== 'off'}
+          aria-label={tt('mcp.row.enableLabel', { name: server.name })}
+          title={raw === undefined ? tt('mcp.row.unreadableHint') : undefined}
+          className="dsm-switch"
+          data-on={server.state !== 'off' ? 'true' : undefined}
+          data-mcp-toggle
+          disabled={toggleDisabled}
+          onClick={() => onToggle(server, server.state === 'off')}
+        >
+          <span className="dsm-switchKnob" aria-hidden="true" />
+        </button>
+      </div>
+    </li>
+  )
 }
 
 /**
- * Render the MCP tab body.
+ * Render the MCP tab: the list of official custom-server rows, or the editor
+ * for one row (or a new one).
  *
- * @param props - the API client, the locale and the dialog hooks.
+ * @param props - the shared controller and dictionary.
  */
 export function McpPanel(props: McpPanelProps): ReactNode {
-  const { api, locale, onPayload, workspace } = props
-
-  const tt: Translate = useMemo(() => {
-    const dictionary = dictionaryFor(locale)
-    return (key, values) => format(key, values, dictionary)
-  }, [locale])
-
-  const [payload, setPayload] = useState<McpListPayload | undefined>(undefined)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | undefined>(undefined)
-  const [query, setQuery] = useState('')
-  // The filters are shared with the skills tab through the same remembered view,
-  // so a user who chose "全局" there finds the same choice here. Only the two
-  // buckets this tab actually has are honoured; a remembered "builtin" falls back
-  // to "all" rather than showing an empty list for a filter that has no chip.
-  const [initialView] = useState(() => loadViewState())
-  const [scope, setScope] = useState<ScopeFilter>(
-    initialView.scope === 'builtin' || initialView.scope === 'extension' ? 'all' : initialView.scope,
+  const { controller, tt } = props
+  const snapshot = useSyncExternalStore(
+    controller?.subscribe ?? NOOP_SUBSCRIBE,
+    controller?.getSnapshot ?? EMPTY_SNAPSHOT,
+    controller?.getSnapshot ?? EMPTY_SNAPSHOT,
   )
-  const [status, setStatus] = useState<StatusFilter>(initialView.status)
-  /**
-   * Drop the stale default workspace-only filter when this workspace has no
-   * workspace-scoped MCP servers, mirroring the skills tab.
-   */
-  const scopeNormalized = useRef(false)
+  const [view, setView] = useState<McpView>({ kind: 'list' })
+  const [enabling, setEnabling] = useState<McpCustomServerView | undefined>(undefined)
+
   useEffect(() => {
-    if (scopeNormalized.current || payload === undefined) return
-    scopeNormalized.current = true
-    const hasWorkspaceRows = payload.groups.some((group) => group.scope === 'workspace')
-    const next = normalizeInitialScope(mcpScopeOf(scope), hasWorkspaceRows)
-    if (next !== scope) setScope(next)
-  }, [payload, scope])
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(initialView.collapsed)
-  const [busyKey, setBusyKey] = useState<string | null>(null)
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
-  const [restoreOpen, setRestoreOpen] = useState(false)
-  const [restoreBusy, setRestoreBusy] = useState(false)
-  /** The retirement instant already answered in this session. */
-  const handledRetirement = useRef<number | null>(null)
+    controller?.ensure()
+  }, [controller])
 
-  const generation = useRef(0)
-  const remembered = useRef(initialView.scrollTop)
-  const listNode = useRef<HTMLDivElement | null>(null)
-  const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const restorable = payload?.restorable ?? null
-
-  /**
-   * Ask on every re-registration.
-   *
-   * Keyed by `retiredAt`, not by root: every re-registration stamps a new instant,
-   * so a fresh delete-and-re-create asks again while the same pending question is
-   * never reopened twice.
-   */
-  useEffect(() => {
-    setRestoreBusy(false)
-    if (restorable === null) return
-    if (handledRetirement.current === restorable.retiredAt) return
-    setRestoreOpen(true)
-  }, [restorable])
-
-  /** Restore the remembered offset as soon as the list exists. */
-  const listRef = useCallback((node: HTMLDivElement | null): void => {
-    listNode.current = node
-    if (node === null) return
-    if (remembered.current > 0) node.scrollTop = remembered.current
-  }, [])
-
-  /** Track the offset; the write is trailing so scrolling stays cheap. */
-  const onListScroll = useCallback((event: UIEvent<HTMLDivElement>): void => {
-    remembered.current = event.currentTarget.scrollTop
-    if (scrollTimer.current !== null) return
-    scrollTimer.current = setTimeout(() => {
-      scrollTimer.current = null
-      saveViewState({ scrollTop: remembered.current })
-    }, 200)
-  }, [])
-
-  // A pending offset must not be lost when the page is left mid-scroll.
-  useEffect(
-    () => () => {
-      if (scrollTimer.current === null) return
-      clearTimeout(scrollTimer.current)
-      scrollTimer.current = null
-      saveViewState({ scrollTop: remembered.current })
-    },
-    [],
-  )
-
-  // The filters and the collapsed groups share one writer. The search text stays
-  // out of it, because a restored query would silently hide rows on the next visit.
-  useEffect(() => {
-    saveViewState({ scope, status, collapsed })
-  }, [scope, status, collapsed])
-
-  /**
-   * Load the MCP catalog for the workspace in view.
-   *
-   * Every read also settles the picker: the payload names the workspace the host
-   * answered for, so a selection that no longer exists is replaced in the same pass
-   * instead of surviving as a locked row.
-   */
-  const fill = useCallback(async (): Promise<void> => {
-    generation.current += 1
-    const mine = generation.current
-    setLoading(true)
-    setError(undefined)
-    try {
-      const next = await api.list(workspace === '' ? undefined : workspace)
-      if (mine !== generation.current) return
-      setPayload(next)
-      onPayload(next)
-      if (next.workspace !== workspace && next.workspace !== '') props.onWorkspaceSettled(next.workspace)
-    } catch (caught) {
-      if (mine !== generation.current) return
-      setError(tt('list.error', { error: caught instanceof Error ? caught.message : String(caught) }))
-    } finally {
-      // Clear the flag only for the read that owns it: an older request settling
-      // after a newer one started must not flip `loading` off while the newer
-      // request is still in flight.
-      if (mine === generation.current) setLoading(false)
+  const toggleServer = useCallback((server: McpCustomServerView, next: boolean): void => {
+    if (controller === undefined) return
+    if (next && server.raw?.transport === 'stdio') {
+      setEnabling(server)
+      return
     }
-  }, [api, tt, onPayload, props, workspace])
+    void controller.setEnabled(server.id, next)
+  }, [controller])
 
-  const fillRef = useRef(fill)
-  fillRef.current = fill
+  const connected = snapshot.connectorsAttached
+  const ready = connected && snapshot.status === 'ready'
 
-  // A workspace change starts a new offset: the old one would land in the middle
-  // of an unrelated list.
-  useEffect(() => {
-    remembered.current = 0
-    if (listNode.current !== null) listNode.current.scrollTop = 0
-    void fillRef.current()
-  }, [workspace])
-
-  /**
-   * Re-read on a filter change and on an explicit revision bump.
-   *
-   * `fill` is deliberately not in this list: it changes identity with the
-   * workspace, and including it would fetch twice for one switch.
-   */
-  useEffect(() => {
-    void fillRef.current()
-  }, [scope, status, props.revision])
-
-  /** Also refresh when the page becomes visible again. Never a timer. */
-  useEffect(() => {
-    const onVisible = (): void => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      void fillRef.current()
-    }
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
-    if (typeof window !== 'undefined') window.addEventListener('pageshow', onVisible)
-    return () => {
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
-      if (typeof window !== 'undefined') window.removeEventListener('pageshow', onVisible)
-    }
-  }, [])
-
-  /** Patch one row in place so a toggle does not refetch the whole catalog. */
-  const patchRow = useCallback((key: string, patch: Partial<McpRow>): void => {
-    setPayload((current) => {
-      if (current === undefined) return current
-      let enabledDelta = 0
-      const groups = current.groups.map((group) => ({
-        ...group,
-        servers: group.servers.map((row) => {
-          if (mcpRowKey(row) !== key) return row
-          const next = { ...row, ...patch }
-          enabledDelta += Number(next.effectiveEnabled) - Number(row.effectiveEnabled)
-          return next
-        }),
-      }))
-      return {
-        ...current,
-        groups,
-        stats: {
-          ...current.stats,
-          enabled: current.stats.enabled + enabledDelta,
-          disabled: current.stats.disabled - enabledDelta,
-        },
-      }
-    })
-  }, [])
-
-  /**
-   * Run a mutation optimistically and roll it back if the route refuses.
-   */
-  const mutate = useCallback(
-    async (row: McpRow, optimistic: Partial<McpRow>, action: () => Promise<unknown>, reload = false): Promise<void> => {
-      const key = mcpRowKey(row)
-      setBusyKey(key)
-      setRowErrors((current) => {
-        const next = { ...current }
-        delete next[key]
-        return next
-      })
-      patchRow(key, optimistic)
-      try {
-        await action()
-        if (reload) await fillRef.current()
-      } catch (caught) {
-        const revert: Record<string, unknown> = {}
-        for (const field of Object.keys(optimistic)) revert[field] = row[field as keyof McpRow]
-        patchRow(key, revert as Partial<McpRow>)
-        setRowErrors((current) => ({
-          ...current,
-          [key]: caught instanceof Error ? caught.message : String(caught),
-        }))
-      } finally {
-        setBusyKey(null)
-      }
-    },
-    [patchRow],
-  )
-
-  /**
-   * Run one enablement action for a row.
-   *
-   * A global action also clears the workspace override, because an override left
-   * behind would keep deciding the row and the button would appear to do nothing.
-   * The optimistic patch is the state after *both* writes, so the main label, the
-   * status pill and the caret menu all refresh in the same commit.
-   */
-  const runCommand = useCallback(
-    (row: McpRow, action: McpActions['main']): void => {
-      // A retired configuration is paused until the user answers; the route refuses
-      // the write, so ask first instead of surfacing an error.
-      if (restorable !== null) {
-        setRestoreOpen(true)
-        return
-      }
-      const nextOverride = action.override ?? row.override
-      const givesBack = action.override === 'default' && action.global === undefined
-      const nextGlobal = action.global ?? (givesBack ? true : row.globalEnabled)
-      const effective = nextOverride === 'enabled' ? true : nextOverride === 'disabled' ? false : nextGlobal
-
-      void mutate(
-        row,
-        { override: nextOverride, globalEnabled: nextGlobal, effectiveEnabled: effective },
-        async () => {
-          if (action.global !== undefined) {
-            await api.setGlobal(row.name, action.global, workspace)
-            return
-          }
-          await api.setOverride(row.name, action.override ?? 'default', workspace)
-        },
-        // Clearing an override hands the row back to the global layer, whose real
-        // value this panel cannot predict.
-        action.override === 'default' && action.global === undefined,
-      )
-    },
-    [api, mutate, restorable, workspace],
-  )
-
-  /** Answer the restore question; closing the dialog only postpones it. */
-  const decideRestore = (root: string, restore: boolean): void => {
-    if (restorable !== null) handledRetirement.current = restorable.retiredAt
-    setRestoreOpen(false)
-    setRestoreBusy(true)
-    props.onRestore(root, restore)
-  }
-
-  const groups = useMemo(
-    () => filterMcpGroups(payload?.groups ?? [], { query, scope: mcpScopeOf(scope), status }),
-    [payload, query, scope, status],
-  )
-  const shown = countMcpRows(groups)
-  const stats = payload?.stats ?? EMPTY_STATS
-  const warnings = payload?.warnings ?? []
-
-  const toggleGroup = useCallback((key: string): void => {
-    setCollapsed((current) => ({ ...current, [key]: current[key] !== true }))
-  }, [])
-
-  const clearFilters = useCallback((): void => {
-    setQuery('')
-    setStatus('all')
-    setScope('all')
-  }, [])
-
-  let listArea: ReactNode
-  if (error !== undefined && payload === undefined) {
-    listArea = (
-      <div className="dsm-empty">
-        <span className="dsm-emptyTitle">{error}</span>
-        <button type="button" className="dsm-btn" onClick={() => void fillRef.current()}>
-          {tt('list.retry')}
+  const failureBanner = snapshot.failure === undefined ? null : (
+    <div className="dsm-banner" data-tone={snapshot.failure.kind === 'conflict' ? 'warn' : 'error'} role="alert">
+      <span>{failureText(snapshot.failure, tt)}</span>
+      <span className="dsm-bannerActions">
+        <button
+          type="button"
+          className="dsm-btn dsm-btnSm"
+          onClick={() => controller?.dismissFailure()}
+        >
+          {tt('common.close')}
         </button>
-      </div>
-    )
-  } else if (loading && payload === undefined) {
-    listArea = (
-      <div className="dsm-empty">
-        <span className="dsm-emptyTitle">{tt('browse.loading')}</span>
-      </div>
-    )
-  } else if (shown === 0) {
-    const filtered = query !== '' || scope !== 'all' || status !== 'all'
-    listArea = (
-      <div className="dsm-empty">
-        <span className="dsm-emptyTitle">{filtered ? tt('mcp.list.emptyFiltered') : tt('mcp.list.empty')}</span>
-        <span className="dsm-emptyHint">{filtered ? '' : tt('mcp.list.emptyHint')}</span>
-        {filtered ? (
-          <button type="button" className="dsm-btn" onClick={clearFilters}>
-            {tt('list.clearFilters')}
-          </button>
+      </span>
+    </div>
+  )
+
+  const streamBanner = snapshot.status === 'error' ? (
+    <div className="dsm-banner" data-tone="error" role="alert">
+      <span>{snapshot.streamError === undefined
+        ? tt('mcp.sync.streamErrorGeneric')
+        : tt('mcp.sync.streamError', { message: snapshot.streamError })}</span>
+      <span className="dsm-bannerActions">
+        <button type="button" className="dsm-btn dsm-btnSm" onClick={() => controller?.retry()}>
+          {tt('mcp.retry')}
+        </button>
+      </span>
+    </div>
+  ) : null
+
+  const runtimeBanner = snapshot.managerAttached && snapshot.runtimeStatus === 'error' ? (
+    <div className="dsm-banner" data-tone="warn" role="alert">
+      <span>{tt('mcp.sync.runtimeError', { message: snapshot.runtimeError ?? '' })}</span>
+      <span className="dsm-bannerActions">
+        <button type="button" className="dsm-btn dsm-btnSm" onClick={() => controller?.retry()}>
+          {tt('mcp.retry')}
+        </button>
+      </span>
+    </div>
+  ) : null
+
+  const managerHint = connected && snapshot.status !== 'unavailable' && !snapshot.managerAttached ? (
+    <div className="dsm-banner" data-tone="warn">
+      {tt('mcp.sync.managerUnavailable')}
+    </div>
+  ) : null
+
+  const notices = (
+    <>
+      {failureBanner}
+      {streamBanner}
+      {runtimeBanner}
+      {managerHint}
+    </>
+  )
+
+  if (view.kind !== 'list') {
+    const editingId = view.kind === 'edit' ? view.id : undefined
+    const selectedRow = editingId === undefined
+      ? undefined
+      : snapshot.servers.find((server) => server.id === editingId)
+    return (
+      <div className="dsm-mcpPane" data-mcp-panel>
+        {notices}
+        {controller === undefined ? (
+          <div className="dsm-banner" data-tone="warn" role="alert">{tt('mcp.sync.unavailableTitle')}</div>
         ) : (
-          <button
-            type="button"
-            className="dsm-btn dsm-btnPrimary"
-            onClick={() => props.onOpenDialog({ kind: 'create', scope: 'global' })}
-          >
-            {tt('mcp.add')}
-          </button>
+          <McpEditor
+            key={editingId ?? 'new'}
+            controller={controller}
+            state={snapshot}
+            tt={tt}
+            row={selectedRow}
+            editingId={editingId}
+            servers={snapshot.servers}
+            onClose={() => setView({ kind: 'list' })}
+            onSaved={() => setView({ kind: 'list' })}
+          />
         )}
       </div>
     )
-  } else {
-    listArea = (
-      <div className="dsm-list" ref={listRef} onScroll={onListScroll}>
-        {groups.map((group) => (
-          <McpGroupSection
-            key={group.scope}
-            group={group}
-            collapsed={collapsed[group.scope] === true}
-            locale={locale}
-            tt={tt}
-            busyKey={busyKey}
-            rowErrors={rowErrors}
-            onToggle={() => toggleGroup(group.scope)}
-            onAdd={() => props.onOpenDialog({ kind: 'create', scope: group.scope })}
-            onCommand={runCommand}
-            onEdit={(row) => props.onOpenDialog({ kind: 'edit', row })}
-            onDuplicate={(row) => props.onOpenDialog({ kind: 'duplicate', row })}
-            onDelete={(row) => props.onOpenDialog({ kind: 'delete', row })}
-            onTest={(row) => props.onOpenDialog({ kind: 'edit', row })}
-            onReconnect={(row) => {
-              void mutate(row, {}, () => api.reconnect(row.name, workspace), true)
-            }}
-          />
-        ))}
-      </div>
-    )
   }
 
+  const enabled = snapshot.servers.filter((server) => server.state !== 'off').length
+  const total = snapshot.servers.length
+
   return (
-    <>
-      <div className="dsm-titleRow">
-        <h2 className="dsm-title">{tt('mcp.title')}</h2>
-        <span className="dsm-spacer" />
-        <div className="dsm-actions">
-          <button
-            type="button"
-            className="dsm-btn"
-            disabled={loading}
-            aria-busy={loading}
-            title={tt('refresh')}
-            onClick={() => void fillRef.current()}
-          >
-            {loading ? <span className="dsm-spinner" /> : null}
-            <span>{loading ? tt('refreshing') : tt('refresh')}</span>
-          </button>
-          {props.onOpenSettings === undefined ? null : (
-            <button
-              type="button"
-              className="dsm-btn"
-              title={tt('settings.title')}
-              onClick={props.onOpenSettings}
-            >
-              {tt('settings.title')}
-            </button>
-          )}
-          <button
-            type="button"
-            className="dsm-btn dsm-btnPrimary"
-            title={tt('mcp.add')}
-            onClick={() => props.onOpenDialog({ kind: 'create', scope: 'global' })}
-          >
-            {tt('mcp.add')}
-          </button>
+    <div className="dsm-mcpPane" data-mcp-panel>
+      <div className="dsm-mcpHead">
+        <div className="dsm-mcpTitleBlock">
+          <h2 className="dsm-mcpTitle">{tt('mcp.title')}</h2>
+          <p className="dsm-hint">{tt('mcp.subtitle')}</p>
         </div>
+        <span className="dsm-spacer" />
+        {snapshot.status === 'ready' ? (
+          <span className="dsm-tag" data-tone="ok">{tt('mcp.sync.live')}</span>
+        ) : snapshot.status === 'loading' ? (
+          <span className="dsm-tag">{tt('mcp.sync.loadingShort')}</span>
+        ) : null}
+        <button
+          type="button"
+          className="dsm-btn dsm-btnSm"
+          disabled={!controller || !connected}
+          onClick={() => controller?.refresh()}
+          data-mcp-refresh
+        >
+          {tt('mcp.refresh')}
+        </button>
+        <button
+          type="button"
+          className="dsm-btn dsm-btnSm dsm-btnPrimary"
+          disabled={!controller || !ready}
+          onClick={() => setView({ kind: 'new' })}
+          data-mcp-add
+        >
+          {tt('mcp.addServer')}
+        </button>
       </div>
 
-      <p className="dsm-stats">
-        {tt('mcp.stats.line', { total: stats.total, enabled: stats.enabled, disabled: stats.disabled })}
-      </p>
+      {notices}
 
-      {restorable === null ? null : (
-        <RestoreBanner
-          info={restorable}
-          busy={restoreBusy}
-          tt={tt}
-          onDecide={(restore) => decideRestore(restorable.root, restore)}
-        />
+      {controller === undefined || !connected ? (
+        <div className="dsm-empty">
+          <span className="dsm-emptyTitle">{tt('mcp.sync.unavailableTitle')}</span>
+          <span className="dsm-emptyHint">{tt('mcp.sync.unavailableHint')}</span>
+        </div>
+      ) : snapshot.status === 'unavailable' ? (
+        <div className="dsm-banner" data-tone="warn" role="alert">{tt('mcp.sync.unavailableHost')}</div>
+      ) : snapshot.status === 'idle' || snapshot.status === 'loading' ? (
+        <div className="dsm-empty">
+          <span className="dsm-emptyTitle">{tt('mcp.sync.loading')}</span>
+        </div>
+      ) : snapshot.servers.length === 0 && snapshot.status === 'ready' ? (
+        <div className="dsm-empty">
+          <span className="dsm-emptyTitle">{tt('mcp.list.empty')}</span>
+          <span className="dsm-emptyHint">{tt('mcp.list.emptyHint')}</span>
+        </div>
+      ) : (
+        <>
+          {total > 0 ? (
+            <p className="dsm-stats">{tt('mcp.stats.line', { total, enabled, disabled: total - enabled })}</p>
+          ) : null}
+          <ul className="dsm-mcpList">
+            {snapshot.servers.map((server) => (
+              <McpRow
+                key={server.id}
+                server={server}
+                runtimeView={runtimeViewOf(snapshot.runtime, server.name)}
+                managerAttached={snapshot.managerAttached}
+                ready={ready}
+                busy={snapshot.busy}
+                saving={snapshot.saving}
+                tt={tt}
+                onEdit={(target) => setView({ kind: 'edit', id: target.id })}
+                onToggle={toggleServer}
+              />
+            ))}
+          </ul>
+        </>
       )}
 
-      {payload !== undefined && !payload.available ? (
-        <div className="dsm-banner" data-tone="warn">
-          {tt('mcp.list.unavailable')}
-        </div>
-      ) : null}
-      {error !== undefined && payload !== undefined ? (
-        <div className="dsm-banner" data-tone="error">
-          {error}
-        </div>
-      ) : null}
-      {warnings.length > 0 ? (
-        <div className="dsm-banner" data-tone="warn" title={warnings.join('\n')}>
-          {`${tt('list.warnings', { count: warnings.length })} · ${warnings[0] ?? ''}`}
-        </div>
-      ) : null}
-
-      <SearchBox value={query} tt={tt} onChange={setQuery} />
-      <FilterRow
-        scope={scope}
-        status={status}
-        shown={shown}
-        tt={tt}
-        onScope={setScope}
-        onStatus={setStatus}
-        scopeFilters={MCP_SCOPE_FILTERS}
-      />
-      {listArea}
-
-      {restoreOpen && restorable !== null ? (
-        <RestoreDialog
-          info={restorable}
-          busy={restoreBusy}
+      {enabling === undefined ? null : (
+        <McpRiskDialog
           tt={tt}
-          onClose={() => setRestoreOpen(false)}
-          onDecide={(restore) => decideRestore(restorable.root, restore)}
+          title={tt('mcp.form.riskTitle')}
+          body={tt('mcp.form.riskEnableBody', {
+            command: serverTarget(enabling) ?? enabling.name,
+          })}
+          confirmLabel={tt('mcp.form.riskEnableConfirm')}
+          onCancel={() => setEnabling(undefined)}
+          onConfirm={() => {
+            const target = enabling
+            setEnabling(undefined)
+            if (target !== undefined) void controller?.setEnabled(target.id, true)
+          }}
         />
-      ) : null}
-    </>
+      )}
+    </div>
   )
 }

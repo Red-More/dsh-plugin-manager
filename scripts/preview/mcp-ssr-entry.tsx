@@ -1,157 +1,115 @@
 /**
- * Render the MCP tab to a static page.
+ * Render the official-sync MCP tab to a static page.
  *
- * Same idea as `ssr-entry.tsx`: the page is composed from the shipped components,
- * so the image cannot drift from what the plugin renders. The data-fetching panel
- * is skipped because it only fills in through effects, which do not run outside a
- * browser; everything below the top bar is real markup from the real components.
- *
- * Run through `scripts/preview/build-mcp-preview.mjs`, which writes
+ * Same idea as `ssr-entry.tsx`: the markup comes from the shipped components.
+ * The controller is a tiny stub with a ready snapshot because the real one
+ * follows the official Remote streams inside the browser; the panel's server
+ * render only reads the snapshot. Run through
+ * `scripts/preview/build-mcp-preview.mjs`, which writes
  * `.preview/mcp-manager.html`.
  */
 
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { FilterRow, SearchBox } from '../../src/client/components/filters.js'
-import { McpGroupSection } from '../../src/client/components/mcp-group.js'
-import { RestoreBanner } from '../../src/client/components/restore-banner.js'
 import { TopNav } from '../../src/client/components/top-nav.js'
+import { McpPanel } from '../../src/client/mcp-panel.js'
+import { EMPTY_MCP_SYNC_STATE } from '../../src/client/mcp-controller.js'
 import { CSS } from '../../src/client/styles.js'
 import { dictionaryFor, format } from '../../src/client/hooks.js'
 
 const tt = (key, values) => format(key, values, dictionaryFor('zh'))
 const noop = () => {}
 
-/** A row with sensible defaults. */
-function row(overrides) {
-  return {
-    name: 'demo',
-    description: 'Demo MCP server',
-    definition: { transport: 'stdio', command: 'npx', args: ['-y', 'demo-mcp'], env: [], cwd: '' },
-    scope: 'global',
-    workspaceRoot: null,
-    globalEnabled: true,
-    override: 'default',
-    effectiveEnabled: true,
-    runtime: { state: 'connected', toolCount: 4, lastError: null, tools: [] },
-    reason: null,
-    paused: false,
-    ...overrides,
-  }
+const servers = [
+  {
+    id: 'mcp-server-codegraph',
+    name: 'codegraph',
+    state: 'on',
+    inherited: false,
+    raw: {
+      serverName: 'codegraph',
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', 'codegraph-mcp'],
+      env: { API_KEY: '${credential:MCP_CODEGRAPH_ENV_API_KEY}' },
+    },
+  },
+  {
+    id: 'mcp-server-linear',
+    name: 'linear',
+    state: 'on',
+    inherited: false,
+    raw: {
+      serverName: 'linear',
+      transport: 'streamable-http',
+      url: 'https://mcp.linear.app/mcp',
+      headers: { Authorization: 'Bearer ${credential:MCP_LINEAR_TOKEN}' },
+    },
+  },
+  {
+    id: 'mcp-server-legacy-search',
+    name: 'legacy-search',
+    state: 'off',
+    inherited: false,
+    raw: {
+      serverName: 'legacy-search',
+      transport: 'stdio',
+      command: 'node',
+      args: ['legacy.js'],
+    },
+  },
+  {
+    id: 'mcp-server-broken',
+    name: 'broken-server',
+    state: 'failed',
+    error: 'spawn does-not-exist ENOENT',
+    inherited: false,
+    raw: { serverName: 'broken-server', transport: 'stdio', command: 'does-not-exist' },
+  },
+  {
+    id: 'mcp-server-inherited',
+    name: 'bundle-provided',
+    state: 'on',
+    inherited: true,
+    raw: {
+      serverName: 'bundle-provided',
+      transport: 'streamable-http',
+      url: 'https://mcp.example.com/mcp',
+      toolLoading: 'on-demand',
+    },
+  },
+]
+
+const runtime = [
+  { name: 'codegraph', configured: true, status: { state: 'connected', toolCount: 6, connectedAt: 1 } },
+  { name: 'linear', configured: true, status: { state: 'reconnecting', attempt: 2, maxAttempts: 10, nextRetryAtMs: 2, lastError: 'connect timed out' } },
+  { name: 'legacy-search', configured: false, status: { state: 'disabled' } },
+  { name: 'broken-server', configured: true, status: { state: 'failed', reason: 'gave-up', lastError: 'spawn does-not-exist ENOENT' } },
+  { name: 'bundle-provided', configured: true, status: { state: 'connected', toolCount: 2, connectedAt: 1 } },
+]
+
+const snapshot = {
+  ...EMPTY_MCP_SYNC_STATE,
+  status: 'ready',
+  connectorsAttached: true,
+  managerAttached: true,
+  runtimeStatus: 'ready',
+  revision: 'preview-revision',
+  servers,
+  runtime,
 }
 
-const globalGroup = {
-  scope: 'global',
-  label: { zh: '全局 MCP', en: 'Global MCP' },
-  servers: [
-    row({
-      name: 'codegraph',
-      description: '本地代码图谱：符号、调用关系与影响面。',
-      definition: { transport: 'stdio', command: 'npx', args: ['-y', 'codegraph-mcp'], env: [], cwd: '' },
-      runtime: { state: 'connected', toolCount: 6, lastError: null, tools: [] },
-    }),
-    row({
-      name: 'linear',
-      description: 'Read and update Linear issues.',
-      definition: {
-        transport: 'streamable-http',
-        url: 'https://mcp.linear.app/sse',
-        headers: [],
-        auth: 'none',
-        toolLoading: 'on-demand',
-      },
-      runtime: { state: 'connected', toolCount: 12, lastError: null, tools: [] },
-    }),
-    row({
-      name: 'legacy-search',
-      description: '旧的内网搜索服务，已停用。',
-      definition: { transport: 'stdio', command: 'node', args: ['legacy.js'], env: [], cwd: '' },
-      globalEnabled: false,
-      effectiveEnabled: false,
-      runtime: { state: 'disabled', toolCount: 0, lastError: null, tools: [] },
-    }),
-    row({
-      name: 'broken-server',
-      description: '启动失败的示例：命令不存在。',
-      definition: { transport: 'stdio', command: 'does-not-exist', args: [], env: [], cwd: '' },
-      globalEnabled: false,
-      effectiveEnabled: false,
-      reason: 'failed',
-      runtime: { state: 'failed', toolCount: 0, lastError: 'spawn does-not-exist ENOENT', tools: [] },
-    }),
-  ],
+const controller = {
+  subscribe: () => noop,
+  getSnapshot: () => snapshot,
+  ensure: noop,
+  refresh: noop,
+  retry: noop,
+  dismissFailure: noop,
 }
-
-const workspaceGroup = {
-  scope: 'workspace',
-  label: { zh: '当前工作区 MCP', en: 'Workspace MCP' },
-  servers: [
-    row({
-      name: 'repo-tools',
-      description: '只在这个仓库里可见的本地工具集。',
-      scope: 'workspace',
-      workspaceRoot: 'C:/work/my-app',
-      definition: { transport: 'stdio', command: './tools/mcp-server', args: ['--repo', '.'], env: [], cwd: '' },
-      override: 'enabled',
-      runtime: { state: 'connected', toolCount: 3, lastError: null, tools: [] },
-    }),
-    row({
-      name: 'paused-one',
-      description: '工作区旧配置待处理期间的示例。',
-      scope: 'workspace',
-      workspaceRoot: 'C:/work/my-app',
-      definition: { transport: 'stdio', command: 'node', args: ['old.js'], env: [], cwd: '' },
-      paused: true,
-      effectiveEnabled: false,
-    }),
-  ],
-}
-
-const section = (group) =>
-  renderToStaticMarkup(
-    createElement(McpGroupSection, {
-      group,
-      collapsed: false,
-      locale: 'zh-CN',
-      tt,
-      busyKey: null,
-      rowErrors: {},
-      onToggle: noop,
-      onAdd: noop,
-      onCommand: noop,
-      onEdit: noop,
-      onDuplicate: noop,
-      onDelete: noop,
-      onTest: noop,
-      onReconnect: noop,
-    }),
-  )
 
 const nav = renderToStaticMarkup(createElement(TopNav, { active: 'mcp', tt, onChange: noop }))
-const search = renderToStaticMarkup(createElement(SearchBox, { value: '', tt, onChange: noop }))
-const filters = renderToStaticMarkup(
-  createElement(FilterRow, {
-    scope: 'all',
-    status: 'all',
-    shown: 6,
-    tt,
-    onScope: noop,
-    onStatus: noop,
-    scopeFilters: [
-      { id: 'all', labelKey: 'mcp.scope.all' },
-      { id: 'global', labelKey: 'mcp.scope.global' },
-      { id: 'workspace', labelKey: 'mcp.scope.workspace' },
-    ],
-  }),
-)
-const restoreBanner = renderToStaticMarkup(
-  createElement(RestoreBanner, {
-    info: { root: '/work/app', title: 'my-app', retiredAt: 1, expiresAt: 2, remainingDays: 5, prompted: false },
-    busy: false,
-    tt,
-    onDecide: noop,
-  }),
-)
+const panel = renderToStaticMarkup(createElement(McpPanel, { controller, tt }))
 
 const tokens = `
 :root{
@@ -175,26 +133,8 @@ const html = `<!doctype html>
     <div class="dsm-topbar">
       ${nav}
       <span class="dsm-spacer"></span>
-      <select class="dsm-select"><option>my-app</option><option>website</option></select>
     </div>
-  <div class="dsm-body"><div class="dsm-main">
-      <div class="dsm-titleRow">
-        <h2 class="dsm-title">MCP</h2>
-        <span class="dsm-spacer"></span>
-        <div class="dsm-actions">
-          <button type="button" class="dsm-btn"><span>刷新</span></button>
-          <button type="button" class="dsm-btn dsm-btnPrimary"><span>新建 MCP</span></button>
-        </div>
-      </div>
-      <p class="dsm-stats">MCP 总数 6 · 已启用 4 · 已禁用 2</p>
-      ${restoreBanner}
-      ${search}
-      ${filters}
-      <div class="dsm-list">
-        ${section(globalGroup)}
-        ${section(workspaceGroup)}
-      </div>
-    </div></div>
+    <div class="dsm-body"><div class="dsm-main">${panel}</div></div>
   </div>
 </div>
 </body></html>`

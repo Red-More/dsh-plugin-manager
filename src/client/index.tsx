@@ -14,7 +14,8 @@ import { SidebarIcon } from './components/icons.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
 import { SkillManagerPage } from './page.js'
 import { ModuleSettingsPage } from './components/module-settings.js'
-import { createMcpApi } from './mcp-api.js'
+import { McpSyncController } from './mcp-controller.js'
+import { bindMcpRemotes, type McpRemoteScope } from './mcp-remotes.js'
 import { requestPanelTab } from './panel-nav.js'
 import { createRulesApi } from './rules-api.js'
 import { registerRuleMentionSource } from './rules-mention.js'
@@ -48,10 +49,15 @@ interface ClientContext {
   }
   get?(name: string): unknown
   effect?(body: () => () => void, label?: string): () => void
+  /**
+   * Run a callback once the named services exist. Optional so a minimal shell
+   * (or a test) without Cordis can still apply the plugin.
+   */
+  inject?(deps: readonly string[], callback: (scope: McpRemoteScope) => void): unknown
 }
 
 /** Services requested before activation. */
-export const inject = ['slots', 'locale', 'layout'] as const
+export const inject = ['slots', 'locale', 'layout', 'remote'] as const
 
 /** The active locale, tolerant of a missing locale service. */
 function activeLocale(ctx: ClientContext): string {
@@ -94,7 +100,7 @@ function safeEffect(ctx: ClientContext, body: () => () => void, label: string): 
 /** Mount the plugin. */
 export function apply(ctx: ClientContext): void {
   const api = createApi()
-  const mcpApi = createMcpApi()
+  const mcpController = new McpSyncController()
   const rulesApi = createRulesApi()
 
   safeEffect(
@@ -128,7 +134,7 @@ export function apply(ctx: ClientContext): void {
   /** The center-column page. */
   const Page = (): ReactNode => {
     const locale = activeLocale(ctx)
-    return <SkillManagerPage api={api} locale={locale} />
+    return <SkillManagerPage api={api} locale={locale} mcpController={mcpController} />
   }
 
   /** Owner props the settings shell supplies to each `settings.section` entry. */
@@ -145,7 +151,7 @@ export function apply(ctx: ClientContext): void {
     return (
       <ModuleSettingsPage
         api={api}
-        mcpApi={mcpApi}
+        mcpController={mcpController}
         rulesApi={rulesApi}
         tt={tt}
         onOpenPanel={(tab) => {
@@ -229,6 +235,16 @@ export function apply(ctx: ClientContext): void {
       }
     },
     'skill-manager: ui mounts',
+  )
+
+  // The official Connectors page and the official MCP manager expose their
+  // namespaces as `remote:connectors` and `remote:mcpManager` services (DSH
+  // 0.4). Wait for both before attaching, so our MCP tab degrades to an
+  // "unavailable" notice when the official Connectors plugin is missing.
+  safeEffect(
+    ctx,
+    () => bindMcpRemotes(ctx, mcpController),
+    'skill-manager: MCP remotes',
   )
 }
 

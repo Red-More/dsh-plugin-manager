@@ -235,9 +235,9 @@ export function createAgentRoutes(deps: AgentRouteDeps): Route[] {
   /**
    * Flip the global layer of one card.
    *
-   * Matches `/set-global` and `/mcp/set-global`: the card's own frontmatter is
-   * written and the workspace override for the workspace in view is cleared, so
-   * a leftover override never keeps deciding the row.
+   * Matches `/set-global`: the card's own frontmatter is written and the
+   * workspace override for the workspace in view is cleared, so a leftover
+   * override never keeps deciding the row.
    */
   const setGlobal = wrap(async (request, response) => {
     const body = await readJsonBody(request, JSON_BODY_MAX)

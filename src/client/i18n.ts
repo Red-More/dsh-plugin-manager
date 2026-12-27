@@ -436,6 +436,137 @@ export type MessageKey =
   | 'mcp.delete.title'
   | 'mcp.delete.body'
   | 'mcp.delete.keepConfig'
+  // ---- MCP official-sync UI ----------------------------------------------
+  | 'mcp.subtitle'
+  | 'mcp.addServer'
+  | 'mcp.refresh'
+  | 'mcp.retry'
+  | 'mcp.sync.live'
+  | 'mcp.sync.loading'
+  | 'mcp.sync.loadingShort'
+  | 'mcp.sync.unavailableTitle'
+  | 'mcp.sync.unavailableHint'
+  | 'mcp.sync.unavailableHost'
+  | 'mcp.sync.streamError'
+  | 'mcp.sync.streamErrorGeneric'
+  | 'mcp.sync.runtimeError'
+  | 'mcp.sync.managerUnavailable'
+  | 'mcp.sync.conflict'
+  | 'mcp.sync.refused'
+  | 'mcp.sync.errorAction'
+  | 'mcp.row.state.on'
+  | 'mcp.row.state.off'
+  | 'mcp.row.state.failed'
+  | 'mcp.row.state.gone'
+  | 'mcp.row.inheritedTag'
+  | 'mcp.row.inheritedHint'
+  | 'mcp.row.unreadableTag'
+  | 'mcp.row.unreadableHint'
+  | 'mcp.row.failed'
+  | 'mcp.row.editHint'
+  | 'mcp.row.editLabel'
+  | 'mcp.row.enableLabel'
+  | 'mcp.row.probeDisabledOn'
+  | 'mcp.row.probeDisabledManager'
+  | 'mcp.row.restart'
+  | 'mcp.row.restarting'
+  | 'mcp.row.restartDisabled'
+  | 'mcp.runtime.closed'
+  | 'mcp.runtime.waitingCredentials'
+  | 'mcp.runtime.waitingAuthorization'
+  | 'mcp.runtime.reconnectingDetail'
+  | 'mcp.runtime.cleanupUnconfirmed'
+  | 'mcp.probe.running'
+  | 'mcp.probe.passed'
+  | 'mcp.probe.passedTruncated'
+  | 'mcp.probe.failed'
+  | 'mcp.editor.addTitle'
+  | 'mcp.editor.editTitle'
+  | 'mcp.editor.back'
+  | 'mcp.editor.gone'
+  | 'mcp.editor.unreadable'
+  | 'mcp.editor.externalChanged'
+  | 'mcp.editor.reloadOfficial'
+  | 'mcp.editor.mode.label'
+  | 'mcp.editor.mode.json'
+  | 'mcp.editor.mode.form'
+  | 'mcp.editor.jsonLabel'
+  | 'mcp.editor.jsonHint'
+  | 'mcp.editor.jsonTemplateHint'
+  | 'mcp.editor.format'
+  | 'mcp.editor.examples'
+  | 'mcp.editor.example.stdio'
+  | 'mcp.editor.example.http'
+  | 'mcp.editor.example.oauth'
+  | 'mcp.editor.useExample'
+  | 'mcp.editor.secretsTitle'
+  | 'mcp.editor.secretsHint'
+  | 'mcp.editor.secretStored'
+  | 'mcp.editor.secretRequired'
+  | 'mcp.editor.secretPlaceholderStored'
+  | 'mcp.editor.secretPlaceholderNew'
+  | 'mcp.editor.secretRef'
+  | 'mcp.editor.secretKindEnv'
+  | 'mcp.editor.secretKindHeader'
+  | 'mcp.editor.secretKindToken'
+  | 'mcp.editor.preservedHint'
+  | 'mcp.editor.fixJsonFirst'
+  | 'mcp.editor.notReady'
+  | 'mcp.editor.saveBlockedStale'
+  | 'mcp.editor.probeDirty'
+  | 'mcp.editor.delete'
+  | 'mcp.editor.newProbeHint'
+  | 'mcp.form.nameFixed'
+  | 'mcp.form.argsAdd'
+  | 'mcp.form.argLabel'
+  | 'mcp.form.storedSecret'
+  | 'mcp.form.secretValue'
+  | 'mcp.form.tokenPlaceholder'
+  | 'mcp.form.riskEnableBody'
+  | 'mcp.form.riskEnableConfirm'
+  | 'mcp.delete.confirm'
+  | 'mcp.problem.at'
+  | 'mcp.problem.name-invalid'
+  | 'mcp.problem.name-taken'
+  | 'mcp.problem.url-invalid'
+  | 'mcp.problem.command-missing'
+  | 'mcp.problem.token-missing'
+  | 'mcp.problem.row-key-missing'
+  | 'mcp.problem.row-key-duplicate'
+  | 'mcp.problem.row-key-reserved'
+  | 'mcp.problem.row-secret-missing'
+  | 'mcp.problem.authorization-header'
+  | 'mcp.problem.name-oauth'
+  | 'mcp.problem.rename'
+  | 'mcp.problem.ref-shared'
+  | 'mcp.problem.oauth-key-shared'
+  | 'mcp.problem.secret-ref-new'
+  | 'mcp.problem.secret-value-missing'
+  | 'mcp.problem.json-empty'
+  | 'mcp.problem.json-too-long'
+  | 'mcp.problem.json-shape'
+  | 'mcp.problem.json-type'
+  | 'mcp.problem.json-missing'
+  | 'mcp.problem.transport'
+  | 'mcp.problem.enabled'
+  | 'mcp.problem.other-transport'
+  | 'mcp.problem.preserved-new'
+  | 'mcp.problem.preserved-change'
+  | 'mcp.problem.preserved-missing'
+  | 'mcp.problem.oauth-field'
+  | 'mcp.problem.oauth-key'
+  | 'mcp.problem.oauth-header-conflict'
+  | 'mcp.problem.expression'
+  | 'mcp.problem.template'
+  | 'mcp.problem.syntax-unexpected-token'
+  | 'mcp.problem.syntax-unterminated-string'
+  | 'mcp.problem.syntax-invalid-escape'
+  | 'mcp.problem.syntax-invalid-number'
+  | 'mcp.problem.syntax-unexpected-end'
+  | 'mcp.problem.syntax-trailing'
+  | 'mcp.problem.syntax-duplicate-key'
+  | 'mcp.problem.syntax-control-char'
+  | 'mcp.problem.syntax-too-deep'
   // the side-preview detail page
   | 'detail.back'
   | 'detail.backHint'
@@ -618,7 +749,7 @@ export const zh: Dictionary = {
   'tab.skills': '技能',
   'tab.agents': '智能体',
   'tab.empty.extensions': '暂不支持第三方插件包',
-  'tab.empty.mcp': 'MCP 服务器请在「设置 → MCP」中管理',
+  'tab.empty.mcp': 'MCP 模块在当前设置中已关闭',
   'tab.empty.agents': '智能体请在会话的预设中管理',
   'tab.emptyHint': '该入口暂无可管理的内容。',
   'tab.disabledHint': '该模块已在「设置 → 模块管理」中关闭',
@@ -879,12 +1010,12 @@ export const zh: Dictionary = {
   'mcp.runtime.disabled': '未运行',
   'mcp.runtime.unknown': '未知状态',
   'mcp.runtime.toolCount': '{count} 个工具',
-  'mcp.timing.title': 'MCP 何时生效',
-  'mcp.timing.live': '在这里切换开关会立即写入并重新挂载，面板随即读到新状态，新的对话从一开始就使用它。已经存在的对话不会在中途的那一步改变：工具清单在每一步开始时重新捕获，所以通常从下一步起就生效；如果你希望更快，打断并重新输入指令即可。',
-  'mcp.timing.scope': '「工作区」这一层决定的是可见性：只为某个工作区启用的服务器仍然会被启动，但它的工具只在那一个工作区声明给模型，其他工作区的模型看不到这些工具，也调用不到。',
+  'mcp.timing.title': 'MCP 数据同步',
+  'mcp.timing.live': '本插件的 MCP 标签页与官方 Connectors 共用同一份数据源和官方写入接口：在任一侧保存、启停或删除，都会立即同步到另一侧。',
+  'mcp.timing.scope': '自定义 MCP 服务器是 profile 级的全局配置，不按工作区分层；工作区选择器只作用于技能、规则和子智能体。',
   'mcp.list.unavailable': '当前运行环境没有 MCP 客户端服务，下面的配置会被保存，但不会启动。',
   'mcp.list.empty': '还没有自定义 MCP 服务器',
-  'mcp.list.emptyHint': '添加一个本地命令或一个 URL，即可把它的工具接入会话。',
+  'mcp.list.emptyHint': '可以在官方连接器页添加，也可以点击上方“添加 MCP 服务器”；两边会实时同步。',
   'mcp.list.emptyFiltered': '没有符合筛选条件的 MCP 服务器',
   'mcp.form.create': '新建 MCP 服务器',
   'mcp.form.edit': '编辑 MCP 服务器',
@@ -913,11 +1044,11 @@ export const zh: Dictionary = {
   'mcp.form.authNone': '无',
   'mcp.form.authToken': 'Bearer 令牌',
   'mcp.form.authOAuth': 'OAuth',
-  'mcp.form.token': '令牌凭据名',
+  'mcp.form.token': '令牌',
   'mcp.form.tokenHint': '填写已保存的凭据名，请求会带上 Bearer 引用而不是明文；名称中的 - 等字符会按凭据引用规则规范化（如 x-api-key → x_api_key），请按规范化后的名称保存凭据。',
   'mcp.form.tokenRefPreview': '将使用凭据引用 ${credential:{ref}}',
-  'mcp.form.clientId': 'Client ID',
-  'mcp.form.oauthScope': 'Scope',
+  'mcp.form.clientId': 'Client ID（可选）',
+  'mcp.form.oauthScope': 'Scope（可选）',
   'mcp.form.toolLoading': '工具加载',
   'mcp.form.toolLoadingEager': '全部下发',
   'mcp.form.toolLoadingLazy': '按需加载',
@@ -947,12 +1078,142 @@ export const zh: Dictionary = {
   'mcp.form.testTruncated': '工具列表已截断',
   'mcp.form.testFailed': '测试失败：{message}',
   'mcp.form.riskTitle': '运行本地命令',
-  'mcp.form.riskBody': '本地命令会以你的用户权限运行。请只添加你信任的服务器。',
+  'mcp.form.riskBody': '保存后，DSH 会以你的用户权限在本机运行“{command}”，不经过沙箱。只添加你信任的命令。',
   'mcp.form.riskAck': '我了解这个命令会以我的权限运行',
   'mcp.form.riskConfirm': '保存并运行',
   'mcp.delete.title': '删除 MCP 服务器',
-  'mcp.delete.body': '确定删除「{name}」？它的工作区开关记录也会一并清除。',
+  'mcp.delete.body': '确定删除「{name}」？将从配置中删除这个服务器，并删除为它保存的密钥和授权。',
   'mcp.delete.keepConfig': '工作区列表里的其他配置不受影响。',
+  'mcp.delete.confirm': '删除',
+  'mcp.subtitle': '与官方连接器共用同一份 MCP 服务器配置，两处修改实时同步。',
+  'mcp.addServer': '添加 MCP 服务器',
+  'mcp.refresh': '刷新',
+  'mcp.retry': '重试',
+  'mcp.sync.live': '实时同步',
+  'mcp.sync.loading': '正在读取官方连接器数据…',
+  'mcp.sync.loadingShort': '同步中…',
+  'mcp.sync.unavailableTitle': '官方连接器服务不可用',
+  'mcp.sync.unavailableHint': '本页通过官方 Connectors 服务读写 MCP 服务器。请启用官方 Connectors 插件后刷新窗口重试。',
+  'mcp.sync.unavailableHost': '当前 profile 不支持自定义 MCP 服务器：官方连接器缺少配置编辑器、凭据或 MCP 管理器。',
+  'mcp.sync.streamError': '读取服务器列表失败：{message}',
+  'mcp.sync.streamErrorGeneric': '读取服务器列表失败。',
+  'mcp.sync.runtimeError': '读取 MCP 运行状态失败：{message}',
+  'mcp.sync.managerUnavailable': '官方 MCP 管理器不可用：可以编辑服务器配置，但无法显示运行状态、测试连接或重启。',
+  'mcp.sync.conflict': '配置已在别处修改，列表已重新加载，请重试。',
+  'mcp.sync.refused': '操作未完成：{message}',
+  'mcp.sync.errorAction': '操作失败：{message}',
+  'mcp.row.state.on': '已启用',
+  'mcp.row.state.off': '已停用',
+  'mcp.row.state.failed': '启动失败',
+  'mcp.row.state.gone': '不存在',
+  'mcp.row.inheritedTag': '继承行',
+  'mcp.row.inheritedHint': '由更高层配置提供；可修改和启停，但不能在这里删除。',
+  'mcp.row.unreadableTag': '无法识别',
+  'mcp.row.unreadableHint': '官方表单无法读取该行配置（缺少 serverName、未知 transport 或含 __jsExpr 表达式），因此不能在这里编辑或启停；请在官方配置中处理。',
+  'mcp.row.failed': '启动失败：{message}',
+  'mcp.row.editHint': '打开此服务器的设置',
+  'mcp.row.editLabel': '编辑 {name}',
+  'mcp.row.enableLabel': '启用 {name}',
+  'mcp.row.probeDisabledOn': '启用服务器后才能测试连接',
+  'mcp.row.probeDisabledManager': '官方 MCP 管理器不可用',
+  'mcp.row.restart': '重启',
+  'mcp.row.restarting': '重启中…',
+  'mcp.row.restartDisabled': '服务器未在官方 MCP 管理器中配置，无法重启',
+  'mcp.runtime.closed': '已断开',
+  'mcp.runtime.waitingCredentials': '等待凭据',
+  'mcp.runtime.waitingAuthorization': '等待授权',
+  'mcp.runtime.reconnectingDetail': '第 {attempt}/{maxAttempts} 次重试',
+  'mcp.runtime.cleanupUnconfirmed': '关闭未确认',
+  'mcp.probe.running': '正在测试…',
+  'mcp.probe.passed': '连接成功，共 {count} 个工具',
+  'mcp.probe.passedTruncated': '连接成功，共 {count} 个工具（列表已截断）',
+  'mcp.probe.failed': '测试失败：{message}',
+  'mcp.editor.addTitle': '添加 MCP 服务器',
+  'mcp.editor.editTitle': '编辑 {name}',
+  'mcp.editor.back': '返回列表',
+  'mcp.editor.gone': '该服务器已在别处删除或不再是可编辑行。',
+  'mcp.editor.unreadable': '该行配置无法由官方表单读取，不能在这里编辑；可在 profile 配置中处理。',
+  'mcp.editor.externalChanged': '官方连接器中的该服务器配置已在别处更新。你的本地修改尚未保存；为避免覆盖外部更改，保存已禁用。',
+  'mcp.editor.reloadOfficial': '重新加载官方配置',
+  'mcp.editor.mode.label': '编辑视图',
+  'mcp.editor.mode.json': 'JSON',
+  'mcp.editor.mode.form': '表单',
+  'mcp.editor.jsonLabel': '服务器配置（JSON）',
+  'mcp.editor.jsonHint': 'JSON 是官方 Connectors 的服务器行配置：包含 serverName 与当前 transport 的字段，不包含 enabled（启停用列表里的开关）。保存时会转换为官方表单结构。',
+  'mcp.editor.jsonTemplateHint': '凭据只写引用 ${credential:引用名}，不要把真实密钥写入 JSON。整值引用（环境变量/请求头）和 Bearer 引用需要在下方填写“凭据值”；其它位置的引用按原样保留，使用已有凭据。',
+  'mcp.editor.format': '格式化',
+  'mcp.editor.examples': '示例',
+  'mcp.editor.example.stdio': '本地命令示例',
+  'mcp.editor.example.http': 'URL + Bearer 示例',
+  'mcp.editor.example.oauth': 'OAuth 示例',
+  'mcp.editor.useExample': '填入此示例',
+  'mcp.editor.secretsTitle': '凭据值',
+  'mcp.editor.secretsHint': '密钥只保存到官方凭据库，不会写入 JSON，也不会回显；这里填写的值只用于本次保存。',
+  'mcp.editor.secretStored': '已保存，留空保持不变',
+  'mcp.editor.secretRequired': '新凭据，必须填写',
+  'mcp.editor.secretPlaceholderStored': '已保存，留空则不变',
+  'mcp.editor.secretPlaceholderNew': '请输入凭据值',
+  'mcp.editor.secretRef': '凭据 {ref}',
+  'mcp.editor.secretKindToken': 'Bearer 令牌',
+  'mcp.editor.secretKindEnv': '环境变量 {key}',
+  'mcp.editor.secretKindHeader': '请求头 {key}',
+  'mcp.editor.preservedHint': '以下字段由官方表单保留，不能在此修改：{fields}。它们只能在 profile 配置中修改；可在 JSON 视图查看。',
+  'mcp.editor.fixJsonFirst': '请先修正 JSON 的问题并填写必须的凭据值，再切换到表单视图。',
+  'mcp.editor.notReady': '等待官方连接器就绪后才能保存。',
+  'mcp.editor.saveBlockedStale': '请先重新加载官方配置。',
+  'mcp.editor.probeDirty': '有未保存的修改时将禁用测试连接；请先保存。',
+  'mcp.editor.delete': '删除',
+  'mcp.editor.newProbeHint': '保存后可测试连接。',
+  'mcp.form.nameFixed': '已有服务器不能改名；官方连接器不支持重命名。',
+  'mcp.form.argsAdd': '添加参数',
+  'mcp.form.argLabel': '第 {index} 个参数',
+  'mcp.form.storedSecret': '已保存，留空则不变',
+  'mcp.form.secretValue': '凭据值',
+  'mcp.form.tokenPlaceholder': '输入令牌值',
+  'mcp.form.riskEnableBody': '启用后，DSH 会以你的用户权限在本机运行“{command}”，不经过沙箱。只启用你信任的命令。',
+  'mcp.form.riskEnableConfirm': '启用并运行',
+  'mcp.problem.at': '第 {line} 行第 {column} 列',
+  'mcp.problem.name-invalid': '名称只能包含字母、数字、- 和 _，最多 32 个字符。',
+  'mcp.problem.name-taken': '已有同名的服务器，或名称只在大小写、- 和 _ 上不同的服务器。',
+  'mcp.problem.url-invalid': '请填写 http 或 https 地址。',
+  'mcp.problem.command-missing': '请填写命令。',
+  'mcp.problem.token-missing': '请填写令牌。',
+  'mcp.problem.row-key-missing': '每行都要填写名称。',
+  'mcp.problem.row-key-duplicate': '名称或凭据引用重复（只在大小写、-、_ 上不同也算重复）。',
+  'mcp.problem.row-key-reserved': '名称不能是 __jsExpr。',
+  'mcp.problem.row-secret-missing': '密钥行需要填写值。',
+  'mcp.problem.authorization-header': '使用令牌或 OAuth 时，不能再单独配置 Authorization 请求头。',
+  'mcp.problem.name-oauth': '使用 OAuth 时，名称只能以小写字母开头，且只含小写字母、数字和 -。',
+  'mcp.problem.rename': '官方连接器不支持重命名已有的服务器；请新建一个再删除旧的。',
+  'mcp.problem.ref-shared': '凭据引用 {ref} 同时被其他服务器使用，官方连接器会拒绝共享。',
+  'mcp.problem.oauth-key-shared': 'OAuth 凭据键 {key} 已被其他服务器使用。',
+  'mcp.problem.secret-ref-new': '凭据引用 {ref} 未在此服务器原有配置中使用；新引用必须使用派生名称 {derived}，并在“凭据值”中填写值。',
+  'mcp.problem.secret-value-missing': '请填写凭据 {ref} 的值（仅本次保存，不写入 JSON）。',
+  'mcp.problem.json-empty': '配置不能为空。',
+  'mcp.problem.json-too-long': '配置太长（最多 64 KB）。',
+  'mcp.problem.json-shape': '配置必须是一个 JSON 对象。',
+  'mcp.problem.json-type': '字段类型不正确，应为 {expected}。',
+  'mcp.problem.json-missing': '缺少必填字段 {field}。',
+  'mcp.problem.transport': 'transport 必须是 stdio 或 streamable-http。',
+  'mcp.problem.enabled': '服务器行配置不接受 enabled；请使用列表里的开关控制启停。',
+  'mcp.problem.other-transport': '当前连接方式（{transport}）不使用这个字段。',
+  'mcp.problem.preserved-new': '字段 {field} 是官方表单保留字段，新服务器无法通过官方接口设置；只能在 profile 配置中修改。',
+  'mcp.problem.preserved-change': '保留字段 {field} 不能在表单或 JSON 中修改；请恢复原值（只能在 profile 配置中修改）。',
+  'mcp.problem.preserved-missing': '保留字段 {field} 在 JSON 中被删除；官方保存仍会保留它。请恢复原值或刷新。',
+  'mcp.problem.oauth-field': '新服务器或原配置没有 OAuth 字段 {field}，官方表单不会写入它。',
+  'mcp.problem.oauth-key': '新 OAuth 的 credentialKey 必须是 {key}（由名称派生）。',
+  'mcp.problem.oauth-header-conflict': '不能同时配置 OAuth 和 Authorization: Bearer 凭据令牌；请二选一。',
+  'mcp.problem.expression': '不支持 __jsExpr 表达式字段；官方表单无法编辑含表达式的行。',
+  'mcp.problem.template': '模板写法无效：{occurrence} 必须是完整的 ${credential:引用名}。',
+  'mcp.problem.syntax-unexpected-token': '意外的字符：{token}',
+  'mcp.problem.syntax-unterminated-string': '字符串没有结束。',
+  'mcp.problem.syntax-invalid-escape': '无效的转义：{escape}',
+  'mcp.problem.syntax-invalid-number': '无效的数字：{token}',
+  'mcp.problem.syntax-unexpected-end': 'JSON 意外结束。',
+  'mcp.problem.syntax-trailing': 'JSON 结束后还有多余内容：{token}',
+  'mcp.problem.syntax-duplicate-key': '键名重复：{key}',
+  'mcp.problem.syntax-control-char': '字符串中有未转义的控制字符。',
+  'mcp.problem.syntax-too-deep': 'JSON 嵌套太深。',
   'detail.back': '返回',
   'detail.backHint': '关闭预览并回到技能列表',
   'detail.switchView': '切换视图',
@@ -1069,7 +1330,7 @@ export const zh: Dictionary = {
   'modules.mcp': 'MCP 管理',
   'modules.agents': '子智能体预设管理',
   'modules.skills': 'Skill 管理',
-  'modules.mcpHint': '管理 MCP 服务器及其在全局/当前工作区的启用状态。',
+  'modules.mcpHint': '管理本插件内的 MCP 管理标签页；服务器由官方 Connectors 管理并与官方页实时同步，关闭不影响官方连接器和 MCP 服务器运行。',
   'modules.agentsHint': '管理子智能体预设卡片及其在全局/当前工作区的启用状态。',
   'modules.skillsHint': '管理技能及其在全局/当前工作区的启用状态。',
   'modules.enabled': '已启用',
@@ -1084,7 +1345,7 @@ export const zh: Dictionary = {
   'modules.status.enabled': '已启用',
   'modules.status.disabled': '已禁用',
   'modules.moduleDisabledHint': '该模块当前在设置中已关闭，重新启用后才会加载数据并生效。',
-  'modules.mcpEmpty': '还没有 MCP 服务器',
+  'modules.mcpEmpty': '还没有自定义 MCP 服务器（来自官方连接器）',
   'modules.agentsEmpty': '还没有子智能体',
   'modules.skillsEmpty': '还没有技能',
   'modules.columns.name': '名称',
@@ -1214,7 +1475,7 @@ export const en: Dictionary = {
   'tab.skills': 'Skills',
   'tab.agents': 'Agents',
   'tab.empty.extensions': 'Third-party plugin bundles are not supported yet',
-  'tab.empty.mcp': 'Manage MCP servers in Settings → MCP',
+  'tab.empty.mcp': 'The MCP module is switched off in settings',
   'tab.empty.agents': 'Manage agents in the session preset',
   'tab.emptyHint': 'This entry has nothing to manage yet.',
   'tab.disabledHint': 'This module is switched off in Settings → Modules',
@@ -1475,11 +1736,12 @@ export const en: Dictionary = {
   'mcp.runtime.disabled': 'Not running',
   'mcp.runtime.unknown': 'Unknown state',
   'mcp.runtime.toolCount': '{count} tools',
-  'mcp.timing.title': 'When MCP changes take effect',
-  'mcp.timing.live': 'A switch here is written and re-mounted immediately, and the panel sees it at once; new conversations start from it. An existing conversation does not change mid-step: the tool list is captured again at the start of every step, so the new state usually applies from the next step. Interrupt and send a new instruction if you want it sooner.',
-  'mcp.timing.scope': 'The workspace layer decides visibility. A server enabled only for one workspace still runs, but its tools are declared to the model only in that workspace; models elsewhere neither see nor can call them.',  'mcp.list.unavailable': 'This composition has no MCP client service. Configurations below are still saved, but nothing will start.',
+  'mcp.timing.title': 'MCP data sync',
+  'mcp.timing.live': 'This plugin’s MCP tab and the official Connectors page share the same data source and official write path: a save, switch or removal on either side syncs to the other immediately.',
+  'mcp.timing.scope': 'Custom MCP servers are profile-wide global configuration, not layered per workspace; the workspace picker only applies to skills, rules and subagents.',
+  'mcp.list.unavailable': 'This composition has no MCP client service. Configurations below are still saved, but nothing will start.',
   'mcp.list.empty': 'No custom MCP servers yet',
-  'mcp.list.emptyHint': 'Add a local command or a URL to bring its tools into your conversations.',
+  'mcp.list.emptyHint': 'Add one on the official Connectors page, or click “Add MCP server” above; both pages stay in sync.',
   'mcp.list.emptyFiltered': 'No MCP servers match the filters',
   'mcp.form.create': 'New MCP server',
   'mcp.form.edit': 'Edit MCP server',
@@ -1508,11 +1770,11 @@ export const en: Dictionary = {
   'mcp.form.authNone': 'None',
   'mcp.form.authToken': 'Bearer token',
   'mcp.form.authOAuth': 'OAuth',
-  'mcp.form.token': 'Credential name',
+  'mcp.form.token': 'Token',
   'mcp.form.tokenHint': 'Name an existing credential; the request carries a Bearer reference, not the secret. Characters such as - are normalized to the credential reference grammar (e.g. x-api-key → x_api_key), so store the credential under the normalized name.',
   'mcp.form.tokenRefPreview': 'Uses credential reference ${credential:{ref}}',
-  'mcp.form.clientId': 'Client ID',
-  'mcp.form.oauthScope': 'Scope',
+  'mcp.form.clientId': 'Client ID (optional)',
+  'mcp.form.oauthScope': 'Scope (optional)',
   'mcp.form.toolLoading': 'Tool loading',
   'mcp.form.toolLoadingEager': 'Declare all',
   'mcp.form.toolLoadingLazy': 'On demand',
@@ -1542,12 +1804,142 @@ export const en: Dictionary = {
   'mcp.form.testTruncated': 'The tool list was truncated',
   'mcp.form.testFailed': 'Test failed: {message}',
   'mcp.form.riskTitle': 'Run a local command',
-  'mcp.form.riskBody': 'A local command runs with your user permissions. Only add servers you trust.',
+  'mcp.form.riskBody': 'Saving runs “{command}” on this computer with your user permissions, outside the sandbox. Only add a command you trust.',
   'mcp.form.riskAck': 'I understand this command runs with my permissions',
   'mcp.form.riskConfirm': 'Save and run',
   'mcp.delete.title': 'Delete MCP server',
-  'mcp.delete.body': 'Delete "{name}"? Its workspace switch records are removed with it.',
+  'mcp.delete.body': 'Delete “{name}”? This removes the server from the configuration and deletes the secrets and authorization saved for it.',
   'mcp.delete.keepConfig': 'Other configurations in the workspace list are unaffected.',
+  'mcp.delete.confirm': 'Delete',
+  'mcp.subtitle': 'Shares the official Connectors MCP server configuration; changes on either page sync live.',
+  'mcp.addServer': 'Add MCP server',
+  'mcp.refresh': 'Refresh',
+  'mcp.retry': 'Retry',
+  'mcp.sync.live': 'Live sync',
+  'mcp.sync.loading': 'Reading official connector data…',
+  'mcp.sync.loadingShort': 'Syncing…',
+  'mcp.sync.unavailableTitle': 'Official Connectors service unavailable',
+  'mcp.sync.unavailableHint': 'This page reads and writes MCP servers through the official Connectors service. Enable the official Connectors plugin, then reload this window and try again.',
+  'mcp.sync.unavailableHost': 'This profile cannot hold custom MCP servers: the official Connectors service lacks the config editor, credentials, or MCP manager.',
+  'mcp.sync.streamError': 'Couldn’t read the server list: {message}',
+  'mcp.sync.streamErrorGeneric': 'Couldn’t read the server list.',
+  'mcp.sync.runtimeError': 'Couldn’t read MCP runtime status: {message}',
+  'mcp.sync.managerUnavailable': 'The official MCP manager is unavailable: server settings can be edited, but runtime status, connection tests and restarts are unavailable.',
+  'mcp.sync.conflict': 'The configuration changed elsewhere and the list was reloaded. Try again.',
+  'mcp.sync.refused': 'The change didn’t go through: {message}',
+  'mcp.sync.errorAction': 'The action failed: {message}',
+  'mcp.row.state.on': 'Enabled',
+  'mcp.row.state.off': 'Disabled',
+  'mcp.row.state.failed': 'Failed to start',
+  'mcp.row.state.gone': 'Missing',
+  'mcp.row.inheritedTag': 'Inherited',
+  'mcp.row.inheritedHint': 'Added by a higher configuration layer; it can be edited and switched, but not removed here.',
+  'mcp.row.unreadableTag': 'Unreadable',
+  'mcp.row.unreadableHint': 'The official form cannot read this row (missing serverName, unknown transport, or a __jsExpr expression), so it cannot be edited or switched here; maintain it in the official configuration.',
+  'mcp.row.failed': 'Failed to start: {message}',
+  'mcp.row.editHint': 'Open this server’s settings',
+  'mcp.row.editLabel': 'Edit {name}',
+  'mcp.row.enableLabel': 'Enable {name}',
+  'mcp.row.probeDisabledOn': 'Enable the server before testing its connection',
+  'mcp.row.probeDisabledManager': 'The official MCP manager is unavailable',
+  'mcp.row.restart': 'Restart',
+  'mcp.row.restarting': 'Restarting…',
+  'mcp.row.restartDisabled': 'The server is not configured in the official MCP manager, so it cannot be restarted',
+  'mcp.runtime.closed': 'Closed',
+  'mcp.runtime.waitingCredentials': 'Waiting for credentials',
+  'mcp.runtime.waitingAuthorization': 'Waiting for authorization',
+  'mcp.runtime.reconnectingDetail': 'retry {attempt}/{maxAttempts}',
+  'mcp.runtime.cleanupUnconfirmed': 'closure not confirmed',
+  'mcp.probe.running': 'Testing…',
+  'mcp.probe.passed': 'Connected, {count} tools',
+  'mcp.probe.passedTruncated': 'Connected, {count} tools (list truncated)',
+  'mcp.probe.failed': 'Test failed: {message}',
+  'mcp.editor.addTitle': 'Add an MCP server',
+  'mcp.editor.editTitle': 'Edit {name}',
+  'mcp.editor.back': 'Back to list',
+  'mcp.editor.gone': 'This server was removed elsewhere or is no longer an editable row.',
+  'mcp.editor.unreadable': 'The official form cannot read this row, so it cannot be edited here; maintain it in the profile config.',
+  'mcp.editor.externalChanged': 'The server configuration changed elsewhere in the official Connectors page. Your local changes are unsaved; saving is disabled so they cannot overwrite the external change.',
+  'mcp.editor.reloadOfficial': 'Reload official configuration',
+  'mcp.editor.mode.label': 'Editor view',
+  'mcp.editor.mode.json': 'JSON',
+  'mcp.editor.mode.form': 'Form',
+  'mcp.editor.jsonLabel': 'Server configuration (JSON)',
+  'mcp.editor.jsonHint': 'This JSON is the official Connectors server-row config: serverName and the fields of the chosen transport, without enabled (use the list switch for on/off). It is converted to the official form structure on save.',
+  'mcp.editor.jsonTemplateHint': 'Write only credential references such as ${credential:REF}, never a real secret. Whole-value references (environment/headers) and Bearer references need a value under Credential values; references elsewhere are kept as-is and use existing credentials.',
+  'mcp.editor.format': 'Format',
+  'mcp.editor.examples': 'Examples',
+  'mcp.editor.example.stdio': 'Local command example',
+  'mcp.editor.example.http': 'URL + Bearer example',
+  'mcp.editor.example.oauth': 'OAuth example',
+  'mcp.editor.useExample': 'Use this example',
+  'mcp.editor.secretsTitle': 'Credential values',
+  'mcp.editor.secretsHint': 'Secrets are stored only in the official credentials store; they never enter the JSON or appear again. Values entered here are used for this save only.',
+  'mcp.editor.secretStored': 'Saved; leave empty to keep it',
+  'mcp.editor.secretRequired': 'New credential; required',
+  'mcp.editor.secretPlaceholderStored': 'Saved; leave empty to keep it',
+  'mcp.editor.secretPlaceholderNew': 'Enter the credential value',
+  'mcp.editor.secretRef': 'Credential {ref}',
+  'mcp.editor.secretKindToken': 'Bearer token',
+  'mcp.editor.secretKindEnv': 'Environment {key}',
+  'mcp.editor.secretKindHeader': 'Header {key}',
+  'mcp.editor.preservedHint': 'These fields are preserved by the official form and cannot be edited here: {fields}. They can only be changed in the profile config; the JSON view shows them.',
+  'mcp.editor.fixJsonFirst': 'Fix the JSON problems and fill the required credential values before switching to the form view.',
+  'mcp.editor.notReady': 'Wait until the official Connectors service is ready to save.',
+  'mcp.editor.saveBlockedStale': 'Reload the official configuration first.',
+  'mcp.editor.probeDirty': 'Testing is disabled while there are unsaved changes; save first.',
+  'mcp.editor.delete': 'Delete',
+  'mcp.editor.newProbeHint': 'Save the server before testing its connection.',
+  'mcp.form.nameFixed': 'An existing server cannot be renamed; official Connectors does not support renaming.',
+  'mcp.form.argsAdd': 'Add argument',
+  'mcp.form.argLabel': 'Argument {index}',
+  'mcp.form.storedSecret': 'Saved; leave empty to keep it',
+  'mcp.form.secretValue': 'Credential value',
+  'mcp.form.tokenPlaceholder': 'Enter the token value',
+  'mcp.form.riskEnableBody': 'Enabling runs “{command}” on this computer with your user permissions, outside the sandbox. Only enable a command you trust.',
+  'mcp.form.riskEnableConfirm': 'Enable and run',
+  'mcp.problem.at': 'line {line}, column {column}',
+  'mcp.problem.name-invalid': 'Use letters, digits, - and _ only, up to 32 characters.',
+  'mcp.problem.name-taken': 'A server with this name, or one that differs only in case, - or _, already exists.',
+  'mcp.problem.url-invalid': 'Enter an http or https address.',
+  'mcp.problem.command-missing': 'Enter a command.',
+  'mcp.problem.token-missing': 'Enter a token.',
+  'mcp.problem.row-key-missing': 'Every row needs a name.',
+  'mcp.problem.row-key-duplicate': 'Names or credential references repeat; names that differ only in case, - or _ also collide.',
+  'mcp.problem.row-key-reserved': 'A row cannot be named __jsExpr.',
+  'mcp.problem.row-secret-missing': 'A secret row needs a value.',
+  'mcp.problem.authorization-header': 'A Bearer token or OAuth server cannot also have an Authorization header.',
+  'mcp.problem.name-oauth': 'For OAuth, the name must start with a lowercase letter and contain only lowercase letters, digits and -.',
+  'mcp.problem.rename': 'Official Connectors cannot rename an existing server; create a new one and delete the old one.',
+  'mcp.problem.ref-shared': 'Credential reference {ref} is also used by another server; official Connectors refuses sharing it.',
+  'mcp.problem.oauth-key-shared': 'OAuth credential key {key} is already used by another server.',
+  'mcp.problem.secret-ref-new': 'Credential reference {ref} is not used by this server’s previous entry; a new reference must use the derived name {derived} and have a value under Credential values.',
+  'mcp.problem.secret-value-missing': 'Enter the value of credential {ref} (for this save only; never written into the JSON).',
+  'mcp.problem.json-empty': 'The configuration is empty.',
+  'mcp.problem.json-too-long': 'The configuration is too long (64 KB max).',
+  'mcp.problem.json-shape': 'The configuration must be a JSON object.',
+  'mcp.problem.json-type': 'This field has the wrong type; expected {expected}.',
+  'mcp.problem.json-missing': 'Missing required field {field}.',
+  'mcp.problem.transport': 'transport must be stdio or streamable-http.',
+  'mcp.problem.enabled': 'A server-row config does not accept enabled; use the list switch instead.',
+  'mcp.problem.other-transport': 'The current transport ({transport}) does not use this field.',
+  'mcp.problem.preserved-new': 'Field {field} is preserved by the official form and cannot be set through the official interface for a new server; edit the profile config instead.',
+  'mcp.problem.preserved-change': 'Preserved field {field} cannot be changed here; restore its original value (it can only be changed in the profile config).',
+  'mcp.problem.preserved-missing': 'Preserved field {field} was removed from the JSON, but official save preserves it anyway. Restore it or reload.',
+  'mcp.problem.oauth-field': 'OAuth field {field} is not part of the previous or a new OAuth config, so the official form will not write it.',
+  'mcp.problem.oauth-key': 'A new OAuth credentialKey must be {key} (derived from the name).',
+  'mcp.problem.oauth-header-conflict': 'OAuth and an Authorization: Bearer credential token cannot both be configured; choose one.',
+  'mcp.problem.expression': '__jsExpr expressions are not supported; the official form cannot edit rows that contain expressions.',
+  'mcp.problem.template': 'Invalid template: {occurrence} must be a whole ${credential:REF} token.',
+  'mcp.problem.syntax-unexpected-token': 'Unexpected character: {token}',
+  'mcp.problem.syntax-unterminated-string': 'The string is not terminated.',
+  'mcp.problem.syntax-invalid-escape': 'Invalid escape: {escape}',
+  'mcp.problem.syntax-invalid-number': 'Invalid number: {token}',
+  'mcp.problem.syntax-unexpected-end': 'The JSON ended unexpectedly.',
+  'mcp.problem.syntax-trailing': 'Unexpected content after the JSON value: {token}',
+  'mcp.problem.syntax-duplicate-key': 'Duplicate key: {key}',
+  'mcp.problem.syntax-control-char': 'The string contains an unescaped control character.',
+  'mcp.problem.syntax-too-deep': 'The JSON is nested too deeply.',
   'detail.back': 'Back',
   'detail.backHint': 'Close the preview and return to the skill list',
   'detail.switchView': 'Switch view',
@@ -1664,7 +2056,7 @@ export const en: Dictionary = {
   'modules.mcp': 'MCP management',
   'modules.agents': 'Subagent preset management',
   'modules.skills': 'Skill management',
-  'modules.mcpHint': 'Manage MCP servers and their global/workspace enablement.',
+  'modules.mcpHint': 'Manage this plugin’s MCP management tab; servers are owned by the official Connectors service and sync live with the official page. Switching this off does not affect official connectors or running MCP servers.',
   'modules.agentsHint': 'Manage subagent preset cards and their global/workspace enablement.',
   'modules.skillsHint': 'Manage skills and their global/workspace enablement.',
   'modules.enabled': 'Enabled',
@@ -1679,7 +2071,7 @@ export const en: Dictionary = {
   'modules.status.enabled': 'Enabled',
   'modules.status.disabled': 'Disabled',
   'modules.moduleDisabledHint': 'This module is disabled in settings. Re-enable it to load data and take effect.',
-  'modules.mcpEmpty': 'No MCP servers yet',
+  'modules.mcpEmpty': 'No custom MCP servers yet (from official Connectors)',
   'modules.agentsEmpty': 'No subagents yet',
   'modules.skillsEmpty': 'No skills yet',
   'modules.columns.name': 'Name',

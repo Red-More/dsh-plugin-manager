@@ -230,9 +230,9 @@ export function createRuleRoutes(deps: RuleRouteDeps): Route[] {
   /**
    * Flip the global layer of one rule.
    *
-   * Mirrors `/set-global`, `/mcp/set-global` and `/agent-set-global`: the rule
-   * file is rewritten and the workspace override for the workspace in view is
-   * cleared, so a leftover override never keeps deciding the row.
+   * Mirrors `/set-global` and `/agent-set-global`: the rule file is rewritten
+   * and the workspace override for the workspace in view is cleared, so a
+   * leftover override never keeps deciding the row.
    */
   const setGlobal = wrap(async (request, response) => {
     const body = await readJsonBody(request, JSON_BODY_MAX)

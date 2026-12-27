@@ -18,8 +18,6 @@ const suites = [
   'detail.test.mjs',
   'mcp.unit.test.mjs',
   'mcp.render.test.mjs',
-  'mcp.e2e.test.mjs',
-  'mcp.runtime.test.mjs',
   'agent.test.mjs',
   'rules.test.mjs',
   'rules.client.test.mjs',

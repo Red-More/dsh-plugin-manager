@@ -2,8 +2,8 @@
 
 # DeepSeek Harness 技能管理器
 
-一个集中的地方，查看 harness 能加载的所有技能、安装新技能、添加自定义 MCP 服务器，
-并决定哪个工作区使用哪个技能或服务器。
+一个集中的地方，查看 harness 能加载的所有技能、安装新技能、管理子智能体与规则，
+并通过官方连接器服务同步管理自定义 MCP 服务器；工作区选择只作用于技能、子智能体与规则。
 
 DeepSeek Harness 会同时从多个位置发现技能 —— 当前所在的项目、你的主目录、
 harness 自身，以及任何自带技能的插件。本插件把这一切汇总到一个面板中，并允许
@@ -15,7 +15,7 @@ harness 自身，以及任何自带技能的插件。本插件把这一切汇总
 
 ![The MCP panel](docs/screenshot-mcp.png)
 
-> MCP 标签页：管理自定义 MCP 服务器，显示连接状态与工具数，并支持按工作区独立覆盖可见性。
+> MCP 标签页：通过官方 Connectors 与 MCP 管理器服务管理自定义 MCP 服务器，默认 JSON 视图、可切换表单，与官方连接器页双向实时同步。
 
 **双击任意技能卡片**会打开侧边预览：同一块工作区里，右侧出现这条技能的详情 ——
 来源与启用状态双标签、描述/所属模型/所属拓展包三个分区、以及渲染后的正文。
@@ -41,12 +41,12 @@ plugin_manager install_bundle <path-to-this-repo>
 
 **技能管理**行位于侧边栏。选中它会在中栏打开一个页面：
 
-- **顶部的标签页**区分拓展、MCP、技能与智能体。技能、MCP 与智能体已实现；拓展是
-  占位页，会明确说明尚未实现，而不是毫无反应。三个标签页共用同一条顶栏，因此切换
+- **顶部的标签页**区分拓展、MCP、技能、智能体与规则。技能、MCP、智能体与规则已实现；拓展是
+  占位页，会明确说明尚未实现，而不是毫无反应。各标签页共用同一条顶栏，因此切换
   标签页不会改变当前工作区。
 - **工作区选择器** 位于右侧，把页面限定为恰好一个工作区。没有“全部工作区”这一项：
   覆盖项只属于单个工作区，而一个没有任何存储内容的范围会悄悄显示另一个工作区的
-  状态。
+  状态。MCP 标签页读取的是 profile 级官方服务器行，不随工作区选择器变化。
 - **标题行右侧的设置**：决定面板没有上次记录时如何选择初始工作区（列表第一个，或
   最近创建的会话所在的工作区），也可以关闭“工作区禁用”提示；该提示会在禁用时说明
   两层禁用的差异。设置里还有工作区配置保留时长与清理入口（失效记录统计、一键清理）。
@@ -60,12 +60,13 @@ DSH 的「设置」导航中新增独立的**模块管理**页（`settings.secti
 
 | 模块 | 开关字段（`settings.json`） | 关闭后的效果 |
 | --- | --- | --- |
-| MCP 管理 | `modules.mcp` | MCP 路由返回 403，运行时不再挂载自定义服务器 |
+| MCP 管理 | `modules.mcp` | 仅关闭本插件的 MCP 管理标签入口；官方连接器与已配置的 MCP 服务器照常运行 |
 | 子智能体预设管理 | `modules.agents` | agents 路由返回 403，模型目录与 `delegate_agent` 暂停 |
 | Skill 管理 | `modules.skills` | 技能相关路由返回 403，覆盖 provider 不再提供候选 |
 | 规则管理 | `modules.rules` | 规则路由返回 403，规则不再注入上下文，`rules_load` 工具注销 |
 
-四个开关默认均为开启；关闭只停用模块，已保存的 MCP 定义、子智能体卡片、技能配置与规则文件都会保留。
+四个开关默认均为开启；关闭只停用本插件对应的模块，子智能体卡片、技能配置与规则文件会保留；
+自定义 MCP 服务器始终由官方 Connectors 保留，不受本开关影响。
 每个开关旁有状态胶囊、当前条目的紧凑列表（名称 / 描述 / 启停状态）和「管理」按钮，
 点「管理」会切到主面板的对应标签页。原有「设置」对话框里也有同一组开关作为快捷入口，
 设置路由在模块关闭时仍保持可达。
@@ -220,67 +221,32 @@ GitHub 也走同一套识别：粘贴链接后 host 会抓取 `SKILL.md`，按�
 
 ## MCP 服务器
 
-**MCP** 标签页管理**自定义** MCP 服务器 —— 你在面板里自己添加的那些。官方连接器
-（飞书、企微、钉钉、腾讯会议、Notion、腾讯文档、Linear）不在这个列表里：它们由各自的
-Host 行注册，本模块既不读取也不修改它们。
+**MCP** 标签页是本插件提供的第二个官方 MCP 管理入口：它不保存自己的服务器配置，而是通过官方 Connectors 的 `connectors` Remote 读取和写入服务器行，通过官方 MCP 管理器的 `mcpManager` Remote 读取运行状态并执行连接测试与重启。因此它和官方「连接器」页共享同一份 profile 配置与同一套写入校验，任一侧保存、启停或删除都会实时出现在另一侧。官方连接器组件（飞书、企微、钉钉、腾讯会议、Notion、腾讯文档、Linear）由各自的 Host 行注册，不是自定义服务器行，不会出现在这个列表里。
 
-**在 profile 配置中声明的自定义服务器（例如 CodeGraph，通过 `@deepseek-ai/dsh-mcp-manager/server`
-行或 MCP 管理器的 `servers` 字典配置）也会列在这里**：它们是用户自定义的 MCP 服务器，不是官方
-连接器组件，以「配置档案」标记只读展示，连接状态与工具数取自 `mcpManager.list()`；编辑、启停和
-删除仍由 profile 配置的写入方负责，本模块不提供这些写操作。同名时本插件自己的定义优先。
+这个标签页需要当前 profile 启用官方 Connectors 与 MCP 管理器；服务不可用时显示不可用提示，不会退回本地存储。
 
-两种连接方式：
+### JSON 视图（默认）与表单视图
 
-| 连接方式 | 需要 | 可选 |
-| --- | --- | --- |
-| 本地命令（`stdio`） | 启动命令 | 参数、环境变量、工作目录 |
-| URL（`streamable-http`） | URL | 请求头、认证（无 / Bearer 令牌 / OAuth） |
+- 默认以 **JSON** 打开每台服务器，也可以一键切到**表单**。两种视图都在浏览器端把数据转换成官方 `ServerDraft`，再调用 `connectors.saveServer`，不新增后端路由、自建存储或自建 MCP runtime。
+- JSON 文档就是官方服务器行配置：`serverName` 加当前 `transport` 的字段（`stdio` 用 `command/args/env/cwd`，`streamable-http` 用 `url/headers/oauth`），**不包含 `enabled`**（启停使用列表里的开关）。官方表单不编辑的字段（`toolLoading`、超时、`reconnect`、OAuth 的 `credentialKey` 等）会在 JSON 中显示，但保存时由官方接口保留原值，不能在这里修改；新建服务器不能设置这些字段。
+- JSON 语法错误给出行和列；语义错误给出 JSON 路径与行/列（名称规则、URL、行键重复、OAuth 规则、保留字段改动、重命名、凭据引用规则等）。JSON 视图提供三种起始示例，并支持格式化。
+- JSON 与表单共用同一份 draft：切到表单前要求 JSON 有效且必需的凭据值已填写；表单改动切回 JSON 时重新生成官方等价配置。
+- 新建和编辑都默认 JSON；已有行不能改名（官方保存接口拒绝）。编辑已有行时，如果官方侧发生变化：没有未保存修改时编辑器自动跟随最新配置；有本地修改时显示冲突、禁用保存，并要求先“重新加载官方配置”，避免覆盖另一侧的修改。
 
-每台服务器还选择**工具加载**方式：`全部下发`，或 `按需加载`（工具多时更省上下文，
-模型需要时先取清单）。表单里的**测试连接**会在保存前真的连一次并报告拿到了几个工具，
-因此一条错误的命令在存储之前就会暴露，而不是变成列表里一张红卡片。本地命令会以你的
-用户权限运行，所以第一次保存前会要求明确勾选确认。
+### 凭据与模板
 
-名称是工具的命名空间：`mcp__<名称>__<工具>`。合法字符是字母、数字、`-` 与 `_`，最多
-32 个字符；名称在所有工作区之间唯一 —— 两台服务器抢同一个命名空间正是 harness 会拒绝
-的情况。
+- JSON 中不保存真实密钥，只写 `${credential:REF}`。整值凭据（环境变量/请求头）与 `Authorization: Bearer ${credential:REF}` 令牌会被识别为凭据引用：
+  - 已在该服务器原有配置中的引用可以保留：凭据值留空表示保持已保存的值，填写则轮换；
+  - 新引用必须使用官方派生名称 `MCP_<名称>_ENV_<键>`、`MCP_<名称>_HEADER_<键>` 或 `MCP_<名称>_TOKEN`，并在“凭据值”中填写值；该值只用于本次保存并写入官方凭据库，不会写进 JSON，也不会回显；
+  - 未在该行原有配置中出现、又不是派生名称的其他引用会被拒绝（与官方保存接口的限制一致）。
+- 模板展开规则与官方一致：`command`、`args`、环境变量、`cwd`、`url`、请求头里的 ${...} 必须是完整的 `${credential:REF}`，不提供转义。其他位置的内嵌引用会原样保留；引用的凭据未配置时，服务器会在官方 MCP 管理器中显示“等待凭据”。
 
-### 两层启用状态
+### 运行状态与操作
 
-与技能一样，每台服务器有一个**全局**开关和一个可选的**工作区覆盖**，四种组合的行为
-完全一致：
-
-| 全局 | 工作区覆盖 | 本工作区的模型看到 |
-| --- | --- | --- |
-| 启用 | — | 可见 |
-| 启用 | 禁用 | 不可见 |
-| 禁用 | — | 不可见 |
-| 禁用 | 启用 | 可见 |
-
-控件也与技能卡片完全一致：主按钮始终是当前状态的反向动作，下拉箭头恰好给出该状态下的
-两个方向，每次渲染都从行状态重建。
-
-**但「工作区」这一层在 MCP 里的含义是可见性，不是连接。** 只为某个工作区启用的服务器
-仍然会被启动，只是它的工具只在那一个工作区声明给模型；其他工作区的模型看不到这些工具，
-强行调用也会以 `UNKNOWN_TOOL` 失败。这是 DSH 的结构决定的 —— 它只有一个全局的工具层，
-没有按作用域挂载 MCP 服务器的地方 —— 面板里如实写明，而不是承诺「只有那个工作区才连接」。
-
-工作区被移除、恢复与清理的规则与技能配置**完全相同**，而且它们是同一份配置：移除一个
-工作区时，它的技能覆盖与 MCP 定义一起退休、一起恢复、一起清理。
-
-### 凭据与模板展开
-
-- **勾选「密钥」的行只保存凭据引用**：`mcp.json` 里写入 `${credential:REF}`，不会保存明文。
-  `REF` 由行名规范化得到：非字母、数字或下划线的字符变成 `_`，数字开头会加上 `MCP_`
-  前缀（例如 `X-Api-Key` → `X_Api_Key`）。不同行名可能归一到同一个引用，请按规范化后的
-  名称在凭据存储中保存凭据；表单的 placeholder 与提示会显示实际使用的引用名。
-- **Bearer 令牌**同理：填写的是凭据名，名称会被规范化成模板可用的引用
-  （例如 `x-api-key` → `x_api_key`）。
-- **模板展开范围**：由于启用了 `expandTemplates`，`command`、`args`、环境变量值、
-  `cwd`、`url` 与请求头值里的 `${...}` 都按凭据模板处理。只接受完整的
-  `${credential:REF}`，其他 `${...}` 写法会被拒绝，且没有转义语法；普通字面值里需要
-  避免 `${...}`。
-
+- 每行显示官方行状态（已启用/已停用/启动失败）以及 `mcpManager.watch` 的运行状态（已连接及工具数、连接中、重连中、等待凭据/授权、失败、已断开等）。继承行可以编辑和启停，但不能删除；配置含 `__jsExpr` 等官方表单无法读取的行显示为“无法识别”，不能在这里编辑或启停。
+- 运行中的服务器可以测试连接；官方管理器知道的已配置行可以重启；官方 MCP 管理器不可用时这两项禁用。删除通过官方 `removeServer` 完成，并提示会一并删除保存的密钥与授权。
+- 保存或启用本地命令前需要勾选风险确认；已停用的行不运行本地命令，不发确认。提交冲突或拒绝会显示官方服务返回的原因；冲突时自动重新订阅服务器列表。
+- 自定义 MCP 服务器是 profile 级的全局配置，不按工作区分层；工作区选择器只作用于技能、子智能体和规则。
 ## 规则
 
 规则是写给模型看的行为约束：全局规则来自 `~/.dsh/rules/*.md`（目录可用配置的
@@ -362,16 +328,16 @@ bundle 行接受常规的可选配置：
 ```
 src/shared/     types and constants shared by both halves
 src/host/       scan → merge → enablement → catalog → lifecycle/cleanup → routes,
-                plus the shadow provider; mcp/ holds the definition store, the
-                enablement resolver, the runtime (mount + per-agent visibility)
-                and the /mcp routes
+                plus the shadow provider, agents, rules and the workspace lifecycle
+src/shared/     shared contracts; mcp-types/mcp-json hold the official Connectors
+                MCP row types and the browser-side conversion/validation (no Host
+                MCP store, route or runtime exists in this plugin)
 src/client/     the panel: data flow, filters, cards, dialogs (settings, restore,
-                notice), styles; mcp-panel/mcp-view/mcp-card/mcp-form-dialog and
-                mcp-group are the MCP tab, built from the same components; the
-                side preview and the Markdown reader
+                notice), styles; mcp-controller follows the official connectors
+                and mcpManager Remotes, mcp-panel/mcp-editor/mcp-view/mcp-dialogs
+                are the official-sync MCP tab (JSON default, form view)
 tests/          unit tests for the pure logic, render tests for the components,
-                an end-to-end suite that drives the real MCP routes, and the
-                Markdown reader and preview suites
+                MCP JSON/controller tests, and the Markdown reader/preview suites
 scripts/        esbuild pipelines (host ESM, client CJS envelope, test bundles)
 docs/           field reference and the design plans
 ```
@@ -392,10 +358,10 @@ npm run verify     # typecheck → build → tests
 ```bash
 npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
-npm run test       # 247 assertions: parsing, merging, enablement, provider contract,
-                   # the request fence, remembered view state, the Markdown reader, the
-                   # preview and its view modes, the MCP store/visibility/runtime rules,
-                   # the MCP lifecycle, and server-rendered component tests for both modules
+npm run test       # parsing, merging, enablement, provider contract, the request fence,
+                   # remembered view state, the Markdown reader/preview, official-sync MCP
+                   # JSON conversion/validation, Remote controller streams, and rendered
+                   # component tests for every module including rules and MCP
 ```
 
 有两个构建期保证值得了解：
@@ -408,7 +374,8 @@ npm run test       # 247 assertions: parsing, merging, enablement, provider cont
 `scripts/preview/build-preview.mjs` 会把真实组件渲染成静态页面以便目视检查 —— 预览由
 实际发布的组件生成，因此不会与用户看到的内容产生偏差。`docs/screenshot.png` 就是用
 Playwright 渲染该页面后截取的。`scripts/preview/build-mcp-preview.mjs` 以同样的方式
-渲染 MCP 标签页；两个预览共用同一份样式表，因此两边视觉出现偏差会立刻可见。
+渲染 MCP 标签页（用一个 ready 快照的桩控制器喂给真实组件）；两个预览共用同一份样式表，
+因此两边视觉出现偏差会立刻可见。
 
 `scripts/preview/build-harness.mjs` 对交互那一半做同样的事：把真实页面连同打桩的
 `fetch` 打成 `.preview/harness.html`，浏览器可以据此走完整条真实路径（加载、双击卡片、
@@ -421,8 +388,8 @@ Playwright 渲染该页面后截取的。`scripts/preview/build-mcp-preview.mjs`
   组合，以及其中哪些会让 `/name` 保持可用。
 - [docs/plan-workspace-config-lifecycle.md](docs/plan-workspace-config-lifecycle.md)
   —— 设置界面、工作区配置生命周期（保留、恢复提示、显式清理）的设计与实现记录（中文）。
-- [docs/plan-mcp-module.md](docs/plan-mcp-module.md) —— MCP 模块的范围边界、工作区级
-  生效的技术路径、数据模型与验收标准（中文）。
+- [docs/plan-mcp-module.md](docs/plan-mcp-module.md) —— 官方连接器同步 MCP 标签的
+  架构、JSON/表单转换、凭据与保留字段规则、实时同步和验收标准（中文）。
 - [CHANGELOG.md](CHANGELOG.md) —— 版本变更记录。
 
 ## 智能体
@@ -481,14 +448,18 @@ model: workbuddy/deepseek-v4-pro
   段落下的 `---` 视为分隔线而非 setext 标题、硬换行折叠为空格。三者都极少出现在
   `SKILL.md` 中，省掉它们也就省掉了读取器会让人意外的地方。
 - 由 provider 提供的技能无法从面板删除或编辑；其文件属于某个包。
-- **MCP 的“工作区”这一层决定的是可见性，不是连接**：只为某个工作区启用的服务器仍然会
-  被启动，但它的工具只在那一个工作区声明给模型。这是 DSH 本身的结构决定的 —— 它只有
-  一个全局的工具层，没有按作用域挂载 MCP 服务器的地方。面板里如实写明这一点，而不是
-  承诺“只有那个工作区才连接”。
-- **MCP 模块只管自定义服务器**。官方连接器（飞书 / 企微 / 钉钉 / 腾讯会议 / Notion /
-  腾讯文档 / Linear）由各自的 Host 行注册，不经过本模块，也不会出现在这个列表里；
-  反过来，本模块不写 profile 补丁。官方 `mcp-manager` 配置的自定义服务器行会以只读行
-  出现在 MCP 标签页，写入仍归官方连接器页，因此不会争同一个写入面。
+- **MCP 标签完全依赖官方 Connectors 与 MCP 管理器服务**（DSH 0.4 的 `remote:connectors` /
+  `remote:mcpManager`）。服务缺失或当前 profile 不支持自定义服务器行时显示不可用提示，
+  不会退回本地配置。插件自身不再写 `mcp.json`，也不再启动或隐藏 MCP 服务器。
+- **官方保存接口只接受表单字段**：`toolLoading`、超时、`reconnect`、OAuth 的
+  `credentialKey` 等非表单字段不能被这里修改或新建时设置，只能在 profile 配置中改；
+  JSON 视图会显示保留字段并要求保持原值。已有行不能重命名；新凭据引用必须使用官方派生名
+  并填写值；`enabled` 不出现在行配置中（用列表开关启停）。
+- **MCP 服务器是全局配置**，不按工作区分层；`modules.mcp` 仅开关本插件的 MCP 管理入口，
+  不影响官方连接器页与正在运行的服务器。连接测试只对已启用的行开放；重启只对官方管理器
+  已知的已配置行开放。OAuth 凭据键的唯一性由官方 MCP 管理器在启用时校验，本页不提前拦截。
+  JSON 视图展示的是官方表单转换后的等价配置（例如参数修剪、Bearer 请求头名称规范化），
+  保留字段与未知行字段原样保留。
 - 符号链接的技能可以切换启用状态，但不能就地删除或编辑。
 - 删除会把技能包移动到它旁边的 `.trash` 目录；不会真正销毁任何内容。
 - 所有路由仅限 loopback。远程或经代理的浏览器会话会被拒绝。
