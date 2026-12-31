@@ -1,6 +1,6 @@
 // src/host/index.ts
 import { homedir as homedir3 } from "node:os";
-import path23 from "node:path";
+import path24 from "node:path";
 
 // src/shared/constants.ts
 var API_PREFIX = "/api/dsh-plugin-manager";
@@ -314,7 +314,7 @@ function withModelInvocation(text, enabled) {
 
 // src/host/catalog.ts
 import { stat as stat3 } from "node:fs/promises";
-import path5 from "node:path";
+import path6 from "node:path";
 
 // src/shared/types.ts
 var SOURCE_RANK = {
@@ -446,12 +446,22 @@ function resolveRoots(input) {
     seen.add(key);
     specs.push(spec);
   };
+  const builtinRoots = [];
+  const builtinSeen = /* @__PURE__ */ new Set();
+  for (const dir of input.builtinSkillDirs ?? []) {
+    if (typeof dir !== "string" || dir.trim() === "") continue;
+    const resolved = path.resolve(dir.trim());
+    if (builtinSeen.has(resolved)) continue;
+    builtinSeen.add(resolved);
+    builtinRoots.push(resolved);
+  }
   if (input.workspaceRoot !== null && input.workspaceRoot !== "") {
     push(makeSpec("workspace-dsh", path.join(input.workspaceRoot, ".dsh", "skills"), input.workspaceRoot));
     push(makeSpec("workspace-agents", path.join(input.workspaceRoot, ".agents", "skills"), input.workspaceRoot));
   }
   for (const dir of input.customSkillDirs) {
     if (typeof dir !== "string" || dir.trim() === "") continue;
+    if (builtinSeen.has(path.resolve(dir.trim()))) continue;
     push(makeSpec("custom", dir.trim(), null));
   }
   if (input.dshHome !== null && input.dshHome !== "") {
@@ -459,6 +469,9 @@ function resolveRoots(input) {
   }
   if (input.agentsHome !== null && input.agentsHome !== "") {
     push(makeSpec("global-agents", path.join(input.agentsHome, "skills"), null));
+  }
+  for (const dir of builtinRoots) {
+    push(makeSpec("builtin", dir, null));
   }
   specs.sort((a, b) => a.rank - b.rank || a.root.localeCompare(b.root));
   return specs;
@@ -485,9 +498,122 @@ async function resolveProjectRoot(workspaceRoot) {
   return start;
 }
 
+// src/host/scan/builtin-roots.ts
+import { statSync } from "node:fs";
+import { createRequire } from "node:module";
+import path2 from "node:path";
+import { fileURLToPath } from "node:url";
+var SKILL_FILESYSTEM_PLUGIN = "@deepseek-ai/dsh-skill-filesystem";
+var AGENT_PRESET_PLUGIN = "@deepseek-ai/dsh-agent-preset";
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isDirectory(target) {
+  try {
+    return statSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+function readEntryConfig(entry) {
+  if (isRecord(entry.config)) return entry.config;
+  if (isRecord(entry.fiber?.effectiveConfig)) return entry.fiber.effectiveConfig;
+  const options = entry.options;
+  if (isRecord(options) && isRecord(options.config)) return options.config;
+  return void 0;
+}
+function visitPluginRows(value, visit) {
+  const seen = /* @__PURE__ */ new Set();
+  const walk = (node, depth) => {
+    if (depth > 10 || typeof node !== "object" || node === null || seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, depth + 1);
+      return;
+    }
+    const record = node;
+    if (typeof record["name"] === "string") visit(record);
+    for (const key of ["plugins", "config"]) {
+      if (key in record) walk(record[key], depth + 1);
+    }
+  };
+  walk(value, 0);
+}
+function locateAgentPresetSkillsDir(bases) {
+  for (const raw of bases) {
+    if (typeof raw !== "string" || raw.trim() === "") continue;
+    const base = raw.trim();
+    let anchor = base;
+    try {
+      if (base.startsWith("file:")) {
+        const pathname = fileURLToPath(base);
+        anchor = isDirectory(pathname) ? path2.join(pathname, "package.json") : pathname;
+      } else {
+        const resolved = path2.resolve(base);
+        anchor = isDirectory(resolved) ? path2.join(resolved, "package.json") : resolved;
+      }
+    } catch {
+      anchor = base;
+    }
+    try {
+      const require2 = createRequire(anchor);
+      const pkg = require2.resolve(`${AGENT_PRESET_PLUGIN}/package.json`);
+      const dir = path2.join(path2.dirname(pkg), "skills");
+      if (isDirectory(dir)) return dir;
+    } catch {
+    }
+  }
+  return null;
+}
+function resolveBuiltinSkillDirs(sources) {
+  const dirs = [];
+  const seen = /* @__PURE__ */ new Set();
+  const add = (value) => {
+    if (typeof value !== "string") return;
+    const trimmed = value.trim();
+    if (trimmed === "") return;
+    const resolved = path2.resolve(trimmed);
+    if (seen.has(resolved)) return;
+    seen.add(resolved);
+    dirs.push(resolved);
+  };
+  const considerNested = (config, allowCustom) => {
+    if (config === void 0) return;
+    visitPluginRows(config, (row) => {
+      if (row["disabled"] === true) return;
+      if (row["name"] !== SKILL_FILESYSTEM_PLUGIN) return;
+      const rowConfig = row["config"];
+      if (!isRecord(rowConfig)) return;
+      if (allowCustom) {
+        const custom = rowConfig["customSkillDirs"];
+        if (Array.isArray(custom)) for (const dir of custom) add(dir);
+      }
+      add(rowConfig["bundledSkillDir"]);
+    });
+  };
+  let presetMounted = false;
+  for (const entry of sources.entries) {
+    if (entry.disabled === true) continue;
+    const name2 = entry.name ?? entry.options?.name;
+    const config = readEntryConfig(entry);
+    if (name2 === AGENT_PRESET_PLUGIN) presetMounted = true;
+    if (name2 === SKILL_FILESYSTEM_PLUGIN) {
+      add(config?.["bundledSkillDir"]);
+      considerNested(config, false);
+      continue;
+    }
+    if (isRecord(config) && "plugins" in config) {
+      considerNested(config, true);
+    }
+  }
+  add(sources.env?.["DSH_BUNDLED_SKILL_DIR"]);
+  if (presetMounted) add(locateAgentPresetSkillsDir(sources.resolveBases ?? []));
+  return dirs;
+}
+
 // src/host/scan/scan-root.ts
 import { lstat, readdir, readFile, stat } from "node:fs/promises";
-import path2 from "node:path";
+import path3 from "node:path";
 var SKILL_FILE = "SKILL.md";
 var SCAN_CONCURRENCY = 24;
 function oneLine(value) {
@@ -536,7 +662,7 @@ async function readInstruction(instructionPath, name2, dir, spec, linked) {
       modelInvocable: invocation.modelInvocable,
       userInvocable: invocation.userInvocable,
       workspaceRoot: spec.workspaceRoot,
-      workspaceName: spec.workspaceRoot === null ? null : path2.basename(spec.workspaceRoot),
+      workspaceName: spec.workspaceRoot === null ? null : path3.basename(spec.workspaceRoot),
       shadowedBy: null,
       root: spec.root
     }
@@ -551,7 +677,7 @@ async function frontmatterName(instructionPath) {
     return "";
   }
 }
-async function isDirectory(absolute, linked) {
+async function isDirectory2(absolute, linked) {
   try {
     const info = linked ? await stat(absolute) : await lstat(absolute);
     return info.isDirectory();
@@ -561,12 +687,12 @@ async function isDirectory(absolute, linked) {
 }
 async function scanEntry(spec, entry) {
   if (entry.name.startsWith(".")) return void 0;
-  const absolute = path2.join(spec.root, entry.name);
+  const absolute = path3.join(spec.root, entry.name);
   const link = entry.isSymbolicLink();
   try {
     if (entry.isDirectory() || link) {
-      if (!await isDirectory(absolute, true)) return void 0;
-      const instructionPath = path2.join(absolute, SKILL_FILE);
+      if (!await isDirectory2(absolute, true)) return void 0;
+      const instructionPath = path3.join(absolute, SKILL_FILE);
       let name2 = entry.name;
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name2)) {
         const declared = await frontmatterName(instructionPath);
@@ -634,13 +760,13 @@ function describeError(error) {
 // src/host/store/override-store.ts
 import { readFile as readFile2, realpath, stat as stat2 } from "node:fs/promises";
 import { realpathSync } from "node:fs";
-import path4 from "node:path";
+import path5 from "node:path";
 
 // src/host/store/atomic.ts
 import { mkdir, open, rename, unlink } from "node:fs/promises";
-import path3 from "node:path";
+import path4 from "node:path";
 async function writeDocumentAtomic(filePath, payload) {
-  const directory = path3.dirname(filePath);
+  const directory = path4.dirname(filePath);
   await mkdir(directory, { recursive: true });
   const temp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   const handle = await open(temp, "w");
@@ -676,7 +802,7 @@ function normalizeWorkspaceRoot(workspaceRoot) {
   if (trimmed === "") return "";
   let resolved;
   try {
-    resolved = path4.resolve(trimmed);
+    resolved = path5.resolve(trimmed);
   } catch {
     resolved = trimmed;
   }
@@ -685,14 +811,14 @@ function normalizeWorkspaceRoot(workspaceRoot) {
 }
 async function canonicalWorkspaceRoot(workspaceRoot) {
   try {
-    return normalizeWorkspaceRoot(await realpath(path4.resolve(workspaceRoot)));
+    return normalizeWorkspaceRoot(await realpath(path5.resolve(workspaceRoot)));
   } catch {
     return normalizeWorkspaceRoot(workspaceRoot);
   }
 }
 function canonicalWorkspaceRootSync(workspaceRoot) {
   try {
-    return normalizeWorkspaceRoot(realpathSync.native(path4.resolve(workspaceRoot)));
+    return normalizeWorkspaceRoot(realpathSync.native(path5.resolve(workspaceRoot)));
   } catch {
     return normalizeWorkspaceRoot(workspaceRoot);
   }
@@ -872,7 +998,7 @@ var OverrideStore = class {
         }
         this.records.set(key, {
           // The key is canonical; the stored spelling stays human-readable.
-          workspaceRoot: path4.resolve(workspaceRoot),
+          workspaceRoot: path5.resolve(workspaceRoot),
           name: name2,
           value,
           ...withoutUndefined(memory)
@@ -952,7 +1078,7 @@ var OverrideStore = class {
     await this.runQueued(async () => {
       const key = await this.canonicalKey(workspaceRoot);
       const current = this.rootRecords.get(key);
-      const base = current ?? { root: path4.resolve(workspaceRoot) };
+      const base = current ?? { root: path5.resolve(workspaceRoot) };
       const next = applyRootPatch(base, patch);
       if (current !== void 0 && JSON.stringify(next) === JSON.stringify(current)) return;
       this.rootRecords.set(key, next);
@@ -1144,7 +1270,7 @@ function createCatalog(deps) {
     const rows = [];
     for (const entry of deps.listWorkspaces()) {
       if (!entry.registered) continue;
-      const root = path5.resolve(entry.root);
+      const root = path6.resolve(entry.root);
       const key = canonicalWorkspaceRootSync(entry.root);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1152,7 +1278,7 @@ function createCatalog(deps) {
       const activeKey = canonicalWorkspaceRootSync(activeRoot);
       rows.push({
         root,
-        name: entry.name !== "" ? entry.name : path5.basename(root) || root,
+        name: entry.name !== "" ? entry.name : path6.basename(root) || root,
         active: key === activeKey,
         missing: !exists2
       });
@@ -1161,7 +1287,7 @@ function createCatalog(deps) {
       const exists2 = await stat3(activeRoot).then((info) => info.isDirectory()).catch(() => false);
       rows.unshift({
         root: activeRoot,
-        name: path5.basename(activeRoot) || activeRoot,
+        name: path6.basename(activeRoot) || activeRoot,
         active: true,
         missing: !exists2
       });
@@ -1178,6 +1304,7 @@ function createCatalog(deps) {
       dshHome: deps.dshHome,
       agentsHome: deps.agentsHome,
       customSkillDirs: deps.customSkillDirs(),
+      builtinSkillDirs: deps.builtinSkillDirs?.() ?? [],
       workspaceRoot: projectRoot === "" ? workspaceRoot : projectRoot
     });
     const scanned = [];
@@ -1210,7 +1337,7 @@ function createCatalog(deps) {
         description: typeof record.description === "string" && record.description !== "" ? record.description : `Skill ${record.name}`,
         whenToUse: typeof record.whenToUse === "string" ? record.whenToUse : null,
         path: skillPath,
-        dir: skillPath === null ? null : path5.dirname(skillPath),
+        dir: skillPath === null ? null : path6.dirname(skillPath),
         source,
         category: SOURCE_CATEGORY[source] ?? "builtin",
         rank: SOURCE_RANK[source] ?? 600,
@@ -1285,7 +1412,7 @@ function createCatalog(deps) {
 }
 
 // src/host/enablement/provider.ts
-import path6 from "node:path";
+import path7 from "node:path";
 var DISABLED_DESCRIPTION = "Disabled for this workspace by the skill manager.";
 function isOverrideLocator(value) {
   return typeof value === "object" && value !== null && value.kind === "override";
@@ -1317,7 +1444,7 @@ function enabledCandidate(name2, body, workspaceRoot) {
     rank: OVERRIDE_RANK,
     locator: { kind: "override", name: name2, value: "enabled", filePath: body.path, workspaceRoot },
     path: body.path,
-    resourceBase: { kind: "directory", path: path6.dirname(body.path) }
+    resourceBase: { kind: "directory", path: path7.dirname(body.path) }
   };
   if (typeof body.whenToUse === "string" && body.whenToUse !== "") {
     return { ...candidate, whenToUse: body.whenToUse };
@@ -1381,7 +1508,7 @@ function registerOverrideProvider(ctx, options) {
         source: "runtime",
         provider: OVERRIDE_PROVIDER_NAME,
         path: locator.filePath,
-        resourceBase: { kind: "directory", path: path6.dirname(locator.filePath) }
+        resourceBase: { kind: "directory", path: path7.dirname(locator.filePath) }
       };
     }
   };
@@ -1403,12 +1530,12 @@ function registerOverrideProvider(ctx, options) {
 async function findInstructionFile(workspaceRoot, name2, homes) {
   const { stat: stat13 } = await import("node:fs/promises");
   const roots = [
-    path6.join(workspaceRoot, ".dsh", "skills"),
-    path6.join(workspaceRoot, ".agents", "skills"),
+    path7.join(workspaceRoot, ".dsh", "skills"),
+    path7.join(workspaceRoot, ".agents", "skills"),
     ...homes
   ];
   for (const root of roots) {
-    for (const candidate of [path6.join(root, name2, "SKILL.md"), path6.join(root, `${name2}.md`)]) {
+    for (const candidate of [path7.join(root, name2, "SKILL.md"), path7.join(root, `${name2}.md`)]) {
       const info = await stat13(candidate).catch(() => void 0);
       if (info?.isFile() === true) return candidate;
     }
@@ -1455,7 +1582,7 @@ function getWorkingDirectory(context) {
 // src/host/cleanup.ts
 import { stat as stat4 } from "node:fs/promises";
 var DAY_MS = 24 * 60 * 60 * 1e3;
-async function isDirectory2(target) {
+async function isDirectory3(target) {
   try {
     return (await stat4(target)).isDirectory();
   } catch {
@@ -1485,7 +1612,7 @@ function createCleanup(deps) {
     const missing = /* @__PURE__ */ new Set();
     const missingRoots = [];
     for (const [key, group] of groups) {
-      if (await isDirectory2(group.root)) continue;
+      if (await isDirectory3(group.root)) continue;
       missing.add(key);
       missingRoots.push(group);
     }
@@ -1674,7 +1801,7 @@ function createLifecycle(deps) {
 }
 
 // src/host/agents/catalog.ts
-import path9 from "node:path";
+import path10 from "node:path";
 import { readFile as readFile4 } from "node:fs/promises";
 
 // src/shared/agent-constants.ts
@@ -1747,10 +1874,10 @@ function mergeAgentCards(rows) {
 
 // src/host/agents/scan.ts
 import { readdir as readdir2, readFile as readFile3, stat as stat5 } from "node:fs/promises";
-import path8 from "node:path";
+import path9 from "node:path";
 
 // src/host/agents/parse-card.ts
-import path7 from "node:path";
+import path8 from "node:path";
 function oneLine2(value) {
   if (typeof value !== "string") return "";
   return value.replace(/\s+/g, " ").trim();
@@ -1808,14 +1935,14 @@ function formatModelRoute(route) {
   return route === null ? "" : `${route.provider}/${route.model}`;
 }
 function isBundleFile(absolutePath) {
-  return path7.basename(absolutePath).toLowerCase() === AGENT_FILE.toLowerCase();
+  return path8.basename(absolutePath).toLowerCase() === AGENT_FILE.toLowerCase();
 }
 function deriveName(absolutePath) {
-  if (isBundleFile(absolutePath)) return path7.basename(path7.dirname(absolutePath));
-  return path7.basename(absolutePath).replace(/\.md$/i, "");
+  if (isBundleFile(absolutePath)) return path8.basename(path8.dirname(absolutePath));
+  return path8.basename(absolutePath).replace(/\.md$/i, "");
 }
 function deriveDir(absolutePath) {
-  return isBundleFile(absolutePath) ? path7.dirname(absolutePath) : null;
+  return isBundleFile(absolutePath) ? path8.dirname(absolutePath) : null;
 }
 function parseAgentDocument(absolutePath, text, origin) {
   const parsed = parseFrontmatter(text);
@@ -1891,7 +2018,7 @@ function describeError2(error) {
 function isMissing3(error) {
   return typeof error === "object" && error !== null && error.code === "ENOENT";
 }
-async function isDirectory3(absolute) {
+async function isDirectory4(absolute) {
   try {
     return (await stat5(absolute)).isDirectory();
   } catch {
@@ -1917,11 +2044,11 @@ async function readCard(absolute, spec) {
 }
 async function scanEntry2(spec, entry) {
   if (entry.name.startsWith(".")) return void 0;
-  const absolute = path8.join(spec.root, entry.name);
+  const absolute = path9.join(spec.root, entry.name);
   try {
     if (entry.isDirectory() || entry.isSymbolicLink()) {
-      if (!await isDirectory3(absolute)) return void 0;
-      const cardPath = path8.join(absolute, AGENT_FILE);
+      if (!await isDirectory4(absolute)) return void 0;
+      const cardPath = path9.join(absolute, AGENT_FILE);
       const info = await stat5(cardPath).catch(() => void 0);
       if (info === void 0 || !info.isFile()) return void 0;
       return await readCard(cardPath, spec);
@@ -1975,7 +2102,7 @@ async function scanAgentRoot(spec) {
 var EMPTY = { cards: [], warnings: [], shadowedCount: 0, loaded: false };
 function cacheKey(workspaceRoot) {
   if (workspaceRoot === null || workspaceRoot === "") return "\0none";
-  return path9.resolve(workspaceRoot);
+  return path10.resolve(workspaceRoot);
 }
 function createAgentCatalog(deps) {
   const entries = /* @__PURE__ */ new Map();
@@ -2146,7 +2273,7 @@ function registerAgentCatalogContext(runtimeContext, deps) {
 
 // src/host/agents/roots.ts
 import { homedir } from "node:os";
-import path10 from "node:path";
+import path11 from "node:path";
 
 // src/shared/agent-types.ts
 var AGENT_SOURCE_RANK = {
@@ -2174,7 +2301,7 @@ function makeSpec2(source, root, workspaceRoot, writable) {
     source,
     category: AGENT_SOURCE_CATEGORY[source],
     rank: AGENT_SOURCE_RANK[source],
-    root: path10.resolve(root),
+    root: path11.resolve(root),
     workspaceRoot,
     writable
   };
@@ -2188,24 +2315,24 @@ function resolveAgentRoots(input) {
     seen.add(key);
     specs.push(spec);
   };
-  const claudeHome = input.claudeHome === void 0 ? path10.join(homedir(), ".claude") : input.claudeHome;
+  const claudeHome = input.claudeHome === void 0 ? path11.join(homedir(), ".claude") : input.claudeHome;
   if (input.workspaceRoot !== null && input.workspaceRoot !== "") {
-    push(makeSpec2("workspace-dsh", path10.join(input.workspaceRoot, ".dsh", "agents"), input.workspaceRoot, true));
-    push(makeSpec2("workspace-agents", path10.join(input.workspaceRoot, ".agents", "agents"), input.workspaceRoot, true));
-    push(makeSpec2("workspace-claude", path10.join(input.workspaceRoot, ".claude", "agents"), input.workspaceRoot, false));
+    push(makeSpec2("workspace-dsh", path11.join(input.workspaceRoot, ".dsh", "agents"), input.workspaceRoot, true));
+    push(makeSpec2("workspace-agents", path11.join(input.workspaceRoot, ".agents", "agents"), input.workspaceRoot, true));
+    push(makeSpec2("workspace-claude", path11.join(input.workspaceRoot, ".claude", "agents"), input.workspaceRoot, false));
   }
   for (const dir of input.customAgentDirs) {
     if (typeof dir !== "string" || dir.trim() === "") continue;
     push(makeSpec2("custom", dir.trim(), null, false));
   }
   if (input.dshHome !== null && input.dshHome !== "") {
-    push(makeSpec2("global-dsh", path10.join(input.dshHome, "agents"), null, true));
+    push(makeSpec2("global-dsh", path11.join(input.dshHome, "agents"), null, true));
   }
   if (input.agentsHome !== null && input.agentsHome !== "") {
-    push(makeSpec2("global-agents", path10.join(input.agentsHome, "agents"), null, true));
+    push(makeSpec2("global-agents", path11.join(input.agentsHome, "agents"), null, true));
   }
   if (claudeHome !== null && claudeHome !== "") {
-    push(makeSpec2("global-claude", path10.join(claudeHome, "agents"), null, false));
+    push(makeSpec2("global-claude", path11.join(claudeHome, "agents"), null, false));
   }
   specs.sort((a, b) => a.rank - b.rank || a.root.localeCompare(b.root));
   return specs;
@@ -2213,10 +2340,10 @@ function resolveAgentRoots(input) {
 function writableRootFor(scope, input) {
   if (scope === "workspace") {
     if (input.workspaceRoot === null || input.workspaceRoot === "") return null;
-    return path10.join(input.workspaceRoot, ".dsh", "agents");
+    return path11.join(input.workspaceRoot, ".dsh", "agents");
   }
   if (input.dshHome === null || input.dshHome === "") return null;
-  return path10.join(input.dshHome, "agents");
+  return path11.join(input.dshHome, "agents");
 }
 
 // src/host/agents/tool.ts
@@ -2363,7 +2490,7 @@ ${task}` }
 // src/host/agents/store.ts
 import { existsSync } from "node:fs";
 import { mkdir as mkdir2, readFile as readFile5, rename as rename2 } from "node:fs/promises";
-import path11 from "node:path";
+import path12 from "node:path";
 var AgentStoreError = class extends Error {
   code;
   constructor(code, message) {
@@ -2420,7 +2547,7 @@ function requireCard(cards, name2) {
   return card;
 }
 function createAgentStore(deps) {
-  const targetOf = (root, name2) => path11.join(root, `${name2}.md`);
+  const targetOf = (root, name2) => path12.join(root, `${name2}.md`);
   const invalidateFor = (category, workspaceRoot) => {
     if (category === "workspace") deps.catalog.invalidate(workspaceRoot);
     else deps.catalog.invalidate();
@@ -2434,8 +2561,8 @@ function createAgentStore(deps) {
       let existingDir = null;
       let existingData;
       if (draft.existingPath !== void 0 && draft.existingPath !== "") {
-        const wanted = path11.resolve(draft.existingPath);
-        const existing = (await deps.catalog.cardsFor(workspaceRoot)).find((candidate) => path11.resolve(candidate.path) === wanted);
+        const wanted = path12.resolve(draft.existingPath);
+        const existing = (await deps.catalog.cardsFor(workspaceRoot)).find((candidate) => path12.resolve(candidate.path) === wanted);
         if (existing === void 0) {
           throw new AgentStoreError("not-found", `\u672A\u627E\u5230\u8981\u7F16\u8F91\u7684\u5B50\u667A\u80FD\u4F53 "${draft.name}"`);
         }
@@ -2452,7 +2579,7 @@ function createAgentStore(deps) {
           throw new AgentStoreError("conflict", `"${existing.name}" \u5DF2\u88AB\u540C\u540D\u5361\u7247\u8986\u76D6\uFF0C\u8BF7\u7F16\u8F91\u80DC\u51FA\u7684\u90A3\u4E00\u5F20`);
         }
         target = existing.path;
-        root = existing.dir === null ? path11.dirname(existing.path) : path11.dirname(existing.dir);
+        root = existing.dir === null ? path12.dirname(existing.path) : path12.dirname(existing.dir);
         category = existing.category;
         existingDir = existing.dir;
         existingData = parseFrontmatter(await io("read the agent card", () => readFile5(existing.path, "utf8"))).data;
@@ -2466,7 +2593,7 @@ function createAgentStore(deps) {
         }
         root = resolved;
         target = targetOf(root, draft.name);
-        const bundle = path11.join(root, draft.name, AGENT_FILE);
+        const bundle = path12.join(root, draft.name, AGENT_FILE);
         if (existsSync(target) || existsSync(bundle)) {
           throw new AgentStoreError(
             "conflict",
@@ -2497,11 +2624,11 @@ ${draft.body.trim()}
       }
       const target = card.dir ?? card.path;
       const source = card.dir === null ? card.path : target;
-      const trash = path11.join(path11.dirname(source), ".trash");
+      const trash = path12.join(path12.dirname(source), ".trash");
       await io("create the trash directory", () => mkdir2(trash, { recursive: true }));
       const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-      const base = card.dir === null ? `${card.name}.md` : path11.basename(source);
-      const moved = path11.join(trash, `${base}-${stamp}`);
+      const base = card.dir === null ? `${card.name}.md` : path12.basename(source);
+      const moved = path12.join(trash, `${base}-${stamp}`);
       await io("move the agent card to trash", () => rename2(source, moved));
       invalidateFor(card.category, workspaceRoot);
       return { name: card.name, trashed: moved, unlinked: false };
@@ -2520,7 +2647,7 @@ ${draft.body.trim()}
       const parsed = parseFrontmatter(raw);
       await io("create the destination directory", () => mkdir2(root, { recursive: true }));
       const target = targetOf(root, card.name);
-      if (existsSync(target) || existsSync(path11.join(root, card.name, AGENT_FILE))) {
+      if (existsSync(target) || existsSync(path12.join(root, card.name, AGENT_FILE))) {
         throw new AgentStoreError(
           "conflict",
           `"${card.name}" already exists in the destination; delete it or rename first`
@@ -2556,7 +2683,7 @@ ${draft.body.trim()}
 }
 
 // src/host/agents/routes.ts
-import path12 from "node:path";
+import path13 from "node:path";
 
 // src/host/routes/http.ts
 function isIPv4Loopback(value) {
@@ -2656,8 +2783,8 @@ function messageOf3(error) {
 function asWorkspace(raw) {
   if (typeof raw !== "string" || raw.trim() === "") return void 0;
   const value = raw.trim();
-  if (!path12.isAbsolute(value)) return void 0;
-  return path12.resolve(value);
+  if (!path13.isAbsolute(value)) return void 0;
+  return path13.resolve(value);
 }
 async function resolveWorkspace(deps, raw) {
   const explicit = asWorkspace(raw);
@@ -2850,7 +2977,7 @@ function createAgentRoutes(deps) {
 // src/host/routes/index.ts
 import { existsSync as existsSync2 } from "node:fs";
 import { mkdir as mkdir4, readFile as readFile7, readdir as readdir5, rename as rename3, rm as rm2, stat as stat8, writeFile as writeFile2 } from "node:fs/promises";
-import path15 from "node:path";
+import path16 from "node:path";
 
 // src/shared/settings.ts
 var WORKSPACE_RULES = ["registry-first", "latest-session"];
@@ -3053,7 +3180,7 @@ function parseSettingsPatch(raw) {
 
 // src/host/install/sources.ts
 import { readdir as readdir3, readFile as readFile6, stat as stat6 } from "node:fs/promises";
-import path13 from "node:path";
+import path14 from "node:path";
 
 // src/host/archive/zip.ts
 import { inflateRawSync } from "node:zlib";
@@ -3193,13 +3320,13 @@ async function walkFolder(folderPath) {
   const visited = /* @__PURE__ */ new Set();
   let total = 0;
   const walk = async (absolute, prefix, depth) => {
-    const resolved = path13.resolve(absolute).toLowerCase();
+    const resolved = path14.resolve(absolute).toLowerCase();
     if (visited.has(resolved)) return;
     visited.add(resolved);
     const entries = await readdir3(absolute, { withFileTypes: true }).catch(() => void 0);
     if (entries === void 0) return;
     for (const entry of entries) {
-      const childAbsolute = path13.join(absolute, entry.name);
+      const childAbsolute = path14.join(absolute, entry.name);
       const childPrefix = joinPosix(prefix, entry.name);
       const descend = async () => {
         if (depth >= DETECT_MAX_DEPTH) return;
@@ -3232,13 +3359,13 @@ async function walkFolder(folderPath) {
       files.push({ path: childPrefix, size: info.size, data: null, absolute: childAbsolute });
     }
   };
-  await walk(path13.resolve(folderPath), "", 0);
+  await walk(path14.resolve(folderPath), "", 0);
   return files;
 }
 function bundleRoots(files) {
   const roots = /* @__PURE__ */ new Set();
   for (const file of files) {
-    if (path13.posix.basename(file.path) !== SKILL_FILE2) continue;
+    if (path14.posix.basename(file.path) !== SKILL_FILE2) continue;
     roots.add(parentOf(file.path));
   }
   return [...roots].sort((a, b) => {
@@ -3258,7 +3385,7 @@ function filesOfRoot(files, root, roots) {
 }
 async function describeRoot(root, owned, fallbackName) {
   const warnings = [];
-  const folder = root === "" ? fallbackName : path13.posix.basename(root);
+  const folder = root === "" ? fallbackName : path14.posix.basename(root);
   const directory = toSkillName(folder);
   const instruction = owned.find((file) => file.path === joinPosix(root, SKILL_FILE2));
   let declared = null;
@@ -3331,7 +3458,7 @@ function sourceOf(root, filesPromise, fallbackName) {
       );
       return {
         files: prepared,
-        source: wanted === "" ? root : path13.posix.join(root, wanted),
+        source: wanted === "" ? root : path14.posix.join(root, wanted),
         warnings: []
       };
     }
@@ -3342,13 +3469,13 @@ async function openFolderSource(folderPath, hintName) {
   if (info === void 0 || !info.isDirectory()) {
     throw new Error(`install: cannot read folder ${folderPath}`);
   }
-  const root = path13.resolve(folderPath);
+  const root = path14.resolve(folderPath);
   let cached;
   const files = () => {
     cached ??= walkFolder(root);
     return cached;
   };
-  return sourceOf(root, files, hintName ?? path13.basename(root));
+  return sourceOf(root, files, hintName ?? path14.basename(root));
 }
 function openZipSource(buffer, hintName) {
   let cached;
@@ -3391,7 +3518,7 @@ function parseGithubUrl(url) {
       throw new Error("install: raw URL must look like raw.githubusercontent.com/owner/repo/ref/path");
     }
     const filePath2 = rest2.join("/");
-    return { owner: owner2, repo: repo2, ref: ref2, skillDir: path13.posix.dirname(filePath2) };
+    return { owner: owner2, repo: repo2, ref: ref2, skillDir: path14.posix.dirname(filePath2) };
   }
   if (host !== "github.com" && host !== "www.github.com") {
     throw new Error(`install: unsupported host "${host}": only github.com and raw.githubusercontent.com are accepted`);
@@ -3403,7 +3530,7 @@ function parseGithubUrl(url) {
   }
   if (ref === void 0 || rest.length === 0) throw new Error("install: URL must name a branch and a path");
   const filePath = rest.join("/");
-  const skillDir = filePath.toLowerCase().endsWith("/skill.md") ? path13.posix.dirname(filePath) : filePath;
+  const skillDir = filePath.toLowerCase().endsWith("/skill.md") ? path14.posix.dirname(filePath) : filePath;
   return { owner, repo: repo.replace(/\.git$/i, ""), ref, skillDir };
 }
 var GITHUB_HEADERS = { "user-agent": "dsh-plugin-manager", accept: "application/vnd.github+json" };
@@ -3414,7 +3541,7 @@ async function detectInGithub(url) {
   const parsed = parseFrontmatter(bundle.files[0]?.data.toString("utf8") ?? "");
   const rawName = parsed.data["name"];
   const candidate = typeof rawName === "string" ? toSkillName(rawName) : "";
-  const folder = path13.posix.basename(location.skillDir);
+  const folder = path14.posix.basename(location.skillDir);
   const name2 = isSkillName(candidate) ? candidate : toSkillName(folder);
   const rawDescription = parsed.data["description"];
   const description = typeof rawDescription === "string" ? rawDescription.replace(/\s+/g, " ").trim() : "";
@@ -3473,17 +3600,17 @@ async function prepareFromGithub(url) {
 
 // src/host/install/writer.ts
 import { lstat as lstat3, mkdir as mkdir3, readdir as readdir4, rm, stat as stat7, symlink, writeFile } from "node:fs/promises";
-import path14 from "node:path";
+import path15 from "node:path";
 function destinationRoot(request) {
   const home = request.home ?? "dsh";
   if (request.target === "global") {
     const base = home === "agents" ? request.agentsHome : request.dshHome;
-    return path14.join(base, "skills");
+    return path15.join(base, "skills");
   }
   if (request.workspaceRoot === null || request.workspaceRoot === "") {
     throw new Error("install: a workspace install needs a workspace");
   }
-  return path14.join(request.workspaceRoot, home === "agents" ? ".agents" : ".dsh", "skills");
+  return path15.join(request.workspaceRoot, home === "agents" ? ".agents" : ".dsh", "skills");
 }
 function normalizeSkillFile(files, name2) {
   const index = files.findIndex((file) => file.relativePath === "SKILL.md");
@@ -3508,7 +3635,7 @@ async function isEmptyElsewhere(directory) {
 }
 async function resolveDestination(request) {
   const root = destinationRoot(request);
-  const directory = path14.join(root, request.name);
+  const directory = path15.join(root, request.name);
   const wanted = request.mode ?? "copy";
   const linkSource = request.linkSource ?? null;
   const warnings = [];
@@ -3517,8 +3644,8 @@ async function resolveDestination(request) {
     warnings.push("install: this source has no lasting folder to link to, so it was copied instead");
     return { root, directory, linked: false, warnings };
   }
-  const source = path14.resolve(linkSource);
-  if (source === path14.resolve(directory)) {
+  const source = path15.resolve(linkSource);
+  if (source === path15.resolve(directory)) {
     warnings.push("install: the source is already the destination, so it was left as it is");
     return { root, directory, linked: false, warnings };
   }
@@ -3530,9 +3657,9 @@ async function resolveDestination(request) {
   return { root, directory, linked: true, warnings };
 }
 async function linkDirectory(directory, source) {
-  await mkdir3(path14.dirname(directory), { recursive: true });
+  await mkdir3(path15.dirname(directory), { recursive: true });
   const type = process.platform === "win32" ? "junction" : "dir";
-  await symlink(path14.resolve(source), directory, type);
+  await symlink(path15.resolve(source), directory, type);
 }
 async function writeBundle(request) {
   if (!isSkillName(request.name)) {
@@ -3554,14 +3681,14 @@ async function writeBundle(request) {
     const source = request.linkSource;
     if (source === void 0 || source === null) throw new Error("install: a link install needs a source folder");
     await linkDirectory(destination.directory, source);
-    const sourceName = path14.basename(path14.resolve(source));
+    const sourceName = path15.basename(path15.resolve(source));
     if (sourceName !== request.name) {
       warnings.push(
         `install: linked as "${request.name}" but SKILL.md still lives in "${sourceName}"; the link was not rewritten`
       );
     }
     return {
-      installed: [{ name: request.name, path: path14.join(destination.directory, "SKILL.md") }],
+      installed: [{ name: request.name, path: path15.join(destination.directory, "SKILL.md") }],
       skipped: [],
       warnings
     };
@@ -3570,15 +3697,15 @@ async function writeBundle(request) {
   if (note !== null) warnings.push(note);
   await mkdir3(destination.directory, { recursive: true });
   for (const file of files) {
-    const target = path14.resolve(destination.directory, file.relativePath);
-    if (!target.startsWith(path14.resolve(destination.directory) + path14.sep) && target !== path14.resolve(destination.directory)) {
+    const target = path15.resolve(destination.directory, file.relativePath);
+    if (!target.startsWith(path15.resolve(destination.directory) + path15.sep) && target !== path15.resolve(destination.directory)) {
       throw new Error(`install: refusing to write outside the bundle: ${file.relativePath}`);
     }
-    await mkdir3(path14.dirname(target), { recursive: true });
+    await mkdir3(path15.dirname(target), { recursive: true });
     await writeFile(target, file.data);
   }
   return {
-    installed: [{ name: request.name, path: path14.join(destination.directory, "SKILL.md") }],
+    installed: [{ name: request.name, path: path15.join(destination.directory, "SKILL.md") }],
     skipped: [],
     warnings
   };
@@ -3588,8 +3715,8 @@ async function writeBundle(request) {
 function asWorkspace2(raw) {
   if (typeof raw !== "string" || raw.trim() === "") return void 0;
   const value = raw.trim();
-  if (!path15.isAbsolute(value)) return void 0;
-  return path15.resolve(value);
+  if (!path16.isAbsolute(value)) return void 0;
+  return path16.resolve(value);
 }
 async function resolveWorkspace2(deps, raw) {
   const explicit = asWorkspace2(raw);
@@ -3656,16 +3783,16 @@ function createRoutes(deps) {
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const rawRoot = body["root"];
-    if (typeof rawRoot !== "string" || !path15.isAbsolute(rawRoot)) {
+    if (typeof rawRoot !== "string" || !path16.isAbsolute(rawRoot)) {
       throw new RouteError(400, "root must be an absolute path");
     }
     const decision = body["restore"];
     if (typeof decision !== "boolean") throw new RouteError(400, "restore must be a boolean");
     await deps.storeReady;
     await deps.settingsReady;
-    await deps.lifecycle.decide(path15.resolve(rawRoot), decision);
+    await deps.lifecycle.decide(path16.resolve(rawRoot), decision);
     deps.invalidate();
-    writeJson(response, 200, { root: path15.resolve(rawRoot), restored: decision });
+    writeJson(response, 200, { root: path16.resolve(rawRoot), restored: decision });
   });
   const cleanup = wrap(async (request, response) => {
     await deps.storeReady;
@@ -3718,27 +3845,27 @@ function createRoutes(deps) {
     const entries = [];
     for (const entry of await readdir5(target, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        entries.push({ name: entry.name, path: path15.join(target, entry.name) });
+        entries.push({ name: entry.name, path: path16.join(target, entry.name) });
         continue;
       }
       if (!entry.isSymbolicLink()) continue;
-      const real = await stat8(path15.join(target, entry.name)).catch(() => void 0);
-      if (real?.isDirectory() === true) entries.push({ name: entry.name, path: path15.join(target, entry.name) });
+      const real = await stat8(path16.join(target, entry.name)).catch(() => void 0);
+      if (real?.isDirectory() === true) entries.push({ name: entry.name, path: path16.join(target, entry.name) });
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     const crumbs = [];
-    let cursor = path15.resolve(target);
+    let cursor = path16.resolve(target);
     for (; ; ) {
-      crumbs.unshift({ name: path15.basename(cursor) || cursor, path: cursor });
-      const parent = path15.dirname(cursor);
+      crumbs.unshift({ name: path16.basename(cursor) || cursor, path: cursor });
+      const parent = path16.dirname(cursor);
       if (parent === cursor) break;
       cursor = parent;
     }
     const payload = {
-      path: path15.resolve(target),
+      path: path16.resolve(target),
       crumbs,
       entries,
-      hasSkill: existsSync2(path15.join(target, "SKILL.md"))
+      hasSkill: existsSync2(path16.join(target, "SKILL.md"))
     };
     writeJson(response, 200, payload);
   });
@@ -3827,7 +3954,7 @@ function createRoutes(deps) {
       agentsHome: deps.agentsHome,
       home
     });
-    const directory = path15.join(root, String(name2));
+    const directory = path16.join(root, String(name2));
     if (existsSync2(directory)) throw new RouteError(409, `skill '${String(name2)}' already exists`);
     await mkdir4(directory, { recursive: true });
     const data = { name: name2, description: description.trim() };
@@ -3840,7 +3967,7 @@ ${description.trim()}
 ` : bodyText,
       hasFrontmatter: true
     });
-    const filePath = path15.join(directory, "SKILL.md");
+    const filePath = path16.join(directory, "SKILL.md");
     await writeFile2(filePath, text, "utf8");
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: name2, path: filePath, root });
@@ -3880,10 +4007,10 @@ ${description.trim()}
       writeJson(response, 200, { ok: true, name: skill.name, trashed: target, unlinked: true });
       return;
     }
-    const trash = path15.join(path15.dirname(target), ".trash");
+    const trash = path16.join(path16.dirname(target), ".trash");
     await mkdir4(trash, { recursive: true });
     const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-    const moved = path15.join(trash, `${skill.name}-${stamp}`);
+    const moved = path16.join(trash, `${skill.name}-${stamp}`);
     await rename3(target, moved);
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: skill.name, trashed: moved });
@@ -4002,9 +4129,9 @@ ${description.trim()}
       const items = installItems(body["items"]);
       const linkTargetOf = (sourcePath) => {
         if (sourceType !== "folder" || folderPath === "") return null;
-        const root = path15.resolve(folderPath);
+        const root = path16.resolve(folderPath);
         const relative = sourcePath === "" || sourcePath === "." ? "" : sourcePath;
-        return relative === "" ? root : path15.join(root, relative);
+        return relative === "" ? root : path16.join(root, relative);
       };
       try {
         if (items.length > 0) {
@@ -4054,12 +4181,12 @@ ${description.trim()}
 
 // src/host/rules/catalog.ts
 import { lstat as lstat5, readFile as readFile8, stat as stat10 } from "node:fs/promises";
-import path18 from "node:path";
+import path19 from "node:path";
 
 // src/host/rules/discover.ts
 import { lstat as lstat4, readdir as readdir6, stat as stat9 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import path16 from "node:path";
+import path17 from "node:path";
 function describeError3(error) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -4076,7 +4203,7 @@ async function exists(target) {
     return false;
   }
 }
-async function isDirectory4(target) {
+async function isDirectory5(target) {
   try {
     return (await stat9(target)).isDirectory();
   } catch {
@@ -4091,54 +4218,54 @@ async function isFile2(target) {
   }
 }
 function posix(value) {
-  return value.split(path16.sep).join("/");
+  return value.split(path17.sep).join("/");
 }
 function displayPathOf(filePath, projectRoot) {
   if (projectRoot !== null) {
-    const relative = path16.relative(projectRoot, filePath);
-    if (relative !== "" && !relative.startsWith("..") && !path16.isAbsolute(relative)) return posix(relative);
+    const relative = path17.relative(projectRoot, filePath);
+    if (relative !== "" && !relative.startsWith("..") && !path17.isAbsolute(relative)) return posix(relative);
   }
   const home = homedir2();
-  const fromHome = path16.relative(home, filePath);
-  if (fromHome !== "" && !fromHome.startsWith("..") && !path16.isAbsolute(fromHome)) return `~/${posix(fromHome)}`;
+  const fromHome = path17.relative(home, filePath);
+  if (fromHome !== "" && !fromHome.startsWith("..") && !path17.isAbsolute(fromHome)) return `~/${posix(fromHome)}`;
   return posix(filePath);
 }
 async function findGitRoot(cwd) {
-  let cursor = path16.resolve(cwd);
+  let cursor = path17.resolve(cwd);
   for (; ; ) {
-    if (await exists(path16.join(cursor, ".git"))) return cursor;
-    const parent = path16.dirname(cursor);
+    if (await exists(path17.join(cursor, ".git"))) return cursor;
+    const parent = path17.dirname(cursor);
     if (parent === cursor) return null;
     cursor = parent;
   }
 }
 function chainOf(projectRoot, cwd) {
-  const target = path16.resolve(cwd);
+  const target = path17.resolve(cwd);
   if (projectRoot === null) return [target];
-  const root = path16.resolve(projectRoot);
-  const relative = path16.relative(root, target);
-  if (relative.startsWith("..") || path16.isAbsolute(relative)) return [target];
+  const root = path17.resolve(projectRoot);
+  const relative = path17.relative(root, target);
+  if (relative.startsWith("..") || path17.isAbsolute(relative)) return [target];
   const chain = [root];
   let cursor = root;
-  for (const segment of relative.split(path16.sep)) {
+  for (const segment of relative.split(path17.sep)) {
     if (segment === "" || segment === ".") continue;
-    cursor = path16.join(cursor, segment);
+    cursor = path17.join(cursor, segment);
     chain.push(cursor);
   }
   return chain;
 }
 function ancestorsOfTouched(projectRoot, filePath) {
   if (projectRoot === null) return [];
-  const root = path16.resolve(projectRoot);
-  const start = path16.dirname(path16.resolve(filePath));
-  const relative = path16.relative(root, start);
-  if (relative.startsWith("..") || path16.isAbsolute(relative)) return [];
+  const root = path17.resolve(projectRoot);
+  const start = path17.dirname(path17.resolve(filePath));
+  const relative = path17.relative(root, start);
+  if (relative.startsWith("..") || path17.isAbsolute(relative)) return [];
   const dirs = [];
   let cursor = start;
   for (; ; ) {
     dirs.push(cursor);
     if (cursor === root) break;
-    const parent = path16.dirname(cursor);
+    const parent = path17.dirname(cursor);
     if (parent === cursor) break;
     cursor = parent;
   }
@@ -4156,10 +4283,10 @@ async function readRulesDir(rulesDir, level) {
   const directories = [];
   for (const entry of entries) {
     if (entry.name.startsWith(".") || entry.name === RULES_TRASH_DIR) continue;
-    const full = path16.join(rulesDir, entry.name);
+    const full = path17.join(rulesDir, entry.name);
     if (entry.isDirectory()) directories.push(full);
     else if (entry.isSymbolicLink()) {
-      if (await isDirectory4(full)) directories.push(full);
+      if (await isDirectory5(full)) directories.push(full);
       else if (/\.md$/i.test(entry.name) && await isFile2(full)) files.push(full);
     } else if (entry.isFile() && /\.md$/i.test(entry.name)) files.push(full);
   }
@@ -4188,12 +4315,12 @@ async function refOf(filePath, scopeDir, origin, activation, projectRoot) {
 }
 async function projectRulesIn(directory, activation, projectRoot) {
   const refs = [];
-  const rulesDir = path16.join(directory, RULES_PROJECT_DIR, RULES_DIR_NAME);
+  const rulesDir = path17.join(directory, RULES_PROJECT_DIR, RULES_DIR_NAME);
   for (const filePath of await readRulesDir(rulesDir, 0)) {
     refs.push(await refOf(filePath, directory, "project", activation, projectRoot));
   }
   for (const name2 of RULES_SINGLE_FILES) {
-    const filePath = path16.join(directory, name2);
+    const filePath = path17.join(directory, name2);
     if (!await isFile2(filePath)) continue;
     refs.push(await refOf(filePath, directory, "project", activation, projectRoot));
   }
@@ -4216,7 +4343,7 @@ async function discoverRules(options) {
   }
   const projectRoot = await findGitRoot(options.cwd);
   const chain = chainOf(projectRoot, options.cwd);
-  const inChain = new Set(chain.map((dir) => path16.resolve(dir)));
+  const inChain = new Set(chain.map((dir) => path17.resolve(dir)));
   for (const directory of chain) {
     try {
       refs.push(...await projectRulesIn(directory, "chain", projectRoot));
@@ -4226,13 +4353,13 @@ async function discoverRules(options) {
   }
   const touchedCandidates = /* @__PURE__ */ new Set();
   for (const touchedPath of options.touchedPaths ?? []) {
-    const absolute = path16.resolve(touchedPath);
+    const absolute = path17.resolve(touchedPath);
     touchedCandidates.add(absolute);
-    touchedCandidates.add(path16.dirname(absolute));
+    touchedCandidates.add(path17.dirname(absolute));
     for (const dir of ancestorsOfTouched(projectRoot, absolute)) touchedCandidates.add(dir);
   }
   const touched = [...touchedCandidates].filter((dir) => !inChain.has(dir)).sort((a, b) => {
-    const depth = a.split(path16.sep).length - b.split(path16.sep).length;
+    const depth = a.split(path17.sep).length - b.split(path17.sep).length;
     return depth === 0 ? a.localeCompare(b) : depth;
   });
   for (const directory of touched) {
@@ -4247,9 +4374,9 @@ async function discoverRules(options) {
 
 // src/host/rules/parse.ts
 import { createHash } from "node:crypto";
-import path17 from "node:path";
+import path18 from "node:path";
 function slugOfFile(filePath) {
-  const stem = path17.basename(filePath, path17.extname(filePath));
+  const stem = path18.basename(filePath, path18.extname(filePath));
   const slug = stem.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   return slug === "" ? "rule" : slug;
 }
@@ -4356,9 +4483,9 @@ async function loadOne(ref, projectRoot) {
 }
 function depthOf(scopeDir, projectRoot) {
   if (projectRoot === null) return 0;
-  const relative = path18.relative(projectRoot, scopeDir);
-  if (relative === "" || relative.startsWith("..") || path18.isAbsolute(relative)) return 0;
-  return relative.split(path18.sep).filter((segment) => segment !== "").length;
+  const relative = path19.relative(projectRoot, scopeDir);
+  if (relative === "" || relative.startsWith("..") || path19.isAbsolute(relative)) return 0;
+  return relative.split(path19.sep).filter((segment) => segment !== "").length;
 }
 function outranks(a, b, projectRoot) {
   const aGlobal = a.rule.ref.origin === "global";
@@ -4457,7 +4584,7 @@ function findRule(rules, name2) {
 // src/host/rules/inject.ts
 import { randomUUID } from "node:crypto";
 import { stat as stat11 } from "node:fs/promises";
-import path19 from "node:path";
+import path20 from "node:path";
 
 // src/host/rules/render.ts
 var OPEN = "<system-reminder>";
@@ -4655,10 +4782,10 @@ function createRuleInjector(deps) {
     const tokens = pathTokens(text);
     if (tokens.length === 0) return;
     await Promise.all(tokens.map(async (token) => {
-      const resolved = path19.resolve(state.cwd, token);
+      const resolved = path20.resolve(state.cwd, token);
       const info = await stat11(resolved).catch(() => void 0);
       if (info === void 0) return;
-      state.touchedPaths.add(info.isDirectory() ? resolved : path19.dirname(resolved));
+      state.touchedPaths.add(info.isDirectory() ? resolved : path20.dirname(resolved));
     }));
   };
   return {
@@ -4753,7 +4880,7 @@ function createRuleInjector(deps) {
       if (typeof raw !== "string" || raw.trim() === "") return;
       const state = states.get(exec.agent);
       if (state === void 0) return;
-      state.touchedPaths.add(path19.resolve(state.cwd, raw.trim()));
+      state.touchedPaths.add(path20.resolve(state.cwd, raw.trim()));
     },
     markLoaded(agent, name2) {
       const state = states.get(agent);
@@ -4792,7 +4919,7 @@ function createRuleInjector(deps) {
 }
 
 // src/host/rules/routes.ts
-import path21 from "node:path";
+import path22 from "node:path";
 
 // src/shared/rules-types.ts
 var RULE_MODES = ["always", "smart", "manual"];
@@ -4803,7 +4930,7 @@ function isRuleMode(value) {
 // src/host/rules/store.ts
 import { existsSync as existsSync3 } from "node:fs";
 import { mkdir as mkdir5, readFile as readFile9, rename as rename4 } from "node:fs/promises";
-import path20 from "node:path";
+import path21 from "node:path";
 
 // src/shared/rules-frontmatter.ts
 function parseRuleBoolean(value) {
@@ -4979,7 +5106,7 @@ function createRuleStore(deps) {
       let existingData;
       const rawFrontmatter = draft.frontmatter;
       if (draft.existingPath !== void 0 && draft.existingPath !== "") {
-        const wanted = path20.resolve(draft.existingPath);
+        const wanted = path21.resolve(draft.existingPath);
         const rules = await deps.read();
         const existing = rules.find((rule) => rule.ref.path === wanted);
         if (existing === void 0) throw new RuleStoreError("not-found", `\u672A\u627E\u5230\u8981\u7F16\u8F91\u7684\u89C4\u5219 ${wanted}`);
@@ -4994,23 +5121,23 @@ function createRuleStore(deps) {
         scope = draft.scope === "global" ? "global" : "project";
         let layerRoot = deps.workspaceRoot;
         if (scope === "project" && draft.scopeDir !== void 0 && draft.scopeDir !== "") {
-          const wanted = path20.resolve(draft.scopeDir);
-          const root2 = path20.resolve(deps.workspaceRoot);
-          const relative = path20.relative(root2, wanted);
-          if (relative.startsWith("..") || path20.isAbsolute(relative)) {
+          const wanted = path21.resolve(draft.scopeDir);
+          const root2 = path21.resolve(deps.workspaceRoot);
+          const relative = path21.relative(root2, wanted);
+          if (relative.startsWith("..") || path21.isAbsolute(relative)) {
             throw new RuleStoreError("invalid", `\u76EE\u6807\u76EE\u5F55\u5FC5\u987B\u4F4D\u4E8E\u5DE5\u4F5C\u533A\u4E4B\u5185\uFF1A${draft.scopeDir}`);
           }
           layerRoot = wanted;
         }
-        const root = scope === "global" ? deps.globalDir : path20.join(layerRoot, RULES_PROJECT_DIR, RULES_DIR_NAME);
-        target = path20.join(root, `${draft.name}.md`);
+        const root = scope === "global" ? deps.globalDir : path21.join(layerRoot, RULES_PROJECT_DIR, RULES_DIR_NAME);
+        target = path21.join(root, `${draft.name}.md`);
         if (existsSync3(target)) {
           throw new RuleStoreError("conflict", `"${draft.name}" \u5DF2\u5B58\u5728\u4E8E\u76EE\u6807\u76EE\u5F55\uFF1B\u8BF7\u6539\u4E3A\u7F16\u8F91\u5DF2\u6709\u89C4\u5219\uFF0C\u6216\u5148\u5220\u9664\u518D\u65B0\u5EFA`);
         }
         const rules = deps.readLayer === void 0 || scope === "global" ? await deps.read() : await deps.readLayer(layerRoot);
         const ownerRoot = scope === "global" ? deps.globalDir : layerRoot;
         const sameName = rules.find(
-          (rule) => rule.parsed.name === draft.name && rule.ref.origin === scope && path20.resolve(rule.ref.scopeDir) === path20.resolve(ownerRoot)
+          (rule) => rule.parsed.name === draft.name && rule.ref.origin === scope && path21.resolve(rule.ref.scopeDir) === path21.resolve(ownerRoot)
         );
         if (sameName !== void 0) {
           throw new RuleStoreError(
@@ -5033,12 +5160,12 @@ ${body}`;
         const data = saveFrontmatter2(draft, existingData, scope);
         text = data === null ? body : serializeFrontmatter({ data, body, hasFrontmatter: true });
       }
-      await io2("create the rules directory", () => mkdir5(path20.dirname(target), { recursive: true }));
+      await io2("create the rules directory", () => mkdir5(path21.dirname(target), { recursive: true }));
       await io2("write the rule", () => writeDocumentAtomic(target, text));
-      return { name: draft.name, path: target, displayPath: path20.basename(target) };
+      return { name: draft.name, path: target, displayPath: path21.basename(target) };
     },
     async setGlobal(filePath, enabled) {
-      const wanted = path20.resolve(filePath);
+      const wanted = path21.resolve(filePath);
       const rules = await deps.read();
       const existing = rules.find((rule) => rule.ref.path === wanted);
       if (existing === void 0) throw new RuleStoreError("not-found", `\u672A\u627E\u5230\u89C4\u5219 ${wanted}`);
@@ -5053,15 +5180,15 @@ ${body}`;
       return { name: existing.parsed.name, path: wanted, enabled };
     },
     async remove(filePath) {
-      const wanted = path20.resolve(filePath);
+      const wanted = path21.resolve(filePath);
       const rules = await deps.read();
       const existing = rules.find((rule) => rule.ref.path === wanted);
       if (existing === void 0) throw new RuleStoreError("not-found", `\u672A\u627E\u5230\u8981\u5220\u9664\u7684\u89C4\u5219 ${wanted}`);
       if (!existing.row.writable) throw new RuleStoreError("invalid", "\u8FD9\u4E2A\u89C4\u5219\u6587\u4EF6\u4E0D\u80FD\u5728\u8FD9\u91CC\u5220\u9664");
-      const trash = path20.join(path20.dirname(wanted), RULES_TRASH_DIR);
+      const trash = path21.join(path21.dirname(wanted), RULES_TRASH_DIR);
       await io2("create the trash directory", () => mkdir5(trash, { recursive: true }));
       const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-      const moved = path20.join(trash, `${path20.basename(wanted, ".md")}-${stamp}.md`);
+      const moved = path21.join(trash, `${path21.basename(wanted, ".md")}-${stamp}.md`);
       await io2("move the rule to trash", () => rename4(wanted, moved));
       return { name: existing.parsed.name, trashed: moved };
     }
@@ -5072,8 +5199,8 @@ ${body}`;
 function asWorkspace3(raw) {
   if (typeof raw !== "string" || raw.trim() === "") return void 0;
   const value = raw.trim();
-  if (!path21.isAbsolute(value)) return void 0;
-  return path21.resolve(value);
+  if (!path22.isAbsolute(value)) return void 0;
+  return path22.resolve(value);
 }
 function statusOf2(error) {
   switch (error.code) {
@@ -5145,7 +5272,7 @@ function createRuleRoutes(deps) {
     const rulePath = queryParam(url.searchParams, "path");
     if (rulePath === void 0) throw new RouteError(400, "expected ?path=");
     const workspace = resolveWorkspace3(queryParam(url.searchParams, "workspace"));
-    const found = (await deps.read(workspace)).rules.find((rule) => rule.ref.path === path21.resolve(rulePath));
+    const found = (await deps.read(workspace)).rules.find((rule) => rule.ref.path === path22.resolve(rulePath));
     if (found === void 0) throw new RouteError(404, `no rule at "${rulePath}"`);
     const detail = { ...found.row, body: found.parsed.body, frontmatter: found.parsed.frontmatter };
     writeJson(response, 200, detail);
@@ -5193,7 +5320,7 @@ function createRuleRoutes(deps) {
     }
   });
   const requireRule = async (rulePath, workspace) => {
-    const found = (await deps.read(workspace)).rules.find((rule) => rule.ref.path === path21.resolve(rulePath));
+    const found = (await deps.read(workspace)).rules.find((rule) => rule.ref.path === path22.resolve(rulePath));
     if (found === void 0) throw new RouteError(404, `no rule at "${rulePath}"`);
     if (found.row.invalid) throw new RouteError(409, `the rule is invalid: ${found.row.problem ?? "cannot be applied"}`);
     return found;
@@ -5427,13 +5554,13 @@ function messageOf5(error) {
 }
 
 // src/host/workspace-choice.ts
-import path22 from "node:path";
+import path23 from "node:path";
 function chooseDefaultWorkspace(input) {
   const roots = input.registry.filter((root) => typeof root === "string" && root !== "");
   const first = roots[0] ?? null;
   if (input.rule !== "latest-session") return first;
   const cwd = input.sessionCwd;
-  if (cwd === null || cwd === "" || !path22.isAbsolute(cwd)) return first;
+  if (cwd === null || cwd === "" || !path23.isAbsolute(cwd)) return first;
   const wanted = canonicalWorkspaceRootSync(cwd);
   for (const root of roots) {
     if (canonicalWorkspaceRootSync(root) === wanted) return root;
@@ -5448,7 +5575,7 @@ function resolveHome(explicit, envName, folder) {
   if (typeof explicit === "string" && explicit !== "") return explicit;
   const fromEnv = process.env[envName];
   if (typeof fromEnv === "string" && fromEnv !== "") return fromEnv;
-  return path23.join(homedir3(), folder);
+  return path24.join(homedir3(), folder);
 }
 function messageOf6(error) {
   return error instanceof Error ? error.message : String(error);
@@ -5463,9 +5590,9 @@ function apply(ctx, config = {}) {
     } catch {
     }
   };
-  const store = new OverrideStore({ filePath: path23.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
+  const store = new OverrideStore({ filePath: path24.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
   const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf6(error)}`));
-  const settingsStore = new SettingsStore({ filePath: path23.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
+  const settingsStore = new SettingsStore({ filePath: path24.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
   const settingsReady = settingsStore.load().catch(
     (error) => warn(`skill-manager: cannot load settings: ${messageOf6(error)}`)
   );
@@ -5483,13 +5610,33 @@ function apply(ctx, config = {}) {
     }
     const loader = getLoader(ctx);
     for (const entry of loader?.entries() ?? []) {
-      if (entry.name !== "@deepseek-ai/dsh-skill-filesystem") continue;
-      const dirs = entry.config?.customSkillDirs;
+      if ((entry.name ?? entry.options?.name) !== "@deepseek-ai/dsh-skill-filesystem") continue;
+      const dirs = readEntryConfig(entry)?.["customSkillDirs"];
       if (!Array.isArray(dirs)) continue;
       for (const dir of dirs) if (typeof dir === "string" && dir !== "") collected.add(dir);
     }
     return [...collected];
   };
+  const presetResolveBases = () => {
+    const bases = [];
+    const push = (value) => {
+      if (typeof value === "string" && value.trim() !== "") bases.push(value);
+    };
+    push(ctx.baseUrl);
+    push(process.argv[1]);
+    push(path24.join(process.cwd(), "package.json"));
+    const resources = process.resourcesPath;
+    if (typeof resources === "string" && resources !== "") {
+      push(path24.join(resources, "app.asar", "dsh", "package.json"));
+    }
+    push(path24.join(path24.dirname(process.execPath), "resources", "app.asar", "dsh", "package.json"));
+    return bases;
+  };
+  const builtinSkillDirs = () => resolveBuiltinSkillDirs({
+    entries: getLoader(ctx)?.entries() ?? [],
+    env: process.env,
+    resolveBases: presetResolveBases()
+  });
   const registryEntries = () => {
     const rows = [];
     try {
@@ -5506,7 +5653,7 @@ function apply(ctx, config = {}) {
         if (typeof root !== "string" || root === "") continue;
         rows.push({
           root,
-          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path23.basename(root),
+          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path24.basename(root),
           ...typeof workspace.id === "string" && workspace.id !== "" ? { id: workspace.id } : {}
         });
       }
@@ -5523,7 +5670,7 @@ function apply(ctx, config = {}) {
       const key = normalizeWorkspaceRoot(root);
       if (seen.has(key)) return;
       seen.add(key);
-      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path23.basename(root), registered });
+      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path24.basename(root), registered });
     };
     for (const entry of registryEntries()) push(entry.root, entry.name, true);
     try {
@@ -5575,7 +5722,7 @@ function apply(ctx, config = {}) {
       registry: registryEntries().map((entry) => entry.root),
       sessionCwd: newestSessionCwd()
     });
-    return chosen === null ? process.cwd() : path23.resolve(chosen);
+    return chosen === null ? process.cwd() : path24.resolve(chosen);
   };
   const providedRows = async (workspaceRoot) => {
     try {
@@ -5605,6 +5752,7 @@ function apply(ctx, config = {}) {
     dshHome,
     agentsHome,
     customSkillDirs: customSkillDirs(),
+    builtinSkillDirs: builtinSkillDirs(),
     workspaceRoot: null
   }).map((spec) => spec.root);
   const lifecycle = createLifecycle({
@@ -5625,6 +5773,7 @@ function apply(ctx, config = {}) {
     dshHome,
     agentsHome,
     customSkillDirs,
+    builtinSkillDirs,
     store,
     paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
     restorable: (workspaceRoot) => lifecycle.restorable(workspaceRoot),
@@ -5793,7 +5942,7 @@ function apply(ctx, config = {}) {
       warn(`skill-manager: delegation unavailable: ${messageOf6(error)}`);
     }
   }
-  const rulesHome = config.rulesHome !== void 0 && config.rulesHome !== "" ? path23.resolve(config.rulesHome) : process.env["DSH_RULES_HOME"] !== void 0 && process.env["DSH_RULES_HOME"] !== "" ? path23.resolve(process.env["DSH_RULES_HOME"]) : path23.join(dshHome, RULES_DIR_NAME);
+  const rulesHome = config.rulesHome !== void 0 && config.rulesHome !== "" ? path24.resolve(config.rulesHome) : process.env["DSH_RULES_HOME"] !== void 0 && process.env["DSH_RULES_HOME"] !== "" ? path24.resolve(process.env["DSH_RULES_HOME"]) : path24.join(dshHome, RULES_DIR_NAME);
   const cwdOfAgent = (agent) => {
     if (typeof agent !== "object" || agent === null) return defaultWorkspace();
     const session = agent.session;

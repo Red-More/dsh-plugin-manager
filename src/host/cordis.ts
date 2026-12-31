@@ -117,6 +117,8 @@ export interface LoaderEntryLike {
   readonly name?: string | undefined
   readonly disabled?: boolean | undefined
   readonly config?: Record<string, unknown> | undefined
+  /** Loader fiber, whose `effectiveConfig` carries evaluated `!!js` values. */
+  readonly fiber?: { readonly effectiveConfig?: unknown } | undefined
   readonly options?: {
     readonly id?: string | undefined
     readonly name?: string | undefined
@@ -156,6 +158,8 @@ export interface RuleAgentLike {
 export interface HostContext {
   readonly skills: SkillsService
   readonly webServer: WebServerService
+  /** Loader resolution base inherited by every plugin row, when present. */
+  readonly baseUrl?: string | undefined
   readonly workspaceRegistry?: WorkspaceRegistryService | undefined
   readonly sessions?: SessionsService | undefined
   /** Live agents, for per-agent registrations. */

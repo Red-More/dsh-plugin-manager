@@ -54,6 +54,8 @@ export interface CatalogDeps {
   readonly dshHome: string
   readonly agentsHome: string
   readonly customSkillDirs: () => readonly string[]
+  /** Harness-owned roots: preset skills and the bundled root, classified builtin. */
+  readonly builtinSkillDirs?: (() => readonly string[]) | undefined
   readonly store: OverrideStore
   /** Whether this workspace's overrides are paused pending a restore answer. */
   readonly paused: (workspaceRoot: string) => boolean
@@ -148,6 +150,7 @@ export function createCatalog(deps: CatalogDeps): Catalog {
       dshHome: deps.dshHome,
       agentsHome: deps.agentsHome,
       customSkillDirs: deps.customSkillDirs(),
+      builtinSkillDirs: deps.builtinSkillDirs?.() ?? [],
       workspaceRoot: projectRoot === '' ? workspaceRoot : projectRoot,
     })
 

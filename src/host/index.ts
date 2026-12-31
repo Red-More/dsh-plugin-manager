@@ -49,7 +49,7 @@ import {
   createRulesLoadTool,
   readRules,
 } from './rules/index.js'
-import { resolveRoots } from './scan/index.js'
+import { readEntryConfig, resolveBuiltinSkillDirs, resolveRoots } from './scan/index.js'
 import { OverrideStore, canonicalWorkspaceRootSync, normalizeWorkspaceRoot } from './store/override-store.js'
 import { SettingsStore } from './store/settings-store.js'
 import { chooseDefaultWorkspace } from './workspace-choice.js'
@@ -158,13 +158,45 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     }
     const loader = getLoader(ctx)
     for (const entry of loader?.entries() ?? []) {
-      if (entry.name !== '@deepseek-ai/dsh-skill-filesystem') continue
-      const dirs = entry.config?.customSkillDirs
+      if ((entry.name ?? entry.options?.name) !== '@deepseek-ai/dsh-skill-filesystem') continue
+      const dirs = readEntryConfig(entry)?.['customSkillDirs']
       if (!Array.isArray(dirs)) continue
       for (const dir of dirs) if (typeof dir === 'string' && dir !== '') collected.add(dir)
     }
     return [...collected]
   }
+
+  /** Resolution anchors tried for the bundled preset package. */
+  const presetResolveBases = (): string[] => {
+    const bases: string[] = []
+    const push = (value: unknown): void => {
+      if (typeof value === 'string' && value.trim() !== '') bases.push(value)
+    }
+    push(ctx.baseUrl)
+    push(process.argv[1])
+    push(path.join(process.cwd(), 'package.json'))
+    const resources = (process as { resourcesPath?: unknown }).resourcesPath
+    if (typeof resources === 'string' && resources !== '') {
+      push(path.join(resources, 'app.asar', 'dsh', 'package.json'))
+    }
+    push(path.join(path.dirname(process.execPath), 'resources', 'app.asar', 'dsh', 'package.json'))
+    return bases
+  }
+
+  /**
+   * Built-in skill roots the harness composition contributes: the preset's
+   * bundled skills directory and the filesystem provider's bundled root.
+   *
+   * Recomputed per read because loader entries change as presets mount; these
+   * skills live in the preset's scoped tree, which an unscoped registry
+   * snapshot cannot see, so they are scanned from disk as `builtin` rows.
+   */
+  const builtinSkillDirs = (): string[] =>
+    resolveBuiltinSkillDirs({
+      entries: getLoader(ctx)?.entries() ?? [],
+      env: process.env,
+      resolveBases: presetResolveBases(),
+    })
 
   // ------------------------------------------------------------- workspaces
   /** Registered workspaces, in the GUI's display order. */
@@ -329,6 +361,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       dshHome,
       agentsHome,
       customSkillDirs: customSkillDirs(),
+      builtinSkillDirs: builtinSkillDirs(),
       workspaceRoot: null,
     }).map((spec) => spec.root)
 
@@ -363,6 +396,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     dshHome,
     agentsHome,
     customSkillDirs,
+    builtinSkillDirs,
     store,
     paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
     restorable: (workspaceRoot) => lifecycle.restorable(workspaceRoot),

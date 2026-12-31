@@ -25,6 +25,8 @@ export interface RootInput {
   readonly dshHome: string | null
   readonly agentsHome: string | null
   readonly customSkillDirs: readonly string[]
+  /** Harness-owned skill roots (preset skills, bundled root), scanned as builtin. */
+  readonly builtinSkillDirs?: readonly string[] | undefined
   /** The workspace being viewed; its own skill folders rank first. */
   readonly workspaceRoot: string | null
 }
@@ -61,12 +63,26 @@ export function resolveRoots(input: RootInput): RootSpec[] {
     specs.push(spec)
   }
 
+  // A root the harness owns (a preset's skills directory) is builtin even when
+  // the same path was also configured as a custom directory: collect the
+  // builtin set first so the custom loop cannot give it a second, lower bucket.
+  const builtinRoots: string[] = []
+  const builtinSeen = new Set<string>()
+  for (const dir of input.builtinSkillDirs ?? []) {
+    if (typeof dir !== 'string' || dir.trim() === '') continue
+    const resolved = path.resolve(dir.trim())
+    if (builtinSeen.has(resolved)) continue
+    builtinSeen.add(resolved)
+    builtinRoots.push(resolved)
+  }
+
   if (input.workspaceRoot !== null && input.workspaceRoot !== '') {
     push(makeSpec('workspace-dsh', path.join(input.workspaceRoot, '.dsh', 'skills'), input.workspaceRoot))
     push(makeSpec('workspace-agents', path.join(input.workspaceRoot, '.agents', 'skills'), input.workspaceRoot))
   }
   for (const dir of input.customSkillDirs) {
     if (typeof dir !== 'string' || dir.trim() === '') continue
+    if (builtinSeen.has(path.resolve(dir.trim()))) continue
     push(makeSpec('custom', dir.trim(), null))
   }
   if (input.dshHome !== null && input.dshHome !== '') {
@@ -74,6 +90,9 @@ export function resolveRoots(input: RootInput): RootSpec[] {
   }
   if (input.agentsHome !== null && input.agentsHome !== '') {
     push(makeSpec('global-agents', path.join(input.agentsHome, 'skills'), null))
+  }
+  for (const dir of builtinRoots) {
+    push(makeSpec('builtin', dir, null))
   }
 
   specs.sort((a, b) => a.rank - b.rank || a.root.localeCompare(b.root))

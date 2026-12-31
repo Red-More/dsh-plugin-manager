@@ -7,9 +7,12 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import path from 'node:path'
 import { parseFrontmatter } from '../src/host/frontmatter/parse.js'
 import { invocationOf, parseBoolean, serializeFrontmatter, withModelInvocation } from '../src/host/frontmatter/serialize.js'
 import { mergeRows } from '../src/host/scan/merge.js'
+import { resolveRoots } from '../src/host/scan/roots.js'
+import { locateAgentPresetSkillsDir, resolveBuiltinSkillDirs } from '../src/host/scan/builtin-roots.js'
 import { resolveEnablement } from '../src/host/enablement/resolve.js'
 import { parseGithubUrl } from '../src/host/install/sources.js'
 import { filterGroups, countRows } from '../src/client/catalog-view.js'
@@ -105,6 +108,119 @@ test('the lowest rank wins a duplicate and losers are marked', () => {
   const workspaceCopy = merged.find((entry) => entry.source === 'workspace-dsh')
   assert.equal(workspaceCopy.shadowedBy, null)
   assert.equal(globalCopy.shadowedBy, 'workspace-dsh')
+})
+
+test('a builtin skill root is scanned as builtin and not duplicated as custom', () => {
+  const roots = resolveRoots({
+    dshHome: '/dsh',
+    agentsHome: '/agents',
+    customSkillDirs: ['/preset/skills', '/mine'],
+    builtinSkillDirs: ['/preset/skills', '/bundled'],
+    workspaceRoot: '/work/app',
+  })
+  const builtin = roots.filter((spec) => spec.source === 'builtin')
+  assert.deepEqual(
+    builtin.map((spec) => spec.root).sort(),
+    ['/bundled', '/preset/skills'].map((dir) => path.resolve(dir)).sort(),
+  )
+  // The builtin bucket carries the builtin category and the lowest precedence.
+  assert.equal(builtin.every((spec) => spec.category === 'builtin' && spec.rank === 600), true)
+  // The same directory configured as custom is not scanned a second time.
+  assert.deepEqual(
+    roots.filter((spec) => spec.source === 'custom').map((spec) => spec.root),
+    [path.resolve('/mine')],
+  )
+})
+
+test('preset filesystem rows contribute their bundled skill roots, not user custom dirs', () => {
+  const entries = [
+    {
+      id: 'preset-standard',
+      name: '@deepseek-ai/dsh-agent-preset',
+      options: {
+        config: {
+          plugins: [
+            { id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem', config: { customSkillDirs: ['/preset/skills'] } },
+            { id: 'off', name: '@deepseek-ai/dsh-skill-filesystem', disabled: true, config: { customSkillDirs: ['/off/skills'] } },
+            { id: 'expr', name: '@deepseek-ai/dsh-skill-filesystem', config: { customSkillDirs: [{ __jsExpr: 'x' }] } },
+          ],
+        },
+      },
+    },
+    {
+      id: 'host-fs',
+      name: '@deepseek-ai/dsh-skill-filesystem',
+      options: { config: { customSkillDirs: ['/mine'], bundledSkillDir: '/bundled' } },
+    },
+  ]
+  const dirs = resolveBuiltinSkillDirs({ entries, env: { DSH_BUNDLED_SKILL_DIR: '/env-bundled' }, resolveBases: [] })
+  assert.deepEqual(dirs, ['/preset/skills', '/bundled', '/env-bundled'].map((dir) => path.resolve(dir)))
+})
+
+test('the evaluated filesystem config wins and its custom dirs stay custom', () => {
+  const entries = [
+    {
+      id: 'host-fs',
+      name: '@deepseek-ai/dsh-skill-filesystem',
+      options: { config: { customSkillDirs: ['/raw-custom'] } },
+      fiber: { effectiveConfig: { customSkillDirs: ['/resolved-custom'], bundledSkillDir: '/resolved-bundled' } },
+    },
+  ]
+  const dirs = resolveBuiltinSkillDirs({ entries, env: {}, resolveBases: [] })
+  assert.deepEqual(dirs, [path.resolve('/resolved-bundled')])
+})
+
+test('the bundled preset skills directory resolves from a harness module base', async () => {
+  const { mkdtemp, mkdir, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsm-preset-pkg-'))
+  const pkgDir = path.join(dir, 'node_modules', '@deepseek-ai', 'dsh-agent-preset')
+  await mkdir(path.join(pkgDir, 'skills'), { recursive: true })
+  await writeFile(path.join(pkgDir, 'package.json'), '{"name":"@deepseek-ai/dsh-agent-preset"}', 'utf8')
+  assert.equal(
+    locateAgentPresetSkillsDir([path.join(dir, 'package.json')]),
+    path.join(pkgDir, 'skills'),
+  )
+})
+
+test('preset-bundled skills reach the builtin group from disk', async () => {
+  const { createCatalog } = await import('../src/host/catalog.js')
+  const { OverrideStore } = await import('../src/host/store/override-store.js')
+  const { mkdtemp, mkdir, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const dir = await mkdtemp(path.join(tmpdir(), 'dsm-preset-scan-'))
+  const skillDir = path.join(dir, 'dsh-doc')
+  await mkdir(skillDir, { recursive: true })
+  await writeFile(
+    path.join(skillDir, 'SKILL.md'),
+    ['---', 'name: dsh-doc', 'description: Read the DSH docs.', '---', '', '# Body', ''].join('\n'),
+    'utf8',
+  )
+  const store = new OverrideStore({ filePath: null })
+  await store.load()
+  const catalog = createCatalog({
+    dshHome: path.join(dir, 'no-dsh-home'),
+    agentsHome: path.join(dir, 'no-agents-home'),
+    customSkillDirs: () => [],
+    builtinSkillDirs: () => [dir],
+    store,
+    paused: () => false,
+    restorable: () => null,
+    providedRows: async () => ({ rows: [], complete: true }),
+    listWorkspaces: () => [],
+    isLive: () => false,
+    warn: () => {},
+  })
+  const payload = await catalog.build(path.join(dir, 'workspace'))
+  const row = payload.groups.find((group) => group.source === 'builtin')?.skills.find((entry) => entry.name === 'dsh-doc')
+  assert.ok(row)
+  assert.equal(row.source, 'builtin')
+  assert.equal(row.category, 'builtin')
+  assert.equal(row.rank, 600)
+  assert.equal(row.provider, 'filesystem')
+  assert.equal(row.hasFile, true)
+  assert.equal(row.effectiveEnabled, true)
+  assert.equal(payload.stats.total, 1)
 })
 
 test('enablement covers the four-cell matrix', () => {
