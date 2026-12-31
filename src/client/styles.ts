@@ -22,8 +22,13 @@ export const CSS = `
      l2 is the first token that stays visible on both light and dark themes. */
   --dsm-stroke:var(--dsw-alias-border-l2);
   --dsm-stroke-strong:var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));
+  /* The page sits one step below the card surface so cards float above it in
+     both themes: bg-base is white in light mode (nothing is brighter), so the
+     page is a token-mixed step darker and the card uses the raised layer. */
+  --dsm-page-bg:var(--dsw-alias-bg-base);
+  --dsm-page-bg:color-mix(in srgb,var(--dsw-alias-bg-base) 90%,var(--dsw-static-neutral-1000,#000));
   height:100%;min-height:0;display:flex;overflow:hidden;
-  color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);
+  color:var(--dsw-alias-label-primary);background:var(--dsm-page-bg);
   font-family:var(--dsw-font-family);font-size:13px;line-height:1.45}
 .dsm-root{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .dsm-spacer{flex:1;min-width:0}
@@ -145,6 +150,63 @@ export const CSS = `
 .dsm-callChip{flex:none;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;box-sizing:border-box}
 .dsm-callChip[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 
+/* ---- Skill card: state layering, readability and press/selection feedback ---
+   Scoped to .dsm-skillCard so the agent, rule and MCP cards keep their own
+   tone. An enabled card carries the status colour across background, border,
+   tile, title and pill, plus two non-colour signals: the filled tile and the
+   left accent edge (and the state label keeps its own words). A disabled card
+   drops its fill to the page background and greys out its icon, title and
+   description, so the active rows clearly win the first glance. */
+.dsm-skillCard{
+  /* Disabled / neutral state: a readable grey that still drives the selection
+     ring. The enabled and warning states override it below. */
+  --dsm-state:var(--dsw-alias-label-secondary);
+  --dsm-card-surface:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base));
+  --dsm-card-border:var(--dsw-alias-border-l4,var(--dsw-alias-border-l3,var(--dsm-stroke-strong)));
+  --dsm-pressed-bg:color-mix(in srgb,var(--dsm-card-surface) 82%,var(--dsw-static-neutral-1000,#000));
+  background:var(--dsm-page-bg,var(--dsw-alias-bg-base));
+  border-color:var(--dsm-card-border);
+  cursor:pointer;
+  /* Transform, paint and shadow only: no property here can reflow the grid. */
+  transition:transform 150ms ease-out,background-color 140ms ease-out,border-color 140ms ease-out,box-shadow 140ms ease-out}
+.dsm-skillCard:focus-visible{outline:2px solid var(--dsm-state);outline-offset:2px}
+/* The left accent edge: present on active cards, absent on disabled ones. */
+.dsm-skillCard::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--dsm-state);opacity:0;pointer-events:none;transition:opacity 140ms ease-out}
+.dsm-skillCard[data-enabled="true"]{
+  --dsm-state:var(--dsw-alias-state-success-primary);
+  background:color-mix(in srgb,var(--dsm-state) 7%,var(--dsm-card-surface));
+  border-color:color-mix(in srgb,var(--dsm-state) 70%,var(--dsw-alias-label-primary))}
+.dsm-skillCard[data-tone="warn"]{
+  --dsm-state:var(--dsw-alias-state-warn-primary);
+  background:color-mix(in srgb,var(--dsm-state) 6%,var(--dsm-page-bg,var(--dsw-alias-bg-base)));
+  border-color:color-mix(in srgb,var(--dsm-state) 62%,var(--dsw-alias-label-primary))}
+.dsm-skillCard[data-enabled="true"]::before,.dsm-skillCard[data-tone="warn"]::before{opacity:1}
+/* Hover strengthens the stroke instead of lightening the fill, so a disabled
+   card never starts to look active when the pointer crosses it. */
+.dsm-skillCard:hover{border-color:color-mix(in srgb,var(--dsm-state) 55%,var(--dsw-alias-label-secondary))}
+.dsm-skillCard[data-enabled="true"]:hover,.dsm-skillCard[data-tone="warn"]:hover{border-color:color-mix(in srgb,var(--dsm-state) 84%,var(--dsw-alias-label-primary))}
+/* Tile: solid state fill on an active card, greyscale outline on a disabled one. */
+.dsm-skillCard .dsm-tile{transition:background-color 140ms ease-out,color 140ms ease-out,border-color 140ms ease-out}
+.dsm-skillCard[data-enabled="true"] .dsm-tile,.dsm-skillCard[data-tone="warn"] .dsm-tile{background:var(--dsm-state);border-color:var(--dsm-state);color:var(--dsw-alias-label-on-color,var(--dsw-alias-label-primary-foreground,#fff))}
+.dsm-skillCard[data-state="disabled"] .dsm-tile{background:transparent;border-color:var(--dsm-card-border);color:var(--dsw-alias-label-tertiary);filter:grayscale(1);opacity:.7}
+/* Text: descriptions move one step brighter; enabled titles carry the state
+   hue mixed with the primary label so contrast stays comfortable, while a
+   disabled title and description step down instead. */
+.dsm-skillCard .dsm-desc{color:var(--dsw-alias-label-secondary)}
+.dsm-skillCard[data-enabled="true"] .dsm-name{color:color-mix(in srgb,var(--dsm-state) 46%,var(--dsw-alias-label-primary))}
+.dsm-skillCard[data-tone="warn"] .dsm-name{color:color-mix(in srgb,var(--dsm-state) 42%,var(--dsw-alias-label-primary))}
+.dsm-skillCard[data-state="disabled"] .dsm-name{color:var(--dsw-alias-label-secondary)}
+.dsm-skillCard[data-state="disabled"] .dsm-desc{color:var(--dsw-alias-label-tertiary)}
+/* The status pill follows the card: state-coloured with a tinted fill when
+   active, neutral grey with the raised border when disabled. */
+.dsm-skillCard .dsm-statusPill{border-color:var(--dsm-card-border);color:var(--dsw-alias-label-secondary)}
+.dsm-skillCard[data-enabled="true"] .dsm-statusPill[data-on="true"],.dsm-skillCard[data-tone="warn"] .dsm-statusPill[data-tone="warn"]{color:color-mix(in srgb,var(--dsm-state) 58%,var(--dsw-alias-label-primary));border-color:var(--dsm-state);background:color-mix(in srgb,var(--dsm-state) 14%,transparent)}
+/* Press: the card shrinks and darkens instantly; releasing lets the base
+   transition carry it back (150ms ease-out rebound). */
+/* Selected: the ring arrives after the rebound has finished, and the base
+   transition makes an old ring fade out without waiting when selection moves. */
+.dsm-card.dsm-skillCard[data-open="true"]{border-color:var(--dsm-state);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsm-state) 40%,transparent);transition:transform 150ms ease-out,background-color 140ms ease-out,border-color 140ms ease-out,box-shadow 150ms ease-out 150ms}
+.dsm-card.dsm-skillCard[data-pressed="true"]{transform:scale(.975);background-color:var(--dsm-pressed-bg);transition-duration:0ms;transition-delay:0ms}
 
 /* split button: fixed width, so a long pill or note can never squeeze it */
 .dsm-split{flex:none;display:inline-flex;align-items:stretch;height:var(--dsm-tool-h);border:1px solid var(--dsm-stroke);border-radius:var(--dsm-tool-radius);overflow:hidden;box-sizing:border-box;background:var(--dsw-alias-bg-base)}

@@ -21,14 +21,20 @@
  * and the more trigger sit at the same place on every card.
  *
  * Both menus are hosted here rather than inside the controls that open them: the
- * card root has no `overflow`, no `transform` and no reduced opacity, which is
- * what lets a fixed-position menu escape the scrolling column instead of being
- * clipped by it or covered by the next card.
+ * card root has no `overflow`, no resting `transform` and no reduced opacity,
+ * which is what lets a fixed-position menu escape the scrolling column instead
+ * of being clipped by it or covered by the next card. The press animation
+ * applies a transform only while the card is held (`data-pressed`), never at
+ * rest, so an open menu is never re-anchored.
+ *
+ * A single click on the card's own surface opens the preview; clicks that start
+ * on a control (or the popup menus) belong to that control. The card is also a
+ * focus target: Enter and Space do the same as the click.
  *
  * @module dsh-plugin-manager/client/components/skill-card
  */
 
-import { useRef, type MouseEvent, type ReactNode } from 'react'
+import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import type { SkillRow } from '../../shared/types.js'
 import { usePopover, type Translate } from '../hooks.js'
 import { AnchoredMenu } from './anchored-menu.js'
@@ -64,22 +70,53 @@ export function SkillCard(props: SkillCardProps): ReactNode {
   const workspaceScoped = skill.category === 'workspace'
   const overrideScoped = skill.override !== 'default'
   const reason = disabledReason(skill, tt)
+  const [pressed, setPressed] = useState(false)
 
   const onPreview = props.onPreview
   /**
-   * Open the preview on a double click, but only from the card's own surface.
+   * Whether a pointer or key event started on a control inside the card.
    *
-   * A double click on a control is two clicks on that control, not a request to
-   * preview: letting it bubble would open the preview and also run the button
-   * twice, which for the split control means toggling and untoggling the row.
-   * The card root is a passive surface, so there is no keyboard equivalent to
-   * suppress -- a card is not a button and does not claim to be one.
+   * Clicks on a control belong to that control: letting them bubble would open
+   * the preview and also run the button, which for the split control means
+   * toggling and untoggling the row. The menus are rendered inside the card
+   * root, so they count as controls too.
    */
-  const onDoubleClick = (event: MouseEvent<HTMLDivElement>): void => {
-    if (onPreview === undefined) return
-    const target = event.target
-    if (target instanceof Element && target.closest('button, a, input, select, textarea') !== null) return
-    onPreview(skill)
+  const fromControl = (target: EventTarget | null): boolean =>
+    typeof Element !== 'undefined' &&
+    target instanceof Element &&
+    target.closest('button, a, input, select, textarea, [role="menu"], [role="menuitem"]') !== null
+
+  const requestPreview = (): void => {
+    if (onPreview !== undefined) onPreview(skill)
+  }
+
+  /** A single click on the card's own surface opens the preview. */
+  const onClick = (event: MouseEvent<HTMLDivElement>): void => {
+    if (onPreview === undefined || fromControl(event.target)) return
+    requestPreview()
+  }
+
+  /** Press feedback: shrink and darken while the pointer holds the card. */
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
+    if (onPreview === undefined || event.button !== 0 || fromControl(event.target)) return
+    setPressed(true)
+  }
+
+  const releasePress = (): void => setPressed(false)
+
+  /** Keyboard equivalent of the click: Enter or Space on the focused card. */
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (onPreview === undefined || event.target !== event.currentTarget) return
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    if (event.repeat) return
+    setPressed(true)
+    requestPreview()
+  }
+
+  const onKeyUp = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.target !== event.currentTarget) return
+    if (event.key === 'Enter' || event.key === ' ') setPressed(false)
   }
 
   const overrideMenu = usePopover()
@@ -135,16 +172,28 @@ export function SkillCard(props: SkillCardProps): ReactNode {
   return (
     <div className="dsm-cardWrap">
       <div
-        className="dsm-card"
+        className="dsm-card dsm-skillCard"
         data-shadowed={shadowed ? 'true' : undefined}
         data-enabled={skill.effectiveEnabled ? 'true' : undefined}
+        data-state={skill.orphaned ? 'warn' : skill.effectiveEnabled ? 'enabled' : 'disabled'}
         data-open={open ? 'true' : undefined}
+        data-pressed={pressed ? 'true' : undefined}
+        tabIndex={onPreview === undefined ? undefined : 0}
+        role={onPreview === undefined ? undefined : 'group'}
+        aria-label={onPreview === undefined ? undefined : `${skill.name} — ${tt('detail.openHint')}`}
         title={onPreview === undefined ? undefined : tt('detail.openHint')}
-        onDoubleClick={onDoubleClick}
+        onClick={onClick}
+        onPointerDown={onPointerDown}
+        onPointerUp={releasePress}
+        onPointerCancel={releasePress}
+        onPointerLeave={releasePress}
+        onKeyDown={onKeyDown}
+        onKeyUp={onKeyUp}
+        onBlur={releasePress}
       >
         <div className="dsm-cardHead">
           <span className="dsm-tile" aria-hidden="true">
-            <SkillGlyph size={8} />
+            <SkillGlyph size={8} filled={skill.effectiveEnabled && !skill.orphaned} />
           </span>
           <span className="dsm-name" title={skill.name}>
             {skill.name}

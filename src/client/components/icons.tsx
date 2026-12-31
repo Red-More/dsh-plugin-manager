@@ -16,20 +16,22 @@ interface GlyphProps {
 }
 
 /** A skill file. */
-export function SkillGlyph({ size = 10 }: GlyphProps): ReactElement {
+export function SkillGlyph({ size = 10, filled = false }: GlyphProps & { readonly filled?: boolean }): ReactElement {
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 16 16"
-      fill="none"
+      fill={filled ? 'currentColor' : 'none'}
       stroke="currentColor"
       strokeWidth="1.4"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M4 2.6h4.6l3.4 3.4v7.4H4z" />
+      {/* A filled body on an enabled card: the solid tile and its filled glyph
+          are a second, non-colour signal of the active state. */}
+      <path d="M4 2.6h4.6l3.4 3.4v7.4H4z" fillOpacity={filled ? 0.32 : undefined} />
       <path d="M8.6 2.6v3.4H12" />
     </svg>
   )
