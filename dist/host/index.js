@@ -2197,6 +2197,57 @@ function createAgentCatalog(deps) {
   };
 }
 
+// src/shared/agent-prompts.ts
+var AGENT_CATALOG_PROMPT_PLACEHOLDER = "{{agents}}";
+var AGENT_PROMPT_MAX_CHARS = 2e4;
+var AGENT_CATALOG_PROMPT_DEFAULT = `\u53EF\u7528\u5B50\u667A\u80FD\u4F53\uFF08\u7528 \`${DELEGATE_TOOL_NAME}\` \u7684 \`agent\` \u53C2\u6570\u6307\u5B9A\u4E0B\u5217\u540D\u5B57\uFF09\uFF1A
+` + AGENT_CATALOG_PROMPT_PLACEHOLDER;
+var AGENT_DELEGATION_PROMPT_DEFAULT = [
+  "\u4F60\u73B0\u5728\u626E\u6F14\u9884\u7F6E\u5B50\u667A\u80FD\u4F53\u89D2\u8272\u300C{{name}}\u300D\u3002",
+  "\u4F60\u62E5\u6709\u4E0E\u4E3B\u4F1A\u8BDD\u76F8\u540C\u7684\u5DE5\u5177\u96C6\uFF1B\u6309\u89D2\u8272\u804C\u8D23\u4F7F\u7528\u5B83\u4EEC\u3002",
+  "\u4F60\u4E0D\u80FD\u5411\u7528\u6237\u76F4\u63A5\u63D0\u95EE\u2014\u2014\u628A\u9700\u8981\u6F84\u6E05\u7684\u70B9\u5199\u8FDB\u6700\u7EC8\u56DE\u7B54\u3002{{team}}",
+  "",
+  "---",
+  "{{description}}{{whenToUse}}",
+  "",
+  "{{body}}",
+  "---",
+  "",
+  "\u4EE5\u4E0A\u662F\u672C\u89D2\u8272\u7684\u804C\u8D23\u8BF4\u660E\u3002\u4E0B\u9762\u662F\u88AB\u5206\u914D\u7684\u4EFB\u52A1\u3002",
+  "",
+  "\u7ED3\u675F\u65F6\u8BF7\u7528\u4E0D\u8D85\u8FC7 300 \u5B57\u7ED9\u51FA\uFF1A\u7ED3\u8BBA / \u5173\u952E\u8BC1\u636E / \u672A\u5B8C\u6210\u9879\u3002",
+  "\u4E3B\u4F1A\u8BDD\u53EA\u4F1A\u770B\u5230\u8FD9\u6BB5\u6587\u5B57\uFF0C\u770B\u4E0D\u5230\u4F60\u7684\u5DE5\u5177\u8F93\u51FA\u548C\u63A8\u7406\u8FC7\u7A0B\u3002"
+].join("\n");
+function applyTemplate(template, values) {
+  return template.replace(
+    /\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g,
+    (match, key) => Object.prototype.hasOwnProperty.call(values, key) ? values[key] ?? "" : match
+  );
+}
+function renderAgentCatalogPrompt(template, listText) {
+  const chosen = typeof template === "string" && template.trim() !== "" ? template : AGENT_CATALOG_PROMPT_DEFAULT;
+  if (!chosen.includes(AGENT_CATALOG_PROMPT_PLACEHOLDER)) return `${chosen}
+${listText}`;
+  return chosen.replace(AGENT_CATALOG_PROMPT_PLACEHOLDER, () => listText);
+}
+function renderAgentDelegationPrompt(card, body, canDelegate, template) {
+  const chosen = typeof template === "string" && template.trim() !== "" ? template : AGENT_DELEGATION_PROMPT_DEFAULT;
+  const members = card.members.length === 0 ? "\uFF08\u672A\u58F0\u660E\u6210\u5458\uFF09" : card.members.join("\u3001");
+  const team = card.team ? `
+\u8FD9\u662F\u4E00\u4E2A\u56E2\u961F\u89D2\u8272\uFF0C\u6210\u5458\uFF1A${members}\u3002` + (canDelegate ? `\u4F60\u53EF\u4EE5\u7528 \`${DELEGATE_TOOL_NAME}\` \u628A\u5DE5\u4F5C\u5206\u6D3E\u7ED9\u6210\u5458\u3002` : "\u4F46\u5F53\u524D\u59D4\u6D3E\u6DF1\u5EA6\u5DF2\u5230\u4E0A\u9650\uFF0C\u65E0\u6CD5\u518D\u5206\u6D3E\u6210\u5458\u2014\u2014\u8BF7\u81EA\u5DF1\u5B8C\u6210\u5168\u90E8\u5DE5\u4F5C\uFF0C\u5E76\u5728\u7ED3\u8BBA\u91CC\u8BF4\u660E\u672C\u5E94\u7531\u8C01\u627F\u62C5\u3002") : "";
+  const whenToUse = card.whenToUse === null ? "" : `
+
+\u9002\u7528\u573A\u666F\uFF1A${card.whenToUse}`;
+  return applyTemplate(chosen, {
+    name: card.name,
+    description: card.description,
+    whenToUse,
+    body,
+    team,
+    members
+  });
+}
+
 // src/host/agents/prompt.ts
 var AGENT_CATALOG_CONTEXT = "plugin-manager:agent-catalog";
 var AGENT_CATALOG_CONTEXT_ORDER = "SUBAGENT_DELEGATION";
@@ -2223,26 +2274,37 @@ function renderLine(card, options) {
   if (card.model !== null) parts.push(`\u63A8\u8350\u6A21\u578B\uFF1A${routeLabel(card.model)}`);
   return `- \`${card.name}\` \u2014 ${parts.join("\u3002")}`;
 }
+function usableAgentCards(cards) {
+  return cards.filter((card) => card.shadowedBy === null && (card.effectiveEnabled ?? !card.disabled));
+}
 function renderCatalog(cards, options = {}) {
   const maxChars = options.maxChars ?? AGENTS_PROMPT_MAX_CHARS;
-  const usable = cards.filter((card) => card.shadowedBy === null && (card.effectiveEnabled ?? !card.disabled)).slice().sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
+  const usable = usableAgentCards(cards).slice().sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
   if (usable.length === 0) return "";
-  const header = `\u53EF\u7528\u5B50\u667A\u80FD\u4F53\uFF08\u7528 \`${DELEGATE_TOOL_NAME}\` \u7684 \`agent\` \u53C2\u6570\u6307\u5B9A\u4E0B\u5217\u540D\u5B57\uFF09\uFF1A`;
-  const lines = [header];
-  let budget = maxChars - header.length;
+  const template = options.template ?? AGENT_CATALOG_PROMPT_DEFAULT;
+  const hasPlaceholder = template.includes(AGENT_CATALOG_PROMPT_PLACEHOLDER);
+  const frame = hasPlaceholder ? template.replace(AGENT_CATALOG_PROMPT_PLACEHOLDER, "") : `${template}
+`;
+  let budget = maxChars - frame.length;
+  const lines = [];
+  let used = 0;
   let omitted = 0;
   for (let index = 0; index < usable.length; index += 1) {
     const line = renderLine(usable[index], options);
-    const reserve = index === usable.length - 1 ? 0 : 40;
-    if (line.length + 1 + reserve > budget) {
+    const separator = lines.length === 0 ? 0 : 1;
+    const reserve = index === usable.length - 1 ? 0 : 1 + `\uFF08\u53E6\u6709 ${usable.length - index - 1} \u4E2A\u672A\u5217\u51FA\uFF09`.length;
+    if (used + separator + line.length + reserve > budget) {
       omitted = usable.length - index;
       break;
     }
     lines.push(line);
-    budget -= line.length + 1;
+    used += separator + line.length;
   }
-  if (omitted > 0) lines.push(`\uFF08\u53E6\u6709 ${omitted} \u4E2A\u672A\u5217\u51FA\uFF09`);
-  return lines.join("\n");
+  if (omitted > 0) {
+    const notice = `\uFF08\u53E6\u6709 ${omitted} \u4E2A\u672A\u5217\u51FA\uFF09`;
+    if (used + (lines.length === 0 ? 0 : 1) + notice.length <= budget) lines.push(notice);
+  }
+  return renderAgentCatalogPrompt(template, lines.join("\n"));
 }
 function registerAgentCatalogContext(runtimeContext, deps) {
   const base = runtimeContext.getContextOrder(AGENT_CATALOG_CONTEXT_ORDER);
@@ -2266,7 +2328,11 @@ function registerAgentCatalogContext(runtimeContext, deps) {
       if (deps.maxDepth !== void 0 && depth >= deps.maxDepth) return "";
       const workspace = agent === void 0 ? null : deps.workspaceOf(context);
       const cards = deps.cachedFor(workspace ?? deps.fallbackWorkspace());
-      return renderCatalog(cards, { maxChars: deps.maxChars });
+      if (usableAgentCards(cards).length === 0) return "";
+      return renderCatalog(cards, {
+        maxChars: deps.maxChars,
+        template: deps.template?.()
+      });
     }
   });
 }
@@ -2382,33 +2448,8 @@ function readArgs(raw) {
     ...typeof record["description"] === "string" ? { description: record["description"] } : {}
   };
 }
-function renderRoleGuidance(card, body, canDelegate) {
-  const lines = [
-    `\u4F60\u73B0\u5728\u626E\u6F14\u9884\u7F6E\u5B50\u667A\u80FD\u4F53\u89D2\u8272\u300C${card.name}\u300D\u3002`,
-    "\u4F60\u62E5\u6709\u4E0E\u4E3B\u4F1A\u8BDD\u76F8\u540C\u7684\u5DE5\u5177\u96C6\uFF1B\u6309\u89D2\u8272\u804C\u8D23\u4F7F\u7528\u5B83\u4EEC\u3002",
-    "\u4F60\u4E0D\u80FD\u5411\u7528\u6237\u76F4\u63A5\u63D0\u95EE\u2014\u2014\u628A\u9700\u8981\u6F84\u6E05\u7684\u70B9\u5199\u8FDB\u6700\u7EC8\u56DE\u7B54\u3002"
-  ];
-  if (card.team) {
-    const members = card.members.length === 0 ? "\uFF08\u672A\u58F0\u660E\u6210\u5458\uFF09" : card.members.join("\u3001");
-    lines.push(
-      canDelegate ? `\u8FD9\u662F\u4E00\u4E2A\u56E2\u961F\u89D2\u8272\uFF0C\u6210\u5458\uFF1A${members}\u3002\u4F60\u53EF\u4EE5\u7528 \`${DELEGATE_TOOL_NAME}\` \u628A\u5DE5\u4F5C\u5206\u6D3E\u7ED9\u6210\u5458\u3002` : `\u8FD9\u662F\u4E00\u4E2A\u56E2\u961F\u89D2\u8272\uFF0C\u6210\u5458\uFF1A${members}\u3002\u4F46\u5F53\u524D\u59D4\u6D3E\u6DF1\u5EA6\u5DF2\u5230\u4E0A\u9650\uFF0C\u65E0\u6CD5\u518D\u5206\u6D3E\u6210\u5458\u2014\u2014\u8BF7\u81EA\u5DF1\u5B8C\u6210\u5168\u90E8\u5DE5\u4F5C\uFF0C\u5E76\u5728\u7ED3\u8BBA\u91CC\u8BF4\u660E\u672C\u5E94\u7531\u8C01\u627F\u62C5\u3002`
-    );
-  }
-  lines.push(
-    "",
-    "---",
-    card.description,
-    ...card.whenToUse === null ? [] : ["", `\u9002\u7528\u573A\u666F\uFF1A${card.whenToUse}`],
-    "",
-    body,
-    "---",
-    "",
-    "\u4EE5\u4E0A\u662F\u672C\u89D2\u8272\u7684\u804C\u8D23\u8BF4\u660E\u3002\u4E0B\u9762\u662F\u88AB\u5206\u914D\u7684\u4EFB\u52A1\u3002",
-    "",
-    "\u7ED3\u675F\u65F6\u8BF7\u7528\u4E0D\u8D85\u8FC7 300 \u5B57\u7ED9\u51FA\uFF1A\u7ED3\u8BBA / \u5173\u952E\u8BC1\u636E / \u672A\u5B8C\u6210\u9879\u3002",
-    "\u4E3B\u4F1A\u8BDD\u53EA\u4F1A\u770B\u5230\u8FD9\u6BB5\u6587\u5B57\uFF0C\u770B\u4E0D\u5230\u4F60\u7684\u5DE5\u5177\u8F93\u51FA\u548C\u63A8\u7406\u8FC7\u7A0B\u3002"
-  );
-  return lines.join("\n");
+function renderRoleGuidance(card, body, canDelegate, template) {
+  return renderAgentDelegationPrompt(card, body, canDelegate, template);
 }
 function isDuplicateName(error) {
   if (typeof error !== "object" || error === null) return false;
@@ -2458,7 +2499,10 @@ function createDelegateTool(deps) {
       const childDepth = (parent.session.header.delegationDepth ?? 0) + 1;
       const canDelegate = deps.maxDepth === void 0 || childDepth < deps.maxDepth;
       const prompt = [
-        { type: "text", text: renderRoleGuidance(card, body, canDelegate) },
+        {
+          type: "text",
+          text: renderRoleGuidance(card, body, canDelegate, deps.injectionPrompt?.())
+        },
         { type: "text", text: `# \u4EFB\u52A1
 
 ${task}` }
@@ -2985,7 +3029,7 @@ var INSTALL_HOMES = ["dsh", "agents"];
 var INSTALL_MODES = ["copy", "link"];
 var PREVIEW_LAYERINGS = ["squeeze", "overlay"];
 var MODULE_IDS = ["mcp", "agents", "skills", "rules"];
-var SETTINGS_VERSION = 3;
+var SETTINGS_VERSION = 4;
 var RETENTION_DAYS_MIN = 1;
 var RETENTION_DAYS_MAX = 365;
 var RETENTION_PRESETS = [7, 30, 60];
@@ -3006,7 +3050,13 @@ var DEFAULT_SETTINGS = {
   preview: { layering: "squeeze" },
   // Every module starts enabled; a user can switch any one off in Settings
   // without uninstalling the whole plugin.
-  modules: { mcp: true, agents: true, skills: true, rules: true }
+  modules: { mcp: true, agents: true, skills: true, rules: true },
+  // The built-in prompts are the documented defaults; changing one in
+  // settings never edits a card or the official system prompt.
+  agents: {
+    catalogPrompt: AGENT_CATALOG_PROMPT_DEFAULT,
+    delegationPrompt: AGENT_DELEGATION_PROMPT_DEFAULT
+  }
 };
 function isWorkspaceRule(value) {
   return typeof value === "string" && WORKSPACE_RULES.includes(value);
@@ -3036,6 +3086,12 @@ function installDefaultOf(raw, fallback) {
     mode: isInstallMode(source["mode"]) ? source["mode"] : fallback.mode
   };
 }
+function promptOf(value, fallback, requiredToken) {
+  if (typeof value !== "string") return fallback;
+  if (value.trim() === "" || value.length > AGENT_PROMPT_MAX_CHARS) return fallback;
+  if (requiredToken !== void 0 && !value.includes(requiredToken)) return fallback;
+  return value;
+}
 function sanitizeSettings(raw) {
   const source = recordOf(raw);
   const notices = recordOf(source["notices"]);
@@ -3043,6 +3099,7 @@ function sanitizeSettings(raw) {
   const install = recordOf(source["install"]);
   const preview = recordOf(source["preview"]);
   const modules = recordOf(source["modules"]);
+  const agents = recordOf(source["agents"]);
   const days = daysOf(retention["days"]);
   return {
     workspaceRule: isWorkspaceRule(source["workspaceRule"]) ? source["workspaceRule"] : DEFAULT_SETTINGS.workspaceRule,
@@ -3065,6 +3122,14 @@ function sanitizeSettings(raw) {
       agents: typeof modules["agents"] === "boolean" ? modules["agents"] : DEFAULT_SETTINGS.modules.agents,
       skills: typeof modules["skills"] === "boolean" ? modules["skills"] : DEFAULT_SETTINGS.modules.skills,
       rules: typeof modules["rules"] === "boolean" ? modules["rules"] : DEFAULT_SETTINGS.modules.rules
+    },
+    agents: {
+      catalogPrompt: promptOf(
+        agents["catalogPrompt"],
+        DEFAULT_SETTINGS.agents.catalogPrompt,
+        AGENT_CATALOG_PROMPT_PLACEHOLDER
+      ),
+      delegationPrompt: promptOf(agents["delegationPrompt"], DEFAULT_SETTINGS.agents.delegationPrompt)
     }
   };
 }
@@ -3078,7 +3143,8 @@ function mergeSettings(base, patch) {
       workspace: { ...base.install.workspace, ...patch.install?.workspace }
     },
     preview: { ...base.preview, ...patch.preview },
-    modules: { ...base.modules, ...patch.modules }
+    modules: { ...base.modules, ...patch.modules },
+    agents: { ...base.agents, ...patch.agents }
   };
 }
 function installDefaultFor(settings, target) {
@@ -3174,6 +3240,32 @@ function parseSettingsPatch(raw) {
       parsed[id] = value;
     }
     if (Object.keys(parsed).length > 0) patch.modules = parsed;
+  }
+  if (source["agents"] !== void 0) {
+    const agents = source["agents"];
+    if (typeof agents !== "object" || agents === null || Array.isArray(agents)) {
+      return { ok: false, error: "agents must be an object" };
+    }
+    const entry = agents;
+    const parsed = {};
+    for (const field of ["catalogPrompt", "delegationPrompt"]) {
+      if (entry[field] === void 0) continue;
+      const value = entry[field];
+      if (typeof value !== "string" || value.trim() === "") {
+        return { ok: false, error: `agents.${field} must be a non-empty string` };
+      }
+      if (value.length > AGENT_PROMPT_MAX_CHARS) {
+        return { ok: false, error: `agents.${field} must be at most ${AGENT_PROMPT_MAX_CHARS} characters` };
+      }
+      if (field === "catalogPrompt" && !value.includes(AGENT_CATALOG_PROMPT_PLACEHOLDER)) {
+        return {
+          ok: false,
+          error: `agents.catalogPrompt must include ${AGENT_CATALOG_PROMPT_PLACEHOLDER}`
+        };
+      }
+      parsed[field] = value;
+    }
+    if (Object.keys(parsed).length > 0) patch.agents = parsed;
   }
   return { ok: true, patch };
 }
@@ -5883,6 +5975,7 @@ function apply(ctx, config = {}) {
         workspaceOf: workspaceOfAgent,
         fallbackWorkspace: defaultWorkspace,
         maxChars: config.agentsPromptMaxChars,
+        template: () => settingsStore.get().agents.catalogPrompt,
         warn,
         ...config.delegateMaxDepth === void 0 ? {} : { maxDepth: config.delegateMaxDepth }
       }),
@@ -5917,6 +6010,7 @@ function apply(ctx, config = {}) {
               subagents,
               workspaceFor: (exec) => exec.agent === void 0 ? null : workspaceOfSession(exec.agent.session),
               fallbackWorkspace: defaultWorkspace,
+              injectionPrompt: () => settingsStore.get().agents.delegationPrompt,
               ...config.subagentProvider === void 0 ? {} : { providerName: config.subagentProvider },
               ...config.delegateMaxDepth === void 0 ? {} : { maxDepth: config.delegateMaxDepth }
             });

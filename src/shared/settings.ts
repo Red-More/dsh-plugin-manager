@@ -14,6 +14,13 @@
  * @module dsh-plugin-manager/shared/settings
  */
 
+import {
+  AGENT_CATALOG_PROMPT_DEFAULT,
+  AGENT_CATALOG_PROMPT_PLACEHOLDER,
+  AGENT_DELEGATION_PROMPT_DEFAULT,
+  AGENT_PROMPT_MAX_CHARS,
+} from './agent-prompts.js'
+
 /** How a workspace is picked when the panel has no remembered one. */
 export type WorkspaceRule = 'registry-first' | 'latest-session'
 
@@ -100,6 +107,20 @@ export interface PreviewSettings {
   readonly layering: PreviewLayering
 }
 
+/**
+ * The two model-facing prompts the agents module injects.
+ *
+ * `catalogPrompt` frames the runtime context injected into the main session;
+ * `delegationPrompt` is the first instruction injected into a child when a
+ * role is delegated to. Both are editable and resettable from settings; an
+ * empty or malformed document falls back to the built-in defaults field by
+ * field, so a hand-edited settings file can never break injection.
+ */
+export interface AgentPromptSettings {
+  readonly catalogPrompt: string
+  readonly delegationPrompt: string
+}
+
 /** The stored preferences. */
 export interface Settings {
   readonly workspaceRule: WorkspaceRule
@@ -109,6 +130,8 @@ export interface Settings {
   readonly preview: PreviewSettings
   /** Per-module enable/disable switches: no plugin uninstall needed. */
   readonly modules: ModuleSettings
+  /** Editable model-facing prompts for the agents module. */
+  readonly agents: AgentPromptSettings
 }
 
 /**
@@ -147,10 +170,11 @@ export interface SettingsPatch {
   }
   readonly preview?: Partial<PreviewSettings>
   readonly modules?: Partial<ModuleSettings>
+  readonly agents?: Partial<AgentPromptSettings>
 }
 
 /** Version of the durable `settings.json` document. */
-export const SETTINGS_VERSION = 3
+export const SETTINGS_VERSION = 4
 
 /** Retention bounds. A day is the smallest meaningful unit. */
 export const RETENTION_DAYS_MIN = 1
@@ -185,6 +209,12 @@ export const DEFAULT_SETTINGS: Settings = {
   // Every module starts enabled; a user can switch any one off in Settings
   // without uninstalling the whole plugin.
   modules: { mcp: true, agents: true, skills: true, rules: true },
+  // The built-in prompts are the documented defaults; changing one in
+  // settings never edits a card or the official system prompt.
+  agents: {
+    catalogPrompt: AGENT_CATALOG_PROMPT_DEFAULT,
+    delegationPrompt: AGENT_DELEGATION_PROMPT_DEFAULT,
+  },
 }
 
 /** True when a value names a known workspace rule. */
@@ -229,6 +259,20 @@ function installDefaultOf(raw: unknown, fallback: InstallDefault): InstallDefaul
   }
 }
 
+/**
+ * Repair one prompt template.
+ *
+ * The load path never throws: a wrong type, an empty draft, an oversized
+ * document or a catalog template that lost its list placeholder falls back to
+ * the built-in default so injection keeps working.
+ */
+function promptOf(value: unknown, fallback: string, requiredToken?: string): string {
+  if (typeof value !== 'string') return fallback
+  if (value.trim() === '' || value.length > AGENT_PROMPT_MAX_CHARS) return fallback
+  if (requiredToken !== undefined && !value.includes(requiredToken)) return fallback
+  return value
+}
+
 /** Field-by-field repair used by the load path. */
 export function sanitizeSettings(raw: unknown): Settings {
   const source = recordOf(raw)
@@ -237,6 +281,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   const install = recordOf(source['install'])
   const preview = recordOf(source['preview'])
   const modules = recordOf(source['modules'])
+  const agents = recordOf(source['agents'])
   const days = daysOf(retention['days'])
 
   return {
@@ -271,6 +316,14 @@ export function sanitizeSettings(raw: unknown): Settings {
       skills: typeof modules['skills'] === 'boolean' ? modules['skills'] : DEFAULT_SETTINGS.modules.skills,
       rules: typeof modules['rules'] === 'boolean' ? modules['rules'] : DEFAULT_SETTINGS.modules.rules,
     },
+    agents: {
+      catalogPrompt: promptOf(
+        agents['catalogPrompt'],
+        DEFAULT_SETTINGS.agents.catalogPrompt,
+        AGENT_CATALOG_PROMPT_PLACEHOLDER,
+      ),
+      delegationPrompt: promptOf(agents['delegationPrompt'], DEFAULT_SETTINGS.agents.delegationPrompt),
+    },
   }
 }
 
@@ -286,6 +339,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch): Settings {
     },
     preview: { ...base.preview, ...patch.preview },
     modules: { ...base.modules, ...patch.modules },
+    agents: { ...base.agents, ...patch.agents },
   }
 }
 
@@ -323,6 +377,7 @@ export function parseSettingsPatch(raw: unknown): SettingsPatchResult {
     }
     preview?: { layering?: PreviewLayering }
     modules?: Partial<ModuleSettings>
+    agents?: { catalogPrompt?: string; delegationPrompt?: string }
   } = {}
 
   if (source['workspaceRule'] !== undefined) {
@@ -414,6 +469,33 @@ export function parseSettingsPatch(raw: unknown): SettingsPatchResult {
       parsed[id] = value
     }
     if (Object.keys(parsed).length > 0) patch.modules = parsed
+  }
+
+  if (source['agents'] !== undefined) {
+    const agents = source['agents']
+    if (typeof agents !== 'object' || agents === null || Array.isArray(agents)) {
+      return { ok: false, error: 'agents must be an object' }
+    }
+    const entry = agents as Record<string, unknown>
+    const parsed: { catalogPrompt?: string; delegationPrompt?: string } = {}
+    for (const field of ['catalogPrompt', 'delegationPrompt'] as const) {
+      if (entry[field] === undefined) continue
+      const value = entry[field]
+      if (typeof value !== 'string' || value.trim() === '') {
+        return { ok: false, error: `agents.${field} must be a non-empty string` }
+      }
+      if (value.length > AGENT_PROMPT_MAX_CHARS) {
+        return { ok: false, error: `agents.${field} must be at most ${AGENT_PROMPT_MAX_CHARS} characters` }
+      }
+      if (field === 'catalogPrompt' && !value.includes(AGENT_CATALOG_PROMPT_PLACEHOLDER)) {
+        return {
+          ok: false,
+          error: `agents.catalogPrompt must include ${AGENT_CATALOG_PROMPT_PLACEHOLDER}`,
+        }
+      }
+      parsed[field] = value
+    }
+    if (Object.keys(parsed).length > 0) patch.agents = parsed
   }
 
   return { ok: true, patch }

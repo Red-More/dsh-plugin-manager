@@ -27,6 +27,13 @@ import { createAgentRoutes } from '../src/host/agents/routes.js'
 import { createAgentStore } from '../src/host/agents/store.js'
 import { createDelegateTool, renderRoleGuidance } from '../src/host/agents/tool.js'
 import { ROUTES } from '../src/shared/constants.js'
+import {
+  AGENT_CATALOG_PROMPT_DEFAULT,
+  AGENT_CATALOG_PROMPT_PLACEHOLDER,
+  AGENT_DELEGATION_PROMPT_DEFAULT,
+  renderAgentCatalogPrompt,
+  renderAgentDelegationPrompt,
+} from '../src/shared/agent-prompts.js'
 import { agentRowActions, agentRowStateOf } from '../src/client/agent-view.js'
 import { OverrideStore } from '../src/host/store/override-store.js'
 
@@ -334,6 +341,126 @@ test('a host without a known context order skips the catalog instead of throwing
   assert.equal(contexts.length, 0)
   assert.equal(warnings.length, 1)
   assert.match(warnings[0], /SUBAGENT_DELEGATION/)
+})
+
+test('a session with no enabled subagent performs no context injection', () => {
+  const contexts = []
+  let reads = 0
+  registerAgentCatalogContext(
+    {
+      context(entry) { contexts.push(entry); return () => {} },
+      getContextOrder: () => 777,
+    },
+    {
+      cachedFor: () => [
+        card({ name: 'disabled', disabled: true, effectiveEnabled: false }),
+        card({ name: 'shadowed', shadowedBy: 'workspace-dsh' }),
+      ],
+      workspaceOf: () => '/w',
+      fallbackWorkspace: () => '/w',
+      template: () => {
+        reads += 1
+        return `CUSTOM\n${AGENT_CATALOG_PROMPT_PLACEHOLDER}`
+      },
+    },
+  )
+  // The template getter is not even consulted: there is nothing to inject,
+  // so a custom prompt cannot leak into an empty session.
+  assert.equal(contexts[0].text({ agent: { session: { header: {} } } }), '')
+  assert.equal(reads, 0)
+})
+
+test('the catalog injection prompt is a rendered template with an editable frame', () => {
+  const cards = [card({ name: 'alpha', description: 'A role' })]
+  const defaulted = renderCatalog(cards)
+  assert.equal(defaulted.startsWith('可用子智能体'), true)
+  assert.equal(defaulted.includes('`alpha`'), true)
+  assert.equal(AGENT_CATALOG_PROMPT_DEFAULT.includes(AGENT_CATALOG_PROMPT_PLACEHOLDER), true)
+  assert.match(defaulted, /delegate_agent/)
+
+  const custom = renderCatalog(cards, { template: `PREFIX\n${AGENT_CATALOG_PROMPT_PLACEHOLDER}\nSUFFIX` })
+  assert.match(custom, /^PREFIX\n/)
+  assert.match(custom, /\nSUFFIX$/)
+  assert.match(custom, /`alpha`/)
+
+  // A hand-edited template without the placeholder still carries the list,
+  // and an empty session still receives nothing.
+  const missing = renderCatalog(cards, { template: 'NO TOKEN' })
+  assert.match(missing, /NO TOKEN/)
+  assert.match(missing, /`alpha`/)
+  assert.equal(renderCatalog([], { template: 'NO TOKEN' }), '')
+  assert.equal(renderCatalog([card({ name: 'x', disabled: true })], { template: 'NO TOKEN' }), '')
+
+  // A description is prose, not a replacement pattern: `$&` stays literal.
+  const dollars = renderCatalog([card({ name: 'price', description: 'costs $& $1 $`' })])
+  assert.match(dollars, /costs \$& \$1 \$`/)
+
+  // Unknown placeholders stay literal and the list text is inserted once.
+  assert.equal(renderAgentCatalogPrompt('A {{other}} {{agents}} {{agents}}', 'LIST'), 'A {{other}} LIST {{agents}}')
+})
+
+test('the delegation prompt is a rendered template with role variables', () => {
+  const team = card({
+    name: 'squad',
+    description: 'Orchestrates',
+    whenToUse: 'refactors',
+    team: true,
+    members: ['a', 'b'],
+  })
+  const template = [
+    'ROLE={{name}}',
+    'DESC={{description}}',
+    'WHEN={{whenToUse}}',
+    'BODY={{body}}',
+    'TEAM={{team}}',
+    'MEMBERS={{members}}',
+  ].join('\n')
+  const text = renderRoleGuidance(team, 'ROLE BODY', true, template)
+  assert.match(text, /ROLE=squad/)
+  assert.match(text, /DESC=Orchestrates/)
+  assert.match(text, /WHEN=\n\n适用场景：refactors/)
+  assert.match(text, /BODY=ROLE BODY/)
+  assert.match(text, /成员：a、b/)
+  assert.match(text, /MEMBERS=a、b/)
+
+  // Role prose is inserted after template substitution, so a body containing
+  // `{{name}}` stays exactly as written.
+  const literal = renderRoleGuidance(card({ name: 'reviewer' }), 'literal {{name}}', false, 'X: {{body}}')
+  assert.equal(literal, 'X: literal {{name}}')
+
+  // A blank or missing template falls back to the documented default.
+  assert.equal(renderRoleGuidance(card({ description: 'desc' }), 'BODY', false, '   '), AGENT_DELEGATION_PROMPT_DEFAULT
+    .replaceAll('{{name}}', 'reviewer')
+    .replaceAll('{{description}}', 'desc')
+    .replaceAll('{{whenToUse}}', '')
+    .replaceAll('{{team}}', '')
+    .replaceAll('{{body}}', 'BODY')
+    .replaceAll('{{members}}', '（未声明成员）'))
+  assert.equal(renderAgentDelegationPrompt(card(), 'BODY', false), renderRoleGuidance(card(), 'BODY', false))
+})
+
+test('the delegation tool renders the prompt from the settings getter at call time', async () => {
+  const prompt = 'CUSTOM {{name}}: {{body}}'
+  const calls = []
+  const tool = createDelegateTool({
+    cardsFor: async () => [card({ name: 'reviewer' })],
+    bodyOf: async () => 'THE ROLE BODY',
+    subagents: {
+      startActivation: async (spec) => {
+        calls.push(spec)
+        return { childId: 'c1', name: spec.name ?? 'agent-1' }
+      },
+    },
+    workspaceFor: () => '/w',
+    fallbackWorkspace: () => '/w',
+    injectionPrompt: () => prompt,
+  })
+  await tool.execute(
+    { agent: 'reviewer', task: 'review this' },
+    { agent: { id: 'p', session: { header: {} } }, signal: new AbortController().signal },
+  )
+  assert.equal(calls[0].prompt[0].text, 'CUSTOM reviewer: THE ROLE BODY')
+  assert.match(calls[0].prompt[1].text, /review this/)
 })
 
 test('the catalog context is empty at the delegation depth limit', () => {

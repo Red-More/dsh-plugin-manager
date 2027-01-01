@@ -290,6 +290,19 @@ export type MessageKey =
   | 'agents.stats.line'
   | 'agents.emptyFiltered'
   | 'agents.bodySizeHint'
+  | 'agents.infoLabel'
+  | 'settings.agents'
+  | 'settings.agents.hint'
+  | 'settings.agents.behavior'
+  | 'settings.agents.catalogPrompt'
+  | 'settings.agents.catalogPromptHint'
+  | 'settings.agents.delegationPrompt'
+  | 'settings.agents.delegationPromptHint'
+  | 'settings.agents.reset'
+  | 'settings.agents.resetHint'
+  | 'settings.agents.invalidEmpty'
+  | 'settings.agents.invalidPlaceholder'
+  | 'settings.agents.invalidTooLong'
   | 'modules.section'
   | 'modules.title'
   | 'modules.hint'
@@ -1324,6 +1337,19 @@ export const zh: Dictionary = {
   'agents.stats.line': '子智能体总数 {total} · 已启用 {enabled} · 已禁用 {disabled}',
   'agents.emptyFiltered': '没有符合条件的子智能体',
   'agents.bodySizeHint': '正文只在角色被委派时注入子智能体，消耗的是子会话的上下文',
+  'agents.infoLabel': '子智能体运行说明',
+  'settings.agents': '子智能体',
+  'settings.agents.hint': '控制子智能体如何进入模型上下文，以及角色被委派时注入子会话的首条指令。',
+  'settings.agents.behavior': '运行时行为',
+  'settings.agents.catalogPrompt': '上下文注入提示词',
+  'settings.agents.catalogPromptHint': '注入主会话的可用子智能体目录；{{agents}} 会替换为已启用角色的列表。没有已启用的子智能体时不会注入。',
+  'settings.agents.delegationPrompt': '委派提示词',
+  'settings.agents.delegationPromptHint': '角色被委派时作为子智能体的首条指令注入；可用占位符：{{name}}、{{description}}、{{whenToUse}}、{{body}}、{{team}}、{{members}}。',
+  'settings.agents.reset': '恢复默认',
+  'settings.agents.resetHint': '已修改为自定义提示词，可随时恢复默认。',
+  'settings.agents.invalidEmpty': '提示词不能为空',
+  'settings.agents.invalidPlaceholder': '目录注入提示词必须包含 {{agents}} 占位符',
+  'settings.agents.invalidTooLong': '提示词过长（上限 {max} 个字符）',
   'modules.section': '模块管理',
   'modules.title': '模块管理',
   'modules.hint': '在这里单独启用或关闭 MCP、子智能体和技能模块，无需卸载整个插件；关闭只停用该模块，已保存的配置会保留。',
@@ -2050,6 +2076,19 @@ export const en: Dictionary = {
   'agents.stats.line': 'Subagents total {total} · enabled {enabled} · disabled {disabled}',
   'agents.emptyFiltered': 'No subagents match the filters',
   'agents.bodySizeHint': 'The body is injected only when the role is delegated, costing the child session context',
+  'agents.infoLabel': 'Subagent runtime notes',
+  'settings.agents': 'Subagents',
+  'settings.agents.hint': 'Control how subagents enter model context and the first instruction injected into a child when a role is delegated.',
+  'settings.agents.behavior': 'Runtime behavior',
+  'settings.agents.catalogPrompt': 'Context injection prompt',
+  'settings.agents.catalogPromptHint': 'Injected into the main session for the available-subagent catalog; {{agents}} is replaced by the list of enabled roles. Nothing is injected when no subagent is enabled.',
+  'settings.agents.delegationPrompt': 'Delegation prompt',
+  'settings.agents.delegationPromptHint': "Injected as the subagent's first instruction when a role is delegated; placeholders: {{name}}, {{description}}, {{whenToUse}}, {{body}}, {{team}}, {{members}}.",
+  'settings.agents.reset': 'Restore default',
+  'settings.agents.resetHint': 'A custom prompt is in use; the default can be restored at any time.',
+  'settings.agents.invalidEmpty': 'The prompt cannot be empty',
+  'settings.agents.invalidPlaceholder': 'The context injection prompt must include the {{agents}} placeholder',
+  'settings.agents.invalidTooLong': 'The prompt is too long (at most {max} characters)',
   'modules.section': 'Modules',
   'modules.title': 'Module management',
   'modules.hint': 'Enable or disable the MCP, subagent and skill modules individually without uninstalling the plugin. Disabling only stops that module; saved configuration is kept.',

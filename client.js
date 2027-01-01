@@ -923,6 +923,19 @@ var zh = {
   "agents.stats.line": "\u5B50\u667A\u80FD\u4F53\u603B\u6570 {total} \xB7 \u5DF2\u542F\u7528 {enabled} \xB7 \u5DF2\u7981\u7528 {disabled}",
   "agents.emptyFiltered": "\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u5B50\u667A\u80FD\u4F53",
   "agents.bodySizeHint": "\u6B63\u6587\u53EA\u5728\u89D2\u8272\u88AB\u59D4\u6D3E\u65F6\u6CE8\u5165\u5B50\u667A\u80FD\u4F53\uFF0C\u6D88\u8017\u7684\u662F\u5B50\u4F1A\u8BDD\u7684\u4E0A\u4E0B\u6587",
+  "agents.infoLabel": "\u5B50\u667A\u80FD\u4F53\u8FD0\u884C\u8BF4\u660E",
+  "settings.agents": "\u5B50\u667A\u80FD\u4F53",
+  "settings.agents.hint": "\u63A7\u5236\u5B50\u667A\u80FD\u4F53\u5982\u4F55\u8FDB\u5165\u6A21\u578B\u4E0A\u4E0B\u6587\uFF0C\u4EE5\u53CA\u89D2\u8272\u88AB\u59D4\u6D3E\u65F6\u6CE8\u5165\u5B50\u4F1A\u8BDD\u7684\u9996\u6761\u6307\u4EE4\u3002",
+  "settings.agents.behavior": "\u8FD0\u884C\u65F6\u884C\u4E3A",
+  "settings.agents.catalogPrompt": "\u4E0A\u4E0B\u6587\u6CE8\u5165\u63D0\u793A\u8BCD",
+  "settings.agents.catalogPromptHint": "\u6CE8\u5165\u4E3B\u4F1A\u8BDD\u7684\u53EF\u7528\u5B50\u667A\u80FD\u4F53\u76EE\u5F55\uFF1B{{agents}} \u4F1A\u66FF\u6362\u4E3A\u5DF2\u542F\u7528\u89D2\u8272\u7684\u5217\u8868\u3002\u6CA1\u6709\u5DF2\u542F\u7528\u7684\u5B50\u667A\u80FD\u4F53\u65F6\u4E0D\u4F1A\u6CE8\u5165\u3002",
+  "settings.agents.delegationPrompt": "\u59D4\u6D3E\u63D0\u793A\u8BCD",
+  "settings.agents.delegationPromptHint": "\u89D2\u8272\u88AB\u59D4\u6D3E\u65F6\u4F5C\u4E3A\u5B50\u667A\u80FD\u4F53\u7684\u9996\u6761\u6307\u4EE4\u6CE8\u5165\uFF1B\u53EF\u7528\u5360\u4F4D\u7B26\uFF1A{{name}}\u3001{{description}}\u3001{{whenToUse}}\u3001{{body}}\u3001{{team}}\u3001{{members}}\u3002",
+  "settings.agents.reset": "\u6062\u590D\u9ED8\u8BA4",
+  "settings.agents.resetHint": "\u5DF2\u4FEE\u6539\u4E3A\u81EA\u5B9A\u4E49\u63D0\u793A\u8BCD\uFF0C\u53EF\u968F\u65F6\u6062\u590D\u9ED8\u8BA4\u3002",
+  "settings.agents.invalidEmpty": "\u63D0\u793A\u8BCD\u4E0D\u80FD\u4E3A\u7A7A",
+  "settings.agents.invalidPlaceholder": "\u76EE\u5F55\u6CE8\u5165\u63D0\u793A\u8BCD\u5FC5\u987B\u5305\u542B {{agents}} \u5360\u4F4D\u7B26",
+  "settings.agents.invalidTooLong": "\u63D0\u793A\u8BCD\u8FC7\u957F\uFF08\u4E0A\u9650 {max} \u4E2A\u5B57\u7B26\uFF09",
   "modules.section": "\u6A21\u5757\u7BA1\u7406",
   "modules.title": "\u6A21\u5757\u7BA1\u7406",
   "modules.hint": "\u5728\u8FD9\u91CC\u5355\u72EC\u542F\u7528\u6216\u5173\u95ED MCP\u3001\u5B50\u667A\u80FD\u4F53\u548C\u6280\u80FD\u6A21\u5757\uFF0C\u65E0\u9700\u5378\u8F7D\u6574\u4E2A\u63D2\u4EF6\uFF1B\u5173\u95ED\u53EA\u505C\u7528\u8BE5\u6A21\u5757\uFF0C\u5DF2\u4FDD\u5B58\u7684\u914D\u7F6E\u4F1A\u4FDD\u7559\u3002",
@@ -1633,6 +1646,19 @@ var en = {
   "agents.stats.line": "Subagents total {total} \xB7 enabled {enabled} \xB7 disabled {disabled}",
   "agents.emptyFiltered": "No subagents match the filters",
   "agents.bodySizeHint": "The body is injected only when the role is delegated, costing the child session context",
+  "agents.infoLabel": "Subagent runtime notes",
+  "settings.agents": "Subagents",
+  "settings.agents.hint": "Control how subagents enter model context and the first instruction injected into a child when a role is delegated.",
+  "settings.agents.behavior": "Runtime behavior",
+  "settings.agents.catalogPrompt": "Context injection prompt",
+  "settings.agents.catalogPromptHint": "Injected into the main session for the available-subagent catalog; {{agents}} is replaced by the list of enabled roles. Nothing is injected when no subagent is enabled.",
+  "settings.agents.delegationPrompt": "Delegation prompt",
+  "settings.agents.delegationPromptHint": "Injected as the subagent's first instruction when a role is delegated; placeholders: {{name}}, {{description}}, {{whenToUse}}, {{body}}, {{team}}, {{members}}.",
+  "settings.agents.reset": "Restore default",
+  "settings.agents.resetHint": "A custom prompt is in use; the default can be restored at any time.",
+  "settings.agents.invalidEmpty": "The prompt cannot be empty",
+  "settings.agents.invalidPlaceholder": "The context injection prompt must include the {{agents}} placeholder",
+  "settings.agents.invalidTooLong": "The prompt is too long (at most {max} characters)",
   "modules.section": "Modules",
   "modules.title": "Module management",
   "modules.hint": "Enable or disable the MCP, subagent and skill modules individually without uninstalling the plugin. Disabling only stops that module; saved configuration is kept.",
@@ -1790,6 +1816,32 @@ function usePopover() {
 // src/client/page.tsx
 var import_react22 = require("react");
 
+// src/shared/agent-constants.ts
+var AGENT_BODY_MAX = 64 * 1024;
+var DELEGATE_TOOL_NAME = "delegate_agent";
+
+// src/shared/agent-prompts.ts
+var AGENT_CATALOG_PROMPT_PLACEHOLDER = "{{agents}}";
+var AGENT_PROMPT_MAX_CHARS = 2e4;
+var AGENT_CATALOG_PROMPT_DEFAULT = `\u53EF\u7528\u5B50\u667A\u80FD\u4F53\uFF08\u7528 \`${DELEGATE_TOOL_NAME}\` \u7684 \`agent\` \u53C2\u6570\u6307\u5B9A\u4E0B\u5217\u540D\u5B57\uFF09\uFF1A
+` + AGENT_CATALOG_PROMPT_PLACEHOLDER;
+var AGENT_DELEGATION_PROMPT_DEFAULT = [
+  "\u4F60\u73B0\u5728\u626E\u6F14\u9884\u7F6E\u5B50\u667A\u80FD\u4F53\u89D2\u8272\u300C{{name}}\u300D\u3002",
+  "\u4F60\u62E5\u6709\u4E0E\u4E3B\u4F1A\u8BDD\u76F8\u540C\u7684\u5DE5\u5177\u96C6\uFF1B\u6309\u89D2\u8272\u804C\u8D23\u4F7F\u7528\u5B83\u4EEC\u3002",
+  "\u4F60\u4E0D\u80FD\u5411\u7528\u6237\u76F4\u63A5\u63D0\u95EE\u2014\u2014\u628A\u9700\u8981\u6F84\u6E05\u7684\u70B9\u5199\u8FDB\u6700\u7EC8\u56DE\u7B54\u3002{{team}}",
+  "",
+  "---",
+  "{{description}}{{whenToUse}}",
+  "",
+  "{{body}}",
+  "---",
+  "",
+  "\u4EE5\u4E0A\u662F\u672C\u89D2\u8272\u7684\u804C\u8D23\u8BF4\u660E\u3002\u4E0B\u9762\u662F\u88AB\u5206\u914D\u7684\u4EFB\u52A1\u3002",
+  "",
+  "\u7ED3\u675F\u65F6\u8BF7\u7528\u4E0D\u8D85\u8FC7 300 \u5B57\u7ED9\u51FA\uFF1A\u7ED3\u8BBA / \u5173\u952E\u8BC1\u636E / \u672A\u5B8C\u6210\u9879\u3002",
+  "\u4E3B\u4F1A\u8BDD\u53EA\u4F1A\u770B\u5230\u8FD9\u6BB5\u6587\u5B57\uFF0C\u770B\u4E0D\u5230\u4F60\u7684\u5DE5\u5177\u8F93\u51FA\u548C\u63A8\u7406\u8FC7\u7A0B\u3002"
+].join("\n");
+
 // src/shared/settings.ts
 var WORKSPACE_RULES = ["registry-first", "latest-session"];
 var INSTALL_HOMES = ["dsh", "agents"];
@@ -1816,7 +1868,13 @@ var DEFAULT_SETTINGS = {
   preview: { layering: "squeeze" },
   // Every module starts enabled; a user can switch any one off in Settings
   // without uninstalling the whole plugin.
-  modules: { mcp: true, agents: true, skills: true, rules: true }
+  modules: { mcp: true, agents: true, skills: true, rules: true },
+  // The built-in prompts are the documented defaults; changing one in
+  // settings never edits a card or the official system prompt.
+  agents: {
+    catalogPrompt: AGENT_CATALOG_PROMPT_DEFAULT,
+    delegationPrompt: AGENT_DELEGATION_PROMPT_DEFAULT
+  }
 };
 function mergeSettings(base, patch) {
   return {
@@ -1828,7 +1886,8 @@ function mergeSettings(base, patch) {
       workspace: { ...base.install.workspace, ...patch.install?.workspace }
     },
     preview: { ...base.preview, ...patch.preview },
-    modules: { ...base.modules, ...patch.modules }
+    modules: { ...base.modules, ...patch.modules },
+    agents: { ...base.agents, ...patch.agents }
   };
 }
 function installDefaultFor(settings, target) {
@@ -2903,8 +2962,10 @@ function AgentsPane(props) {
         )
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { className: "dsm-stats", children: tt("agents.stats.line", { total: stats.total, enabled: stats.enabled, disabled: stats.disabled }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dsm-banner", "data-tone": "info", children: tt("agents.intro") }),
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dsm-agentOverview", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { className: "dsm-stats", children: tt("agents.stats.line", { total: stats.total, enabled: stats.enabled, disabled: stats.disabled }) }),
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(AgentInfoTip, { tt })
+    ] }),
     payload !== void 0 && !payload.delegationReady ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dsm-banner", "data-tone": "warn", children: tt("agents.noDelegation") }) : null,
     error === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dsm-banner", "data-tone": "error", children: error }),
     notice === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: "dsm-banner", "data-tone": "ok", role: "status", children: notice }),
@@ -2933,11 +2994,6 @@ function AgentsPane(props) {
       }
     ),
     listArea,
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dsm-agentNotes", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { children: tt("agents.disclaimer.tools") }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { children: tt("agents.disclaimer.notSystem") }),
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("p", { children: tt("agents.disclaimer.mcp") })
-    ] }),
     dialog.kind === "preview" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
       Dialog,
       {
@@ -2990,6 +3046,19 @@ function AgentsPane(props) {
         onDecide: (restore) => decideRestore(restorable.root, restore)
       }
     ) : null
+  ] });
+}
+function AgentInfoTip({ tt }) {
+  const notes = [
+    tt("agents.intro"),
+    tt("agents.disclaimer.tools"),
+    tt("agents.disclaimer.notSystem"),
+    tt("agents.disclaimer.mcp")
+  ];
+  const label = tt("agents.infoLabel");
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("span", { className: "dsm-infoTip", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("button", { type: "button", className: "dsm-infoBtn", "aria-label": label, title: label, children: "i" }),
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dsm-infoPop", role: "tooltip", children: notes.map((note, index) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: "dsm-infoLine", children: note }, `${index}:${note}`)) })
   ] });
 }
 function AgentWarningsBanner({ warnings, tt }) {
@@ -3640,6 +3709,60 @@ function InstallDefaultFields({ target, current, busy, tt, onChange }) {
     /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { className: "dsm-hint", children: tt(INSTALL_MODE_COPY[current.mode].hint) })
   ] });
 }
+function PromptField(props) {
+  const { label, hint, value, defaultValue, busy, tt, validate, onChange } = props;
+  const [draft, setDraft] = (0, import_react8.useState)(value);
+  const [localError, setLocalError] = (0, import_react8.useState)(void 0);
+  (0, import_react8.useEffect)(() => {
+    setDraft(value);
+    setLocalError(void 0);
+  }, [value]);
+  const commit = () => {
+    if (draft === value) {
+      setLocalError(void 0);
+      return;
+    }
+    const reason = validate(draft);
+    if (reason !== void 0) {
+      setLocalError(reason);
+      return;
+    }
+    setLocalError(void 0);
+    onChange(draft);
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "dsm-field", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "dsm-promptHead", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-label", children: label }),
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-spacer" }),
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+        "button",
+        {
+          type: "button",
+          className: "dsm-btn dsm-btnSm",
+          title: tt("settings.agents.resetHint"),
+          disabled: busy || value === defaultValue,
+          onMouseDown: (event) => event.preventDefault(),
+          onClick: () => onChange(defaultValue),
+          children: tt("settings.agents.reset")
+        }
+      )
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+      "textarea",
+      {
+        className: "dsm-textarea dsm-promptArea",
+        rows: 6,
+        "aria-label": label,
+        value: draft,
+        disabled: busy,
+        onChange: (event) => setDraft(event.target.value),
+        onBlur: commit
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-hint", children: hint }),
+    localError === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-hintError", role: "alert", children: localError })
+  ] });
+}
 function SettingsForm(props) {
   const { settings, busy, error, tt } = props;
   const copy = RULE_COPY[settings.workspaceRule];
@@ -3793,6 +3916,60 @@ function SettingsForm(props) {
         ] }, id);
       }),
       props.onManageModules === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("button", { type: "button", className: "dsm-btn dsm-btnSm", onClick: props.onManageModules, children: tt("modules.manage") })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "dsm-settingsSection", "data-agent-settings": "true", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h4", { className: "dsm-settingsTitle", children: tt("settings.agents") }),
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("p", { className: "dsm-hint", children: tt("settings.agents.hint") }),
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("div", { className: "dsm-field", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("span", { className: "dsm-label", children: tt("settings.agents.behavior") }),
+        /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("ul", { className: "dsm-noteList", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("li", { children: tt("agents.intro") }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("li", { children: tt("agents.disclaimer.tools") }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("li", { children: tt("agents.disclaimer.notSystem") }),
+          /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("li", { children: tt("agents.disclaimer.mcp") })
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+        PromptField,
+        {
+          label: tt("settings.agents.catalogPrompt"),
+          hint: tt("settings.agents.catalogPromptHint"),
+          value: settings.agents.catalogPrompt,
+          defaultValue: AGENT_CATALOG_PROMPT_DEFAULT,
+          busy,
+          tt,
+          validate: (draft) => {
+            if (draft.trim() === "") return tt("settings.agents.invalidEmpty");
+            if (draft.length > AGENT_PROMPT_MAX_CHARS) {
+              return tt("settings.agents.invalidTooLong", { max: AGENT_PROMPT_MAX_CHARS });
+            }
+            if (!draft.includes(AGENT_CATALOG_PROMPT_PLACEHOLDER)) {
+              return tt("settings.agents.invalidPlaceholder");
+            }
+            return void 0;
+          },
+          onChange: (value) => props.onChange({ agents: { catalogPrompt: value } })
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+        PromptField,
+        {
+          label: tt("settings.agents.delegationPrompt"),
+          hint: tt("settings.agents.delegationPromptHint"),
+          value: settings.agents.delegationPrompt,
+          defaultValue: AGENT_DELEGATION_PROMPT_DEFAULT,
+          busy,
+          tt,
+          validate: (draft) => {
+            if (draft.trim() === "") return tt("settings.agents.invalidEmpty");
+            if (draft.length > AGENT_PROMPT_MAX_CHARS) {
+              return tt("settings.agents.invalidTooLong", { max: AGENT_PROMPT_MAX_CHARS });
+            }
+            return void 0;
+          },
+          onChange: (value) => props.onChange({ agents: { delegationPrompt: value } })
+        }
+      )
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)("section", { className: "dsm-settingsSection", children: [
       /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("h4", { className: "dsm-settingsTitle", children: tt("settings.install") }),
@@ -10494,6 +10671,8 @@ var CSS = `
 /* form controls */
 .dsm-field{display:flex;flex-direction:column;gap:5px}
 .dsm-label{font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dsm-promptHead{display:flex;align-items:center;gap:8px}
+.dsm-promptArea{min-height:140px}
 .dsm-settingsSection{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .dsm-settingsSection:last-of-type{border-bottom:0;padding-bottom:0}
 .dsm-settingsTitle{margin:0;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}
@@ -10791,8 +10970,15 @@ var CSS = `
 /* agent pane */
 .dsm-agentPane{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding-right:2px}
 .dsm-agentToolbar{flex:none;display:flex;align-items:center;gap:8px}
-.dsm-agentNotes{flex:none;display:flex;flex-direction:column;gap:3px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.6}
-.dsm-agentNotes p{margin:0}
+.dsm-agentOverview{flex:none;display:flex;align-items:center;gap:8px;min-width:0}
+/* On-demand runtime notes: the icon is the only persistent affordance, and the
+   bubble opens on hover or keyboard focus without shifting the list. */
+.dsm-infoTip{position:relative;display:inline-flex;flex:none}
+.dsm-infoBtn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border-radius:50%;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;line-height:1;cursor:help}
+.dsm-infoBtn:hover,.dsm-infoBtn:focus-visible{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-secondary);outline:none}
+.dsm-infoPop{display:none;position:absolute;left:0;top:24px;z-index:30;width:min(360px,72vw);padding:9px 11px;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-base);box-shadow:0 6px 20px rgba(0,0,0,.14);color:var(--dsw-alias-label-secondary);font-size:11.5px;line-height:1.6}
+.dsm-infoTip:hover .dsm-infoPop,.dsm-infoTip:focus-within .dsm-infoPop{display:flex;flex-direction:column;gap:4px}
+.dsm-infoLine{display:block}
 .dsm-pre{max-height:46vh;overflow:auto;margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
 .dsm-agentWarnings{display:flex;flex-direction:column;gap:3px;min-width:0}
 

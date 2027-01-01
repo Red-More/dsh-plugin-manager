@@ -33,6 +33,12 @@ import {
   type SettingsPatch,
   type WorkspaceRule,
 } from '../../shared/settings.js'
+import {
+  AGENT_CATALOG_PROMPT_DEFAULT,
+  AGENT_CATALOG_PROMPT_PLACEHOLDER,
+  AGENT_DELEGATION_PROMPT_DEFAULT,
+  AGENT_PROMPT_MAX_CHARS,
+} from '../../shared/agent-prompts.js'
 import type { Api } from '../api.js'
 import type { MessageKey } from '../i18n.js'
 import type { Translate } from '../hooks.js'
@@ -220,6 +226,85 @@ function InstallDefaultFields({ target, current, busy, tt, onChange }: InstallDe
   )
 }
 
+/** Props for {@link PromptField}. */
+interface PromptFieldProps {
+  readonly label: string
+  readonly hint: string
+  readonly value: string
+  readonly defaultValue: string
+  readonly busy: boolean
+  readonly tt: Translate
+  readonly validate: (draft: string) => string | undefined
+  readonly onChange: (value: string) => void
+}
+
+/**
+ * One editable prompt template with a restore-default action.
+ *
+ * The draft is local so typing does not issue a write per keystroke; it
+ * commits on blur after passing the same rules the settings route enforces,
+ * and an invalid draft stays in the box with an inline reason instead of
+ * being silently discarded. The parent's optimistic save replaces the stored
+ * value, and the effect below then re-syncs the draft — including after a
+ * restore-default write.
+ */
+function PromptField(props: PromptFieldProps): ReactNode {
+  const { label, hint, value, defaultValue, busy, tt, validate, onChange } = props
+  const [draft, setDraft] = useState(value)
+  const [localError, setLocalError] = useState<string | undefined>(undefined)
+
+  useEffect(() => {
+    setDraft(value)
+    setLocalError(undefined)
+  }, [value])
+
+  const commit = (): void => {
+    if (draft === value) {
+      setLocalError(undefined)
+      return
+    }
+    const reason = validate(draft)
+    if (reason !== undefined) {
+      setLocalError(reason)
+      return
+    }
+    setLocalError(undefined)
+    onChange(draft)
+  }
+
+  return (
+    <div className="dsm-field">
+      <div className="dsm-promptHead">
+        <span className="dsm-label">{label}</span>
+        <span className="dsm-spacer" />
+        <button
+          type="button"
+          className="dsm-btn dsm-btnSm"
+          title={tt('settings.agents.resetHint')}
+          disabled={busy || value === defaultValue}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => onChange(defaultValue)}
+        >
+          {tt('settings.agents.reset')}
+        </button>
+      </div>
+      <textarea
+        className="dsm-textarea dsm-promptArea"
+        rows={6}
+        aria-label={label}
+        value={draft}
+        disabled={busy}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+      />
+      <span className="dsm-hint">{hint}</span>
+      {localError === undefined ? null : (
+        <span className="dsm-hintError" role="alert">{localError}</span>
+      )}
+    </div>
+  )
+}
+
 /**
  * Render the settings fields, without any transport.
  *
@@ -393,6 +478,55 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
             {tt('modules.manage')}
           </button>
         )}
+      </section>
+
+      <section className="dsm-settingsSection" data-agent-settings="true">
+        <h4 className="dsm-settingsTitle">{tt('settings.agents')}</h4>
+        <p className="dsm-hint">{tt('settings.agents.hint')}</p>
+        <div className="dsm-field">
+          <span className="dsm-label">{tt('settings.agents.behavior')}</span>
+          <ul className="dsm-noteList">
+            <li>{tt('agents.intro')}</li>
+            <li>{tt('agents.disclaimer.tools')}</li>
+            <li>{tt('agents.disclaimer.notSystem')}</li>
+            <li>{tt('agents.disclaimer.mcp')}</li>
+          </ul>
+        </div>
+        <PromptField
+          label={tt('settings.agents.catalogPrompt')}
+          hint={tt('settings.agents.catalogPromptHint')}
+          value={settings.agents.catalogPrompt}
+          defaultValue={AGENT_CATALOG_PROMPT_DEFAULT}
+          busy={busy}
+          tt={tt}
+          validate={(draft) => {
+            if (draft.trim() === '') return tt('settings.agents.invalidEmpty')
+            if (draft.length > AGENT_PROMPT_MAX_CHARS) {
+              return tt('settings.agents.invalidTooLong', { max: AGENT_PROMPT_MAX_CHARS })
+            }
+            if (!draft.includes(AGENT_CATALOG_PROMPT_PLACEHOLDER)) {
+              return tt('settings.agents.invalidPlaceholder')
+            }
+            return undefined
+          }}
+          onChange={(value) => props.onChange({ agents: { catalogPrompt: value } })}
+        />
+        <PromptField
+          label={tt('settings.agents.delegationPrompt')}
+          hint={tt('settings.agents.delegationPromptHint')}
+          value={settings.agents.delegationPrompt}
+          defaultValue={AGENT_DELEGATION_PROMPT_DEFAULT}
+          busy={busy}
+          tt={tt}
+          validate={(draft) => {
+            if (draft.trim() === '') return tt('settings.agents.invalidEmpty')
+            if (draft.length > AGENT_PROMPT_MAX_CHARS) {
+              return tt('settings.agents.invalidTooLong', { max: AGENT_PROMPT_MAX_CHARS })
+            }
+            return undefined
+          }}
+          onChange={(value) => props.onChange({ agents: { delegationPrompt: value } })}
+        />
       </section>
 
       <section className="dsm-settingsSection">

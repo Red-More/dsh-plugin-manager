@@ -588,6 +588,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
         workspaceOf: workspaceOfAgent,
         fallbackWorkspace: defaultWorkspace,
         maxChars: config.agentsPromptMaxChars,
+        template: () => settingsStore.get().agents.catalogPrompt,
         warn,
         ...(config.delegateMaxDepth === undefined ? {} : { maxDepth: config.delegateMaxDepth }),
       }),
@@ -626,6 +627,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
               subagents,
               workspaceFor: (exec) => (exec.agent === undefined ? null : workspaceOfSession(exec.agent.session)),
               fallbackWorkspace: defaultWorkspace,
+              injectionPrompt: () => settingsStore.get().agents.delegationPrompt,
               ...(config.subagentProvider === undefined ? {} : { providerName: config.subagentProvider }),
               ...(config.delegateMaxDepth === undefined ? {} : { maxDepth: config.delegateMaxDepth }),
             })

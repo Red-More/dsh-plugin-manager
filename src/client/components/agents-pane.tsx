@@ -486,12 +486,11 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
         </div>
       </div>
 
-      <p className="dsm-stats">
-        {tt('agents.stats.line', { total: stats.total, enabled: stats.enabled, disabled: stats.disabled })}
-      </p>
-
-      <div className="dsm-banner" data-tone="info">
-        {tt('agents.intro')}
+      <div className="dsm-agentOverview">
+        <p className="dsm-stats">
+          {tt('agents.stats.line', { total: stats.total, enabled: stats.enabled, disabled: stats.disabled })}
+        </p>
+        <AgentInfoTip tt={tt} />
       </div>
       {payload !== undefined && !payload.delegationReady ? (
         <div className="dsm-banner" data-tone="warn">
@@ -536,12 +535,6 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
         scopeFilters={AGENT_SCOPE_FILTERS}
       />
       {listArea}
-
-      <div className="dsm-agentNotes">
-        <p>{tt('agents.disclaimer.tools')}</p>
-        <p>{tt('agents.disclaimer.notSystem')}</p>
-        <p>{tt('agents.disclaimer.mcp')}</p>
-      </div>
 
       {dialog.kind === 'preview' ? (
         <Dialog
@@ -606,6 +599,36 @@ export function AgentsPane(props: AgentsPaneProps): ReactNode {
         />
       ) : null}
     </>
+  )
+}
+
+/**
+ * The overview's on-demand runtime notes.
+ *
+ * The four explanatory sentences used to occupy a banner at the top and a
+ * paragraph block at the bottom of every visit. They remain reachable from
+ * one icon beside the counts — via hover, keyboard focus or a click — and are
+ * repeated in the settings dialog, so the main view stays about the cards.
+ */
+function AgentInfoTip({ tt }: { readonly tt: Translate }): ReactNode {
+  const notes = [
+    tt('agents.intro'),
+    tt('agents.disclaimer.tools'),
+    tt('agents.disclaimer.notSystem'),
+    tt('agents.disclaimer.mcp'),
+  ]
+  const label = tt('agents.infoLabel')
+  return (
+    <span className="dsm-infoTip">
+      <button type="button" className="dsm-infoBtn" aria-label={label} title={label}>
+        i
+      </button>
+      <span className="dsm-infoPop" role="tooltip">
+        {notes.map((note, index) => (
+          <span key={`${index}:${note}`} className="dsm-infoLine">{note}</span>
+        ))}
+      </span>
+    </span>
   )
 }
 
