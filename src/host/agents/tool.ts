@@ -19,6 +19,7 @@
  */
 
 import { DELEGATE_TOOL_NAME, isAgentName } from '../../shared/agent-constants.js'
+import { renderAgentDelegationPrompt } from '../../shared/agent-prompts.js'
 import type { AgentCard, AgentModelRoute } from '../../shared/agent-types.js'
 
 /** A content block as the subagent seam accepts it. */
@@ -131,6 +132,13 @@ export interface DelegateDeps {
   readonly providerName?: string
   /** Absolute delegation cap; omitted means the host setting decides. */
   readonly maxDepth?: number
+  /**
+   * The delegation prompt template, read from settings at call time.
+   *
+   * A getter instead of a string because the settings dialog can change it
+   * while the tool stays registered. Omitted means the built-in default.
+   */
+  readonly injectionPrompt?: (() => string) | undefined
   /** Wrap the finished definition; tests use this, production does not. */
   readonly define?: (definition: ToolDefinitionFace) => unknown
 }
@@ -167,7 +175,9 @@ function readArgs(raw: unknown): DelegateArgs {
 /**
  * Render the role guidance that precedes the body in the child's prompt.
  *
- * The three fixed sentences each earn their place:
+ * The default template is editable in settings; this function only supplies
+ * the deterministic values behind its placeholders. The default template's
+ * three fixed sentences each earn their place:
  *
  * - the child shares the parent's tool surface, so saying so stops it inventing
  *   restrictions the harness does not impose;
@@ -179,41 +189,16 @@ function readArgs(raw: unknown): DelegateArgs {
  * @param card - the card being delegated to.
  * @param body - the card's prompt body, verbatim.
  * @param canDelegate - whether the child may itself delegate to team members.
+ * @param template - the configured template, or the built-in default.
  * @returns the first prompt block's text.
  */
-export function renderRoleGuidance(card: AgentCard, body: string, canDelegate: boolean): string {
-  const lines = [
-    `你现在扮演预置子智能体角色「${card.name}」。`,
-    '你拥有与主会话相同的工具集；按角色职责使用它们。',
-    '你不能向用户直接提问——把需要澄清的点写进最终回答。',
-  ]
-
-  if (card.team) {
-    const members = card.members.length === 0 ? '（未声明成员）' : card.members.join('、')
-    lines.push(
-      canDelegate
-        ? `这是一个团队角色，成员：${members}。你可以用 \`${DELEGATE_TOOL_NAME}\` 把工作分派给成员。`
-        : `这是一个团队角色，成员：${members}。但当前委派深度已到上限，无法再分派成员——`
-          + '请自己完成全部工作，并在结论里说明本应由谁承担。',
-    )
-  }
-
-  lines.push(
-    '',
-    '---',
-    card.description,
-    ...(card.whenToUse === null ? [] : ['', `适用场景：${card.whenToUse}`]),
-    '',
-    body,
-    '---',
-    '',
-    '以上是本角色的职责说明。下面是被分配的任务。',
-    '',
-    '结束时请用不超过 300 字给出：结论 / 关键证据 / 未完成项。',
-    '主会话只会看到这段文字，看不到你的工具输出和推理过程。',
-  )
-
-  return lines.join('\n')
+export function renderRoleGuidance(
+  card: AgentCard,
+  body: string,
+  canDelegate: boolean,
+  template?: string,
+): string {
+  return renderAgentDelegationPrompt(card, body, canDelegate, template)
 }
 
 /** Whether an error is the manager's duplicate-name refusal. */
@@ -290,7 +275,10 @@ export function createDelegateTool(deps: DelegateDeps): unknown {
       const canDelegate = deps.maxDepth === undefined || childDepth < deps.maxDepth
 
       const prompt: PromptBlock[] = [
-        { type: 'text', text: renderRoleGuidance(card, body, canDelegate) },
+        {
+          type: 'text',
+          text: renderRoleGuidance(card, body, canDelegate, deps.injectionPrompt?.()),
+        },
         { type: 'text', text: `# 任务\n\n${task}` },
       ]
 

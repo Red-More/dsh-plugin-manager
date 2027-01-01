@@ -20,6 +20,7 @@ export {
   AGENT_CATALOG_CONTEXT_ORDER,
   registerAgentCatalogContext,
   renderCatalog,
+  usableAgentCards,
   type CatalogContextDeps,
   type CatalogRenderOptions,
   type PromptAssemblyContext,

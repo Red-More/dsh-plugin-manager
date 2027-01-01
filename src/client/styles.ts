@@ -243,6 +243,8 @@ export const CSS = `
 /* form controls */
 .dsm-field{display:flex;flex-direction:column;gap:5px}
 .dsm-label{font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dsm-promptHead{display:flex;align-items:center;gap:8px}
+.dsm-promptArea{min-height:140px}
 .dsm-settingsSection{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .dsm-settingsSection:last-of-type{border-bottom:0;padding-bottom:0}
 .dsm-settingsTitle{margin:0;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}
@@ -540,8 +542,15 @@ export const CSS = `
 /* agent pane */
 .dsm-agentPane{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding-right:2px}
 .dsm-agentToolbar{flex:none;display:flex;align-items:center;gap:8px}
-.dsm-agentNotes{flex:none;display:flex;flex-direction:column;gap:3px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.6}
-.dsm-agentNotes p{margin:0}
+.dsm-agentOverview{flex:none;display:flex;align-items:center;gap:8px;min-width:0}
+/* On-demand runtime notes: the icon is the only persistent affordance, and the
+   bubble opens on hover or keyboard focus without shifting the list. */
+.dsm-infoTip{position:relative;display:inline-flex;flex:none}
+.dsm-infoBtn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border-radius:50%;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;line-height:1;cursor:help}
+.dsm-infoBtn:hover,.dsm-infoBtn:focus-visible{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-secondary);outline:none}
+.dsm-infoPop{display:none;position:absolute;left:0;top:24px;z-index:30;width:min(360px,72vw);padding:9px 11px;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-base);box-shadow:0 6px 20px rgba(0,0,0,.14);color:var(--dsw-alias-label-secondary);font-size:11.5px;line-height:1.6}
+.dsm-infoTip:hover .dsm-infoPop,.dsm-infoTip:focus-within .dsm-infoPop{display:flex;flex-direction:column;gap:4px}
+.dsm-infoLine{display:block}
 .dsm-pre{max-height:46vh;overflow:auto;margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
 .dsm-agentWarnings{display:flex;flex-direction:column;gap:3px;min-width:0}
 

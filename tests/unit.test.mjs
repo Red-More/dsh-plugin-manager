@@ -755,6 +755,73 @@ test('the preview layering round-trips and repairs itself', async () => {
   assert.equal(sanitizeSettings({ preview: { layering: 'overlay' } }).preview.layering, 'overlay')
 })
 
+test('agent injection prompts round-trip, validate and repair field by field', async () => {
+  const { SettingsStore } = await import('../src/host/store/settings-store.js')
+  const { DEFAULT_SETTINGS, mergeSettings, parseSettingsPatch, sanitizeSettings } = await import('../src/shared/settings.js')
+  const {
+    AGENT_CATALOG_PROMPT_DEFAULT,
+    AGENT_CATALOG_PROMPT_PLACEHOLDER,
+    AGENT_DELEGATION_PROMPT_DEFAULT,
+    AGENT_PROMPT_MAX_CHARS,
+  } = await import('../src/shared/agent-prompts.js')
+
+  assert.deepEqual(DEFAULT_SETTINGS.agents, {
+    catalogPrompt: AGENT_CATALOG_PROMPT_DEFAULT,
+    delegationPrompt: AGENT_DELEGATION_PROMPT_DEFAULT,
+  })
+
+  const accepted = parseSettingsPatch({
+    agents: {
+      catalogPrompt: `CUSTOM\n${AGENT_CATALOG_PROMPT_PLACEHOLDER}`,
+      delegationPrompt: 'DO {{name}} {{body}}',
+    },
+  })
+  assert.equal(accepted.ok, true)
+  const merged = mergeSettings(DEFAULT_SETTINGS, accepted.patch)
+  assert.equal(merged.agents.catalogPrompt, `CUSTOM\n${AGENT_CATALOG_PROMPT_PLACEHOLDER}`)
+  assert.equal(merged.agents.delegationPrompt, 'DO {{name}} {{body}}')
+
+  // A single-field patch leaves the sibling template alone.
+  const one = mergeSettings(DEFAULT_SETTINGS, { agents: { delegationPrompt: 'ONLY DELEGATION' } })
+  assert.equal(one.agents.catalogPrompt, AGENT_CATALOG_PROMPT_DEFAULT)
+  assert.equal(one.agents.delegationPrompt, 'ONLY DELEGATION')
+
+  for (const body of [
+    { agents: [] },
+    { agents: 'nope' },
+    { agents: { catalogPrompt: '' } },
+    { agents: { catalogPrompt: '   ' } },
+    { agents: { catalogPrompt: 'missing placeholder' } },
+    { agents: { catalogPrompt: 1 } },
+    { agents: { delegationPrompt: '' } },
+    { agents: { delegationPrompt: 1 } },
+    { agents: { delegationPrompt: 'x'.repeat(AGENT_PROMPT_MAX_CHARS + 1) } },
+  ]) {
+    const result = parseSettingsPatch(body)
+    assert.equal(result.ok, false, JSON.stringify(body))
+    assert.equal(typeof result.error, 'string')
+  }
+
+  // The load path repairs each field independently: a catalog template that
+  // lost its placeholder falls back while a usable delegation template stays.
+  assert.deepEqual(sanitizeSettings({}).agents, DEFAULT_SETTINGS.agents)
+  const repaired = sanitizeSettings({
+    agents: { catalogPrompt: 'lost placeholder', delegationPrompt: 'KEEP ME' },
+  })
+  assert.equal(repaired.agents.catalogPrompt, AGENT_CATALOG_PROMPT_DEFAULT)
+  assert.equal(repaired.agents.delegationPrompt, 'KEEP ME')
+  assert.equal(
+    sanitizeSettings({ agents: { catalogPrompt: `KEEP\n${AGENT_CATALOG_PROMPT_PLACEHOLDER}` } }).agents.catalogPrompt,
+    `KEEP\n${AGENT_CATALOG_PROMPT_PLACEHOLDER}`,
+  )
+
+  const store = new SettingsStore({ filePath: null })
+  await store.load()
+  const saved = await store.update({ agents: { delegationPrompt: 'PERSISTED' } })
+  assert.equal(saved.agents.delegationPrompt, 'PERSISTED')
+  assert.equal(saved.agents.catalogPrompt, AGENT_CATALOG_PROMPT_DEFAULT)
+})
+
 test('the starting workspace follows the configured rule', async () => {
   const { chooseDefaultWorkspace } = await import('../src/host/workspace-choice.js')
   const nodePath = await import('node:path')
@@ -843,6 +910,17 @@ test('the settings route reads and writes preferences', async () => {
   assert.equal(written.body.workspaceRule, 'latest-session')
   // The write reached the in-memory store the next request will read.
   assert.equal(settingsStore.get().workspaceRule, 'latest-session')
+
+  // Agent prompt templates travel through the same settings route; the
+  // sibling template is untouched and a catalog template without its list
+  // placeholder is refused with a reason.
+  const promptWrite = await call('POST', { agents: { delegationPrompt: 'CUSTOM {{body}}' } })
+  assert.equal(promptWrite.status, 200)
+  assert.equal(promptWrite.body.agents.delegationPrompt, 'CUSTOM {{body}}')
+  assert.equal(typeof promptWrite.body.agents.catalogPrompt, 'string')
+  const refusedPrompt = await call('POST', { agents: { catalogPrompt: 'no placeholder' } })
+  assert.equal(refusedPrompt.status, 400)
+  assert.ok(String(refusedPrompt.body.error).includes('{{agents}}'))
 
   const refused = await call('POST', { retention: { days: 0 } })
   assert.equal(refused.status, 400)

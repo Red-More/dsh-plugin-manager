@@ -1097,7 +1097,7 @@ test('an agent card shows its routing metadata and does not fetch a body', () =>
   assert.match(html, /dsm-splitMain/)
 })
 
-test('the agent pane states the three limits up front', () => {
+test('the agent pane moves runtime notes into an on-demand overview tip', () => {
   const seen = []
   const api = {
     agents: async () => {
@@ -1109,14 +1109,44 @@ test('the agent pane states the three limits up front', () => {
   const html = renderToStaticMarkup(
     createElement(AgentsPane, { api, tt: tt2, workspace: '/work/app', revision: 0 }),
   )
+  // The overview keeps one icon; the notes live in its tooltip rather than in
+  // a top banner and a bottom paragraph block.
+  assert.match(html, /dsm-agentOverview/)
+  assert.match(html, /dsm-infoTip/)
+  assert.match(html, /role="tooltip"/)
   assert.match(html, /只在这个角色被委派时注入/)
   assert.match(html, /不会被强制执行/)
   assert.match(html, /不是系统提示词/)
+  assert.equal(html.includes('dsm-agentNotes'), false)
+})
+
+test('the settings form exposes the agent runtime notes and editable prompts', () => {
+  const html = renderToStaticMarkup(
+    createElement(SettingsForm, {
+      settings: DEFAULT_SETTINGS,
+      busy: false,
+      error: undefined,
+      tt,
+      onChange: () => {},
+    }),
+  )
+  assert.match(html, /data-agent-settings="true"/)
+  assert.match(html, /运行时行为/)
+  assert.match(html, /上下文注入提示词/)
+  assert.match(html, /委派提示词/)
+  assert.match(html, /\{\{agents\}\}/)
+  assert.match(html, /恢复默认/)
+  // The three limits are still documented where a user configures agents.
+  assert.match(html, /不会被强制执行/)
+  assert.match(html, /不是系统提示词/)
+  assert.match(html, /子智能体使用当前全部 MCP Server/)
 })
 
 test('the agent stylesheet is carried in the panel CSS', () => {
   assert.match(CSS, /\.dsm-agentPane\{/)
-  assert.match(CSS, /\.dsm-agentNotes\{/)
+  assert.match(CSS, /\.dsm-agentOverview\{/)
+  assert.match(CSS, /\.dsm-infoTip\{/)
+  assert.match(CSS, /\.dsm-infoPop\{/)
 })
 
 test('agent card actions use the unified split control and more trigger', () => {

@@ -515,11 +515,26 @@ It works differently from the "generate a preset" approach on purpose:
 - **The same page structure as the other two tabs**: the same header (refresh /
   settings / add), stats line, search, scope and status filters, collapsible
   groups, card split button and more menu (preview / edit or copy / delete).
+- **Explanations on demand**: the runtime description and the three limits
+  below no longer occupy the main view. They live in an info icon beside the
+  counts (hover, keyboard focus or click) and in full in the settings dialog's
+  **Subagents** section.
 
-Three limits are shown at the bottom of the panel: `tools` / `disallowedTools`
-are recorded and **not enforced**; the body is the first instruction and **not a
-system prompt**; `mcpServers` is recorded only. A team card (`team: true` plus
-`members:`) hands the orchestrator member **names** only.
+The three limits live in settings and the overview info icon: `tools` /
+`disallowedTools` are recorded and **not enforced**; the body is the first
+instruction and **not a system prompt**; `mcpServers` is recorded only. A team
+card (`team: true` plus `members:`) hands the orchestrator member **names** only.
+
+**Context injection is editable in settings**: the Subagents section offers two
+editable prompts, each with its own **Restore default** button. The **context
+injection prompt** frames the available-subagent catalog injected into the main
+session (it must keep the `{{agents}}` placeholder, replaced by the enabled
+roles); the **delegation prompt** is the first instruction injected into a
+child when a role is delegated, accepting `{{name}}`, `{{description}}`,
+`{{whenToUse}}`, `{{body}}`, `{{team}}` and `{{members}}`. **When a session has
+no enabled preset subagent, no catalog context is injected at all** (no empty
+reminder), and a custom prompt cannot leak into that session either. Changes
+take effect on the next model assembly.
 
 The local `workspace` parameter accepts any absolute path (same as the skill
 module) and is protected only by the loopback/same-origin fence, not restricted
