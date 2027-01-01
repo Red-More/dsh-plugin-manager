@@ -176,6 +176,7 @@ export function SkillCard(props: SkillCardProps): ReactNode {
         data-shadowed={shadowed ? 'true' : undefined}
         data-enabled={skill.effectiveEnabled ? 'true' : undefined}
         data-state={skill.orphaned ? 'warn' : skill.effectiveEnabled ? 'enabled' : 'disabled'}
+        data-tone={skill.orphaned ? 'warn' : undefined}
         data-open={open ? 'true' : undefined}
         data-pressed={pressed ? 'true' : undefined}
         tabIndex={onPreview === undefined ? undefined : 0}

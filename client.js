@@ -9583,6 +9583,7 @@ function SkillCard(props) {
         "data-shadowed": shadowed ? "true" : void 0,
         "data-enabled": skill.effectiveEnabled ? "true" : void 0,
         "data-state": skill.orphaned ? "warn" : skill.effectiveEnabled ? "enabled" : "disabled",
+        "data-tone": skill.orphaned ? "warn" : void 0,
         "data-open": open ? "true" : void 0,
         "data-pressed": pressed ? "true" : void 0,
         tabIndex: onPreview === void 0 ? void 0 : 0,

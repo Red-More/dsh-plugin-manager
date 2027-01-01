@@ -871,10 +871,19 @@ test('skill cards expose state layers and non-colour signals', () => {
   assert.equal(off.includes('fill-opacity'), false)
   // The state wording is unchanged.
   assert.ok(off.includes('全局禁用'))
+
+  const orphan = renderToStaticMarkup(
+    createElement(SkillCard, cardProps({ orphaned: true, effectiveEnabled: false })),
+  )
+  assert.ok(orphan.includes('data-state="warn"'))
+  // The warning layer is addressed by `data-tone`, like the sibling cards, so
+  // the orphaned row receives the warning edge, border and title colour.
+  assert.match(orphan, /class="dsm-card dsm-skillCard"[^>]*data-tone="warn"/)
 })
 
 test('the skill card stylesheet layers states and keeps motion short', () => {
   assert.match(CSS, /\.dsm-skillCard\[data-enabled="true"\]\{/)
+  assert.match(CSS, /\.dsm-skillCard\[data-tone="warn"\]\{/)
   assert.match(CSS, /\.dsm-skillCard\[data-state="disabled"\] \.dsm-tile\{/)
   assert.match(CSS, /\.dsm-skillCard\[data-state="disabled"\] \.dsm-name\{/)
   assert.match(CSS, /\.dsm-skillCard::before\{[^}]*width:3px/)
