@@ -20,10 +20,7 @@ import type { RulesApi } from '../rules-api.js'
 import {
   RULE_MODE_FILTERS,
   RULE_SCOPE_FILTERS,
-  budgetRatio,
-  budgetTone,
   filterRules,
-  formatRuleBytes,
   groupRules,
   ruleScopeOf,
   ruleStatsOf,
@@ -38,6 +35,7 @@ import { RestoreDialog } from './restore-dialog.js'
 import { RuleDetailDialog } from './rule-detail.js'
 import { RuleDeleteDialog, RuleFormDialog } from './rule-form-dialog.js'
 import { RuleGroupSection } from './rule-group.js'
+import { RuleInfoTip } from './rule-info.js'
 
 /** Props for {@link RulesPane}. */
 export interface RulesPaneProps {
@@ -321,8 +319,10 @@ export function RulesPane(props: RulesPaneProps): ReactNode {
   }, [])
 
   const filtered = query !== '' || scope !== 'all' || status !== 'all' || mode !== 'all'
-  const budget = payload?.budgetBytes ?? 0
-  const used = payload?.totalBytes ?? 0
+  const budget =
+    payload === undefined
+      ? undefined
+      : { totalBytes: payload.totalBytes, budgetBytes: payload.budgetBytes }
 
   let listArea: ReactNode
   if (error !== undefined && payload === undefined) {
@@ -399,7 +399,10 @@ export function RulesPane(props: RulesPaneProps): ReactNode {
   return (
     <>
       <div className="dsm-titleRow">
-        <h2 className="dsm-title">{tt('rules.title')}</h2>
+        <div className="dsm-titleGroup">
+          <h2 className="dsm-title">{tt('rules.title')}</h2>
+          <RuleInfoTip tt={tt} budget={budget} />
+        </div>
         <span className="dsm-spacer" />
         <div className="dsm-actions">
           <button
@@ -447,20 +450,6 @@ export function RulesPane(props: RulesPaneProps): ReactNode {
         })}
       </p>
 
-      {payload === undefined ? null : (
-        <div className="dsm-ruleBudget" data-tone={budgetTone(used, budget)} title={tt('rules.budgetHint')}>
-          <p className="dsm-hint">
-            {tt('rules.budget', { used: formatRuleBytes(used), budget: formatRuleBytes(budget) })}
-          </p>
-          <div className="dsm-ruleBudgetBar" aria-hidden="true">
-            <div className="dsm-ruleBudgetFill" style={{ width: `${Math.round(budgetRatio(used, budget) * 100)}%` }} />
-          </div>
-        </div>
-      )}
-
-      <div className="dsm-banner" data-tone="info">
-        {tt('rules.intro')}
-      </div>
       {payload !== undefined && !payload.injectionReady ? (
         <div className="dsm-banner" data-tone="warn">
           {tt('rules.injectionOff', { notes: payload.injectionNotes.join('；') })}
@@ -530,12 +519,6 @@ export function RulesPane(props: RulesPaneProps): ReactNode {
       </div>
 
       {listArea}
-
-      <div className="dsm-agentNotes">
-        <p>{tt('rules.disclaimer.scope')}</p>
-        <p>{tt('rules.disclaimer.mention')}</p>
-        <p>{tt('rules.disclaimer.notSystem')}</p>
-      </div>
 
       {dialog.kind === 'preview' ? (
         <Dialog title={dialog.row.name} wide onClose={close}>
