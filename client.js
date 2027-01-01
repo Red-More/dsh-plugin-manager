@@ -6022,16 +6022,30 @@ var useMeasureEffect2 = typeof document === "undefined" ? import_react15.useEffe
 var GAP2 = 8;
 var MARGIN2 = 8;
 var LEAVE_DELAY = 120;
+function clamp(value, min, max) {
+  if (max < min) return min;
+  return Math.min(Math.max(value, min), max);
+}
+function placeInfoTip(trigger, panel, viewport) {
+  const below = trigger.bottom + GAP2;
+  const fitsBelow = below + panel.height <= viewport.height - MARGIN2;
+  const rawTop = fitsBelow ? below : trigger.top - panel.height - GAP2;
+  return {
+    top: clamp(rawTop, MARGIN2, viewport.height - panel.height - MARGIN2),
+    left: clamp(trigger.left, MARGIN2, viewport.width - panel.width - MARGIN2)
+  };
+}
 function InfoTip({ label, children, tone, className }) {
   const [hovered, setHovered] = (0, import_react15.useState)(false);
   const [focused, setFocused] = (0, import_react15.useState)(false);
+  const [dismissed, setDismissed] = (0, import_react15.useState)(false);
   const [placement, setPlacement] = (0, import_react15.useState)(void 0);
   const triggerRef = (0, import_react15.useRef)(null);
   const panelRef = (0, import_react15.useRef)(null);
   const wrapRef = (0, import_react15.useRef)(null);
   const leaveTimer = (0, import_react15.useRef)(null);
   const panelId = (0, import_react15.useId)();
-  const open = hovered || focused;
+  const open = (hovered || focused) && !dismissed;
   const cancelLeave = () => {
     if (leaveTimer.current === null) return;
     clearTimeout(leaveTimer.current);
@@ -6039,6 +6053,7 @@ function InfoTip({ label, children, tone, className }) {
   };
   const enter = () => {
     cancelLeave();
+    setDismissed(false);
     setHovered(true);
   };
   const leave = () => {
@@ -6052,22 +6067,35 @@ function InfoTip({ label, children, tone, className }) {
   useMeasureEffect2(() => {
     if (!open) {
       setPlacement(void 0);
-      return;
+      return void 0;
     }
-    const panel = panelRef.current;
-    const trigger = triggerRef.current;
-    if (panel === null || trigger === null || typeof window === "undefined") return;
-    const rect = trigger.getBoundingClientRect();
-    const height = panel.offsetHeight;
-    const width = panel.offsetWidth;
-    const below = rect.bottom + GAP2;
-    const fitsBelow = below + height <= window.innerHeight - MARGIN2;
-    const top = fitsBelow ? below : Math.max(MARGIN2, rect.top - height - GAP2);
-    const left = Math.min(
-      Math.max(MARGIN2, rect.left),
-      Math.max(MARGIN2, window.innerWidth - width - MARGIN2)
-    );
-    setPlacement({ top, left });
+    if (typeof window === "undefined") return void 0;
+    const measure = () => {
+      const panel = panelRef.current;
+      const trigger = triggerRef.current;
+      if (panel === null || trigger === null) return;
+      const rect = trigger.getBoundingClientRect();
+      setPlacement(
+        placeInfoTip(
+          { top: rect.top, left: rect.left, bottom: rect.bottom },
+          { width: panel.offsetWidth, height: panel.offsetHeight },
+          { width: window.innerWidth, height: window.innerHeight }
+        )
+      );
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    let observer;
+    if (typeof ResizeObserver !== "undefined" && panelRef.current !== null) {
+      observer = new ResizeObserver(measure);
+      observer.observe(panelRef.current);
+    }
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+      observer?.disconnect();
+    };
   }, [open]);
   (0, import_react15.useEffect)(() => {
     if (!open) return void 0;
@@ -6077,18 +6105,18 @@ function InfoTip({ label, children, tone, className }) {
       if (wrapRef.current?.contains(target) === true) return;
       setHovered(false);
       setFocused(false);
+      setDismissed(false);
       triggerRef.current?.blur();
     };
     const onKey = (event) => {
       if (event.key !== "Escape") return;
       setHovered(false);
-      setFocused(false);
-      triggerRef.current?.blur();
+      setDismissed(true);
     };
-    document.addEventListener("mousedown", onDown, true);
+    document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onDown, true);
+      document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
@@ -6096,6 +6124,7 @@ function InfoTip({ label, children, tone, className }) {
     const next = event.relatedTarget;
     if (next instanceof Node && wrapRef.current?.contains(next) === true) return;
     setFocused(false);
+    setDismissed(false);
   };
   return /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)(
     "span",
@@ -6105,7 +6134,10 @@ function InfoTip({ label, children, tone, className }) {
       "data-tone": tone === void 0 || tone === "ok" ? void 0 : tone,
       onMouseEnter: enter,
       onMouseLeave: leave,
-      onFocus: () => setFocused(true),
+      onFocus: () => {
+        setDismissed(false);
+        setFocused(true);
+      },
       onBlur,
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
@@ -6115,9 +6147,11 @@ function InfoTip({ label, children, tone, className }) {
             type: "button",
             className: "dsm-iconBtn dsm-infoTipTrigger",
             "aria-label": label,
-            "aria-expanded": open,
             "aria-describedby": open ? panelId : void 0,
-            onClick: () => triggerRef.current?.focus(),
+            onClick: () => {
+              setDismissed(false);
+              triggerRef.current?.focus();
+            },
             children: /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(InfoGlyph, {})
           }
         ),
@@ -6128,7 +6162,6 @@ function InfoTip({ label, children, tone, className }) {
             id: panelId,
             className: "dsm-infoTipPanel",
             role: "tooltip",
-            "aria-label": label,
             style: {
               top: placement?.top ?? 0,
               left: placement?.left ?? 0,

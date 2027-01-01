@@ -31,6 +31,7 @@ import {
 import { RuleRowCard } from '../src/client/components/rule-card.js'
 import { RulesPane } from '../src/client/components/rules-pane.js'
 import { RuleInfoTip } from '../src/client/components/rule-info.js'
+import { InfoTip, placeInfoTip } from '../src/client/components/info-tip.js'
 import { ruleRowActions } from '../src/client/rules-view.js'
 import { WorkspaceDisableNotice } from '../src/client/components/notice-dialog.js'
 import { RestoreBanner } from '../src/client/components/restore-banner.js'
@@ -56,7 +57,8 @@ function textOf(node) {
 
 /**
  * Run a test body with the minimal browser surface TestRenderer and InfoTip
- * need (effects add document listeners while a hover card is open).
+ * need (effects add document and window listeners while a hover card is open),
+ * and expose a `fire(target, type, event)` helper that drives them.
  */
 async function withDom(run) {
   const previous = {
@@ -65,13 +67,56 @@ async function withDom(run) {
     Node: globalThis.Node,
     actEnvironment: globalThis.IS_REACT_ACT_ENVIRONMENT,
   }
-  const target = { addEventListener() {}, removeEventListener() {} }
+  const registry = new Map()
+  const add = (target, type, handler) => {
+    let types = registry.get(target)
+    if (types === undefined) {
+      types = new Map()
+      registry.set(target, types)
+    }
+    let handlers = types.get(type)
+    if (handlers === undefined) {
+      handlers = new Set()
+      types.set(type, handlers)
+    }
+    handlers.add(handler)
+  }
+  const remove = (target, type, handler) => {
+    registry.get(target)?.get(type)?.delete(handler)
+  }
+  const documentStub = {
+    visibilityState: 'visible',
+    documentElement: { lang: 'zh-CN' },
+    addEventListener(type, handler) {
+      add(documentStub, type, handler)
+    },
+    removeEventListener(type, handler) {
+      remove(documentStub, type, handler)
+    },
+  }
+  const windowStub = {
+    innerHeight: 800,
+    innerWidth: 1200,
+    addEventListener(type, handler) {
+      add(windowStub, type, handler)
+    },
+    removeEventListener(type, handler) {
+      remove(windowStub, type, handler)
+    },
+  }
   globalThis.Node = class FakeNode {}
-  globalThis.document = { ...target, visibilityState: 'visible', documentElement: { lang: 'zh-CN' } }
-  globalThis.window = { ...target, innerHeight: 800, innerWidth: 1200 }
+  globalThis.document = documentStub
+  globalThis.window = windowStub
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  /** Fire every listener registered on `target` for `type`; false when none. */
+  const fire = (target, type, event) => {
+    const handlers = registry.get(target)?.get(type)
+    if (handlers === undefined) return false
+    for (const handler of [...handlers]) handler(event)
+    return true
+  }
   try {
-    await run()
+    await run({ document: documentStub, window: windowStub, fire })
   } finally {
     for (const [key, value] of [
       ['document', previous.document],
@@ -1572,6 +1617,112 @@ test('the info icon carries the budget tone when the ceiling is near or exceeded
     createElement(RuleInfoTip, { tt, budget: { totalBytes: 40000, budgetBytes: 32768 } }),
   )
   assert.ok(over.includes('data-tone="error"'))
+})
+
+test('the info card flips above the trigger and clamps inside the viewport', () => {
+  const viewport = { width: 1200, height: 800 }
+  const panel = { width: 380, height: 240 }
+  // Room below: opens under the trigger, lined up with its left edge.
+  assert.deepEqual(placeInfoTip({ top: 100, left: 40, bottom: 126 }, panel, viewport), {
+    top: 134,
+    left: 40,
+  })
+  // No room below: flips above, keeping the gap.
+  assert.deepEqual(placeInfoTip({ top: 600, left: 40, bottom: 626 }, panel, viewport), {
+    top: 352,
+    left: 40,
+  })
+  // Near the right edge: pulled left so the card stays inside the window.
+  assert.deepEqual(placeInfoTip({ top: 100, left: 1100, bottom: 126 }, panel, viewport), {
+    top: 134,
+    left: 812,
+  })
+  // A trigger scrolled off the top still yields an on-screen card.
+  assert.deepEqual(placeInfoTip({ top: -300, left: 40, bottom: -274 }, panel, viewport), {
+    top: 8,
+    left: 40,
+  })
+  // A card taller than the viewport starts at the top margin instead of
+  // sliding off it.
+  assert.deepEqual(
+    placeInfoTip({ top: 100, left: 40, bottom: 126 }, { width: 380, height: 900 }, viewport),
+    { top: 8, left: 40 },
+  )
+})
+
+test('the info card opens on focus, closes on Escape without losing focus and reopens on click', async () => {
+  await withDom(async ({ document, fire }) => {
+    const calls = { blur: 0 }
+    let renderer
+    await TestRenderer.act(async () => {
+      renderer = TestRenderer.create(createElement(InfoTip, { label: '规则说明' }, '卡片正文'), {
+        createNodeMock: (element) => {
+          if (element.props?.className === 'dsm-iconBtn dsm-infoTipTrigger') {
+            return {
+              getBoundingClientRect: () => ({ top: 100, left: 40, bottom: 126, right: 66, width: 26, height: 26 }),
+              focus() {},
+              blur() {
+                calls.blur += 1
+              },
+            }
+          }
+          if (element.props?.className === 'dsm-infoTipPanel') {
+            return { offsetWidth: 380, offsetHeight: 200 }
+          }
+          return null
+        },
+      })
+    })
+    const wrap = () =>
+      renderer.root.find(
+        (node) =>
+          node.type === 'span' &&
+          typeof node.props.className === 'string' &&
+          node.props.className.includes('dsm-infoTip'),
+      )
+    const panels = () =>
+      renderer.root.findAll((node) => node.type === 'div' && node.props.role === 'tooltip')
+    const button = () => renderer.root.findByType('button')
+
+    assert.equal(panels().length, 0)
+
+    // Focus (keyboard Tab or a tap) opens the card, placed under the trigger.
+    // The trigger describes itself with the card's text: the panel carries no
+    // aria-label that would replace that text for screen readers.
+    await TestRenderer.act(async () => {
+      wrap().props.onFocus()
+    })
+    assert.equal(panels().length, 1)
+    assert.equal(panels()[0].props['aria-label'], undefined)
+    assert.equal(panels()[0].props.id, button().props['aria-describedby'])
+    assert.equal(panels()[0].props.style.visibility, 'visible')
+    assert.equal(panels()[0].props.style.top, 134)
+    assert.equal(panels()[0].props.style.left, 40)
+
+    // Escape closes the card but leaves focus on the trigger (no blur), so
+    // keyboard users keep their place in the tab order.
+    await TestRenderer.act(async () => {
+      assert.equal(fire(document, 'keydown', { key: 'Escape' }), true)
+    })
+    assert.equal(panels().length, 0)
+    assert.equal(calls.blur, 0)
+
+    // A click (or Enter/Space, which click the focused button) reopens it.
+    await TestRenderer.act(async () => {
+      button().props.onClick()
+    })
+    assert.equal(panels().length, 1)
+
+    // Pressing anywhere else closes the card and drops focus from the trigger.
+    await TestRenderer.act(async () => {
+      assert.equal(fire(document, 'pointerdown', { target: new globalThis.Node() }), true)
+    })
+    assert.equal(panels().length, 0)
+    assert.equal(calls.blur, 1)
+    await TestRenderer.act(async () => {
+      renderer.unmount()
+    })
+  })
 })
 
 test('a first visit starts on all sources so global skills are visible', () => {
