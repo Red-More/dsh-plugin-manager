@@ -215,21 +215,21 @@ function createApi() {
 
 // src/client/components/icons.tsx
 var import_jsx_runtime = require("react/jsx-runtime");
-function SkillGlyph({ size = 10 }) {
+function SkillGlyph({ size = 10, filled = false }) {
   return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(
     "svg",
     {
       width: size,
       height: size,
       viewBox: "0 0 16 16",
-      fill: "none",
+      fill: filled ? "currentColor" : "none",
       stroke: "currentColor",
       strokeWidth: "1.4",
       strokeLinecap: "round",
       strokeLinejoin: "round",
       "aria-hidden": "true",
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M4 2.6h4.6l3.4 3.4v7.4H4z" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M4 2.6h4.6l3.4 3.4v7.4H4z", fillOpacity: filled ? 0.32 : void 0 }),
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M8.6 2.6v3.4H12" })
       ]
     }
@@ -827,7 +827,7 @@ var zh = {
   "detail.layering.squeezeHint": "\u9884\u89C8\u4E0E\u5217\u8868\u5E76\u6392\uFF0C\u5404\u5360\u4E00\u90E8\u5206\u5DE5\u4F5C\u533A\u5BBD\u5EA6",
   "detail.layering.overlay": "\u906E\u76D6",
   "detail.layering.overlayHint": "\u9884\u89C8\u6D6E\u5728\u5217\u8868\u4E0A\u65B9\uFF0C\u5217\u8868\u5BBD\u5EA6\u4E0D\u53D8",
-  "detail.openHint": "\u53CC\u51FB\u6253\u5F00\u9884\u89C8",
+  "detail.openHint": "\u5355\u51FB\u6253\u5F00\u9884\u89C8",
   "detail.tabsLabel": "\u9884\u89C8\u5206\u533A",
   "detail.tab.description": "\u63CF\u8FF0",
   "detail.tab.model": "\u6240\u5C5E\u6A21\u578B",
@@ -1537,7 +1537,7 @@ var en = {
   "detail.layering.squeezeHint": "The preview and the list share the workspace width",
   "detail.layering.overlay": "Cover",
   "detail.layering.overlayHint": "The preview floats over the list, which keeps its width",
-  "detail.openHint": "Double-click to preview",
+  "detail.openHint": "Click to preview",
   "detail.tabsLabel": "Preview sections",
   "detail.tab.description": "Description",
   "detail.tab.model": "Model",
@@ -9523,12 +9523,32 @@ function SkillCard(props) {
   const workspaceScoped = skill.category === "workspace";
   const overrideScoped = skill.override !== "default";
   const reason = disabledReason(skill, tt);
+  const [pressed, setPressed] = (0, import_react20.useState)(false);
   const onPreview = props.onPreview;
-  const onDoubleClick = (event) => {
-    if (onPreview === void 0) return;
-    const target = event.target;
-    if (target instanceof Element && target.closest("button, a, input, select, textarea") !== null) return;
-    onPreview(skill);
+  const fromControl = (target) => typeof Element !== "undefined" && target instanceof Element && target.closest('button, a, input, select, textarea, [role="menu"], [role="menuitem"]') !== null;
+  const requestPreview = () => {
+    if (onPreview !== void 0) onPreview(skill);
+  };
+  const onClick = (event) => {
+    if (onPreview === void 0 || fromControl(event.target)) return;
+    requestPreview();
+  };
+  const onPointerDown = (event) => {
+    if (onPreview === void 0 || event.button !== 0 || fromControl(event.target)) return;
+    setPressed(true);
+  };
+  const releasePress = () => setPressed(false);
+  const onKeyDown = (event) => {
+    if (onPreview === void 0 || event.target !== event.currentTarget) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    if (event.repeat) return;
+    setPressed(true);
+    requestPreview();
+  };
+  const onKeyUp = (event) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") setPressed(false);
   };
   const overrideMenu = usePopover();
   const moreMenu = usePopover();
@@ -9559,15 +9579,28 @@ function SkillCard(props) {
     /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)(
       "div",
       {
-        className: "dsm-card",
+        className: "dsm-card dsm-skillCard",
         "data-shadowed": shadowed ? "true" : void 0,
         "data-enabled": skill.effectiveEnabled ? "true" : void 0,
+        "data-state": skill.orphaned ? "warn" : skill.effectiveEnabled ? "enabled" : "disabled",
+        "data-tone": skill.orphaned ? "warn" : void 0,
         "data-open": open ? "true" : void 0,
+        "data-pressed": pressed ? "true" : void 0,
+        tabIndex: onPreview === void 0 ? void 0 : 0,
+        role: onPreview === void 0 ? void 0 : "group",
+        "aria-label": onPreview === void 0 ? void 0 : `${skill.name} \u2014 ${tt("detail.openHint")}`,
         title: onPreview === void 0 ? void 0 : tt("detail.openHint"),
-        onDoubleClick,
+        onClick,
+        onPointerDown,
+        onPointerUp: releasePress,
+        onPointerCancel: releasePress,
+        onPointerLeave: releasePress,
+        onKeyDown,
+        onKeyUp,
+        onBlur: releasePress,
         children: [
           /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("div", { className: "dsm-cardHead", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { className: "dsm-tile", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime27.jsx)(SkillGlyph, { size: 8 }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { className: "dsm-tile", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime27.jsx)(SkillGlyph, { size: 8, filled: skill.effectiveEnabled && !skill.orphaned }) }),
             /* @__PURE__ */ (0, import_jsx_runtime27.jsx)("span", { className: "dsm-name", title: skill.name, children: skill.name }),
             /* @__PURE__ */ (0, import_jsx_runtime27.jsxs)("span", { className: "dsm-tags", children: [
               shadowed ? /* @__PURE__ */ (0, import_jsx_runtime27.jsx)(
@@ -10240,8 +10273,13 @@ var CSS = `
      l2 is the first token that stays visible on both light and dark themes. */
   --dsm-stroke:var(--dsw-alias-border-l2);
   --dsm-stroke-strong:var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));
+  /* The page sits one step below the card surface so cards float above it in
+     both themes: bg-base is white in light mode (nothing is brighter), so the
+     page is a token-mixed step darker and the card uses the raised layer. */
+  --dsm-page-bg:var(--dsw-alias-bg-base);
+  --dsm-page-bg:color-mix(in srgb,var(--dsw-alias-bg-base) 90%,var(--dsw-static-neutral-1000,#000));
   height:100%;min-height:0;display:flex;overflow:hidden;
-  color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);
+  color:var(--dsw-alias-label-primary);background:var(--dsm-page-bg);
   font-family:var(--dsw-font-family);font-size:13px;line-height:1.45}
 .dsm-root{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .dsm-spacer{flex:1;min-width:0}
@@ -10363,6 +10401,63 @@ var CSS = `
 .dsm-callChip{flex:none;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;box-sizing:border-box}
 .dsm-callChip[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 
+/* ---- Skill card: state layering, readability and press/selection feedback ---
+   Scoped to .dsm-skillCard so the agent, rule and MCP cards keep their own
+   tone. An enabled card carries the status colour across background, border,
+   tile, title and pill, plus two non-colour signals: the filled tile and the
+   left accent edge (and the state label keeps its own words). A disabled card
+   drops its fill to the page background and greys out its icon, title and
+   description, so the active rows clearly win the first glance. */
+.dsm-skillCard{
+  /* Disabled / neutral state: a readable grey that still drives the selection
+     ring. The enabled and warning states override it below. */
+  --dsm-state:var(--dsw-alias-label-secondary);
+  --dsm-card-surface:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base));
+  --dsm-card-border:var(--dsw-alias-border-l4,var(--dsw-alias-border-l3,var(--dsm-stroke-strong)));
+  --dsm-pressed-bg:color-mix(in srgb,var(--dsm-card-surface) 82%,var(--dsw-static-neutral-1000,#000));
+  background:var(--dsm-page-bg,var(--dsw-alias-bg-base));
+  border-color:var(--dsm-card-border);
+  cursor:pointer;
+  /* Transform, paint and shadow only: no property here can reflow the grid. */
+  transition:transform 150ms ease-out,background-color 140ms ease-out,border-color 140ms ease-out,box-shadow 140ms ease-out}
+.dsm-skillCard:focus-visible{outline:2px solid var(--dsm-state);outline-offset:2px}
+/* The left accent edge: present on active cards, absent on disabled ones. */
+.dsm-skillCard::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--dsm-state);opacity:0;pointer-events:none;transition:opacity 140ms ease-out}
+.dsm-skillCard[data-enabled="true"]{
+  --dsm-state:var(--dsw-alias-state-success-primary);
+  background:color-mix(in srgb,var(--dsm-state) 7%,var(--dsm-card-surface));
+  border-color:color-mix(in srgb,var(--dsm-state) 70%,var(--dsw-alias-label-primary))}
+.dsm-skillCard[data-tone="warn"]{
+  --dsm-state:var(--dsw-alias-state-warn-primary);
+  background:color-mix(in srgb,var(--dsm-state) 6%,var(--dsm-page-bg,var(--dsw-alias-bg-base)));
+  border-color:color-mix(in srgb,var(--dsm-state) 62%,var(--dsw-alias-label-primary))}
+.dsm-skillCard[data-enabled="true"]::before,.dsm-skillCard[data-tone="warn"]::before{opacity:1}
+/* Hover strengthens the stroke instead of lightening the fill, so a disabled
+   card never starts to look active when the pointer crosses it. */
+.dsm-skillCard:hover{border-color:color-mix(in srgb,var(--dsm-state) 55%,var(--dsw-alias-label-secondary))}
+.dsm-skillCard[data-enabled="true"]:hover,.dsm-skillCard[data-tone="warn"]:hover{border-color:color-mix(in srgb,var(--dsm-state) 84%,var(--dsw-alias-label-primary))}
+/* Tile: solid state fill on an active card, greyscale outline on a disabled one. */
+.dsm-skillCard .dsm-tile{transition:background-color 140ms ease-out,color 140ms ease-out,border-color 140ms ease-out}
+.dsm-skillCard[data-enabled="true"] .dsm-tile,.dsm-skillCard[data-tone="warn"] .dsm-tile{background:var(--dsm-state);border-color:var(--dsm-state);color:var(--dsw-alias-label-on-color,var(--dsw-alias-label-primary-foreground,#fff))}
+.dsm-skillCard[data-state="disabled"] .dsm-tile{background:transparent;border-color:var(--dsm-card-border);color:var(--dsw-alias-label-tertiary);filter:grayscale(1);opacity:.7}
+/* Text: descriptions move one step brighter; enabled titles carry the state
+   hue mixed with the primary label so contrast stays comfortable, while a
+   disabled title and description step down instead. */
+.dsm-skillCard .dsm-desc{color:var(--dsw-alias-label-secondary)}
+.dsm-skillCard[data-enabled="true"] .dsm-name{color:color-mix(in srgb,var(--dsm-state) 46%,var(--dsw-alias-label-primary))}
+.dsm-skillCard[data-tone="warn"] .dsm-name{color:color-mix(in srgb,var(--dsm-state) 42%,var(--dsw-alias-label-primary))}
+.dsm-skillCard[data-state="disabled"] .dsm-name{color:var(--dsw-alias-label-secondary)}
+.dsm-skillCard[data-state="disabled"] .dsm-desc{color:var(--dsw-alias-label-tertiary)}
+/* The status pill follows the card: state-coloured with a tinted fill when
+   active, neutral grey with the raised border when disabled. */
+.dsm-skillCard .dsm-statusPill{border-color:var(--dsm-card-border);color:var(--dsw-alias-label-secondary)}
+.dsm-skillCard[data-enabled="true"] .dsm-statusPill[data-on="true"],.dsm-skillCard[data-tone="warn"] .dsm-statusPill[data-tone="warn"]{color:color-mix(in srgb,var(--dsm-state) 58%,var(--dsw-alias-label-primary));border-color:var(--dsm-state);background:color-mix(in srgb,var(--dsm-state) 14%,transparent)}
+/* Press: the card shrinks and darkens instantly; releasing lets the base
+   transition carry it back (150ms ease-out rebound). */
+/* Selected: the ring arrives after the rebound has finished, and the base
+   transition makes an old ring fade out without waiting when selection moves. */
+.dsm-card.dsm-skillCard[data-open="true"]{border-color:var(--dsm-state);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsm-state) 40%,transparent);transition:transform 150ms ease-out,background-color 140ms ease-out,border-color 140ms ease-out,box-shadow 150ms ease-out 150ms}
+.dsm-card.dsm-skillCard[data-pressed="true"]{transform:scale(.975);background-color:var(--dsm-pressed-bg);transition-duration:0ms;transition-delay:0ms}
 
 /* split button: fixed width, so a long pill or note can never squeeze it */
 .dsm-split{flex:none;display:inline-flex;align-items:stretch;height:var(--dsm-tool-h);border:1px solid var(--dsm-stroke);border-radius:var(--dsm-tool-radius);overflow:hidden;box-sizing:border-box;background:var(--dsw-alias-bg-base)}

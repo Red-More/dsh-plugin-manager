@@ -777,14 +777,121 @@ test('the card advertises the preview and marks an open row', () => {
   const idle = renderToStaticMarkup(createElement(SkillCard, cardProps({})))
   // Without a handler the card promises nothing: no tooltip, and the open
   // marker stays off so a row never looks selected on its own.
-  assert.equal(idle.includes('双击打开预览'), false)
+  assert.equal(idle.includes('单击打开预览'), false)
   assert.equal(idle.includes('data-open="true"'), false)
+  assert.equal(idle.includes('tabindex="0"'), false)
 
   const openable = renderToStaticMarkup(
     createElement(SkillCard, { ...cardProps({}), onPreview: () => {}, open: true }),
   )
-  assert.ok(openable.includes('双击打开预览'))
+  assert.ok(openable.includes('单击打开预览'))
+  assert.equal(openable.includes('双击打开预览'), false)
   assert.ok(openable.includes('data-open="true"'))
+  // The card is a focusable surface with a keyboard route to the preview.
+  assert.ok(openable.includes('tabindex="0"'))
+  assert.ok(openable.includes('role="group"'))
+})
+
+test('a single click or Enter/Space requests the preview, and press state is tracked', async () => {
+  const opened = []
+  let renderer
+  await TestRenderer.act(async () => {
+    renderer = TestRenderer.create(
+      createElement(SkillCard, { ...cardProps({}), onPreview: (row) => opened.push(row.name) }),
+    )
+  })
+  const findCard = () =>
+    renderer.root.find(
+      (node) =>
+        node.type === 'div' &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('dsm-skillCard'),
+    )
+  const card = findCard()
+  // The double-click listener is gone; the single click is the only route.
+  assert.equal(card.props.onDoubleClick, undefined)
+  assert.equal(card.props.onClick === undefined, false)
+
+  await TestRenderer.act(async () => {
+    card.props.onClick({ target: null })
+  })
+  assert.deepEqual(opened, ['alpha'])
+
+  // Pressing the card surface marks it pressed; releasing clears it again.
+  await TestRenderer.act(async () => {
+    findCard().props.onPointerDown({ button: 0, target: null })
+  })
+  assert.equal(findCard().props['data-pressed'], 'true')
+  await TestRenderer.act(async () => {
+    findCard().props.onPointerUp({})
+  })
+  assert.equal(findCard().props['data-pressed'], undefined)
+
+  // Enter and Space on the focused card are the keyboard equivalents.
+  for (const key of ['Enter', ' ']) {
+    let prevented = false
+    const event = {
+      key,
+      repeat: false,
+      preventDefault: () => {
+        prevented = true
+      },
+    }
+    event.target = event
+    event.currentTarget = event
+    await TestRenderer.act(async () => {
+      findCard().props.onKeyDown(event)
+    })
+    assert.equal(prevented, true, key)
+    assert.equal(findCard().props['data-pressed'], 'true', key)
+    const up = { key, target: event, currentTarget: event }
+    await TestRenderer.act(async () => {
+      findCard().props.onKeyUp(up)
+    })
+    assert.equal(findCard().props['data-pressed'], undefined, key)
+  }
+  assert.deepEqual(opened, ['alpha', 'alpha', 'alpha'])
+  await TestRenderer.act(async () => {
+    renderer.unmount()
+  })
+})
+
+test('skill cards expose state layers and non-colour signals', () => {
+  const on = renderToStaticMarkup(createElement(SkillCard, cardProps({})))
+  assert.ok(on.includes('data-state="enabled"'))
+  assert.ok(on.includes('data-enabled="true"'))
+  // The filled glyph is the non-colour cue beside the accent edge and label.
+  assert.ok(on.includes('fill-opacity="0.32"'))
+
+  const off = renderToStaticMarkup(
+    createElement(SkillCard, cardProps({ globalModelInvocable: false, effectiveEnabled: false })),
+  )
+  assert.ok(off.includes('data-state="disabled"'))
+  assert.equal(off.includes('data-enabled="true"'), false)
+  assert.equal(off.includes('fill-opacity'), false)
+  // The state wording is unchanged.
+  assert.ok(off.includes('全局禁用'))
+
+  const orphan = renderToStaticMarkup(
+    createElement(SkillCard, cardProps({ orphaned: true, effectiveEnabled: false })),
+  )
+  assert.ok(orphan.includes('data-state="warn"'))
+  // The warning layer is addressed by `data-tone`, like the sibling cards, so
+  // the orphaned row receives the warning edge, border and title colour.
+  assert.match(orphan, /class="dsm-card dsm-skillCard"[^>]*data-tone="warn"/)
+})
+
+test('the skill card stylesheet layers states and keeps motion short', () => {
+  assert.match(CSS, /\.dsm-skillCard\[data-enabled="true"\]\{/)
+  assert.match(CSS, /\.dsm-skillCard\[data-tone="warn"\]\{/)
+  assert.match(CSS, /\.dsm-skillCard\[data-state="disabled"\] \.dsm-tile\{/)
+  assert.match(CSS, /\.dsm-skillCard\[data-state="disabled"\] \.dsm-name\{/)
+  assert.match(CSS, /\.dsm-skillCard::before\{[^}]*width:3px/)
+  assert.match(CSS, /\.dsm-card\.dsm-skillCard\[data-pressed="true"\]\{transform:scale\(\.975\)/)
+  assert.match(CSS, /\.dsm-card\.dsm-skillCard\[data-open="true"\]\{[^}]*box-shadow:0 0 0 3px/)
+  // 120-180ms ease-out, and a delayed ring that arrives after the rebound.
+  assert.match(CSS, /border-color 140ms ease-out,box-shadow 150ms ease-out 150ms/)
+  assert.match(CSS, /--dsm-page-bg:color-mix/)
 })
 
 test('closed menus render nothing inside a card', () => {
