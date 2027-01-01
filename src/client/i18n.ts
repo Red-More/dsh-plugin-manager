@@ -652,6 +652,7 @@ export type MessageKey =
   | 'rules.addGlobal'
   | 'rules.addProject'
   | 'rules.intro'
+  | 'rules.info.title'
   | 'rules.emptyHint'
   | 'rules.activation.chain'
   | 'rules.activation.touched'
@@ -1379,6 +1380,7 @@ export const zh: Dictionary = {
   'rules.addGlobal': '在全局规则目录新建',
   'rules.addProject': '在此目录层新建',
   'rules.intro': '规则由宿主在 agent/pre-step 追加为一条 user 角色的 system-reminder，不改动系统提示；同名时按目录层优先级取更具体的一个。',
+  'rules.info.title': '规则说明',
   'rules.emptyHint': '在全局规则目录或工作区的 .dsh/rules 里放一个 Markdown 文件，或在面板里新建一条。',
   'rules.activation.chain': '会话目录到仓库根的链上，一开始就在范围内',
   'rules.activation.touched': '被碰到才生效',
@@ -2105,6 +2107,7 @@ export const en: Dictionary = {
   'rules.addGlobal': 'New in the global rules directory',
   'rules.addProject': 'New in this directory layer',
   'rules.intro': 'Rules are appended by the Host as one user-role system-reminder on agent/pre-step; the system prompt is never changed. A same-name rule uses the more specific directory layer.',
+  'rules.info.title': 'About rules',
   'rules.emptyHint': 'Put a Markdown file in the global rules directory or in a workspace .dsh/rules, or create one here.',
   'rules.activation.chain': 'On the chain from the session directory to the repository root, in scope from the start',
   'rules.activation.touched': 'Applies once touched',

@@ -379,8 +379,11 @@ one inserts `@rule:<name>`, and that step carries the rule's full body. The
 panel's **Rules** tab mirrors the MCP, Agents and Skills tabs: the same header,
 search, scope/status filters, collapsible groups (with a "+" to add in that
 layer), the same status pill and four-cell enablement split, restore question
-and remembered view; plus a mode filter and an injection-budget bar. Enablement
-has two layers: the global switch writes `disabled: true` into the rule file,
+and remembered view; plus a mode filter. The injection budget, how rules are
+injected and their scope live behind an info icon next to the title, revealed
+on hover or focus; the icon turns warning-coloured when the budget nears or
+exceeds its ceiling, so no numbers or bar sit permanently in the main view.
+Enablement has two layers: the global switch writes `disabled: true` into the rule file,
 and the workspace layer uses a `rule:<name>` key in the shared `overrides.json`,
 like the other three modules. A disabled rule is not injected, announced or
 mentionable; one already in the conversation is retired on the next step.

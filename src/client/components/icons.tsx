@@ -65,6 +65,26 @@ export function SearchGlyph({ size = 9 }: GlyphProps): ReactElement {
   )
 }
 
+/** A circled i, for the explanatory hover card. */
+export function InfoGlyph({ size = 13 }: GlyphProps): ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.3"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 7.2v4" />
+      <circle cx="8" cy="4.9" r="0.75" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
 /** A circular arrow. */
 export function RefreshIcon({ size = 10 }: GlyphProps): ReactElement {
   return (

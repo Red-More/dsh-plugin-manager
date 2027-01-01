@@ -30,6 +30,7 @@ import {
 } from '../src/client/components/module-settings.js'
 import { RuleRowCard } from '../src/client/components/rule-card.js'
 import { RulesPane } from '../src/client/components/rules-pane.js'
+import { RuleInfoTip } from '../src/client/components/rule-info.js'
 import { ruleRowActions } from '../src/client/rules-view.js'
 import { WorkspaceDisableNotice } from '../src/client/components/notice-dialog.js'
 import { RestoreBanner } from '../src/client/components/restore-banner.js'
@@ -43,6 +44,46 @@ import { CSS } from '../src/client/styles.js'
 import { DEFAULT_VIEW, normalizeInitialScope } from '../src/client/view-state.js'
 
 const tt = (key, values) => format(key, values, dictionaryFor('zh'))
+
+/** Concatenate every text node in a React test-renderer tree. */
+function textOf(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (typeof node === 'object' && node.children !== undefined) return textOf(node.children)
+  return ''
+}
+
+/**
+ * Run a test body with the minimal browser surface TestRenderer and InfoTip
+ * need (effects add document listeners while a hover card is open).
+ */
+async function withDom(run) {
+  const previous = {
+    document: globalThis.document,
+    window: globalThis.window,
+    Node: globalThis.Node,
+    actEnvironment: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  }
+  const target = { addEventListener() {}, removeEventListener() {} }
+  globalThis.Node = class FakeNode {}
+  globalThis.document = { ...target, visibilityState: 'visible', documentElement: { lang: 'zh-CN' } }
+  globalThis.window = { ...target, innerHeight: 800, innerWidth: 1200 }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  try {
+    await run()
+  } finally {
+    for (const [key, value] of [
+      ['document', previous.document],
+      ['window', previous.window],
+      ['Node', previous.Node],
+      ['IS_REACT_ACT_ENVIRONMENT', previous.actEnvironment],
+    ]) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
+  }
+}
 
 /** A row with sensible defaults. */
 function skill(overrides = {}) {
@@ -1427,8 +1468,110 @@ test('the rules pane renders the shared header, filters and empty state without 
   assert.ok(html.includes('搜索'))
   assert.ok(html.includes('dsm-search'))
   assert.ok(html.includes('dsm-empty'))
-  // 预算与注入说明只在载荷到达后出现，但头部与主操作先渲染。
+  // 主视图只保留标题、统计、搜索、筛选与列表；说明内容收进标题旁的信息图标。
   assert.ok(html.includes('dsm-titleRow'))
+  assert.ok(html.includes('dsm-titleGroup'))
+  assert.ok(html.includes('dsm-infoTip'))
+  assert.ok(html.includes('aria-label="规则说明"'))
+  assert.equal(html.includes('注入预算'), false)
+  assert.equal(html.includes('agent/pre-step'), false)
+  assert.equal(html.includes('会话目录到仓库根链'), false)
+  assert.equal(html.includes('dsm-ruleBudget'), false)
+  assert.equal(html.includes('dsm-agentNotes'), false)
+})
+
+/** A rules payload with one row and a non-zero budget ceiling. */
+function rulesPayload(overrides = {}) {
+  return {
+    workspace: '/repo',
+    rules: [ruleRow()],
+    warnings: [],
+    globalDir: '/home/.dsh/rules',
+    projectRoot: '/repo',
+    totalBytes: 0,
+    budgetBytes: 32768,
+    injectionReady: true,
+    injectionNotes: [],
+    loaderReady: true,
+    loaderNotes: [],
+    restorable: null,
+    ...overrides,
+  }
+}
+
+/** A rules API stub where every call resolves to the payload or a no-op. */
+function rulesApi(payload) {
+  return {
+    list: async () => payload,
+    read: async () => ({ ...ruleRow(), body: '', frontmatter: '' }),
+    save: async () => ({}),
+    remove: async () => ({}),
+    setGlobal: async () => ({}),
+    setOverride: async () => ({}),
+  }
+}
+
+test('the rules main view leaves budget and explanations to the info hover card', async () => {
+  await withDom(async () => {
+    let renderer
+    await TestRenderer.act(async () => {
+      renderer = TestRenderer.create(
+        createElement(RulesPane, {
+          api: rulesApi(rulesPayload()),
+          tt,
+          workspace: '/repo',
+          revision: 0,
+          onRestore: () => {},
+          onOpenSettings: () => {},
+        }),
+      )
+    })
+    // Let the initial list read settle so the budget data is present.
+    await TestRenderer.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    const text = textOf(renderer.toJSON())
+    assert.ok(text.includes('规则总数'))
+    assert.equal(text.includes('注入预算'), false)
+    assert.equal(text.includes('agent/pre-step'), false)
+    assert.equal(text.includes('会话目录到仓库根链'), false)
+    assert.equal(text.includes('规则正文只作为'), false)
+
+    // Hovering the info icon is what reveals the three pieces of copy.
+    const wrap = () =>
+      renderer.root.find(
+        (node) =>
+          node.type === 'span' &&
+          typeof node.props.className === 'string' &&
+          node.props.className.includes('dsm-infoTip'),
+      )
+    await TestRenderer.act(async () => {
+      wrap().props.onMouseEnter()
+    })
+    const opened = textOf(renderer.toJSON())
+    assert.ok(opened.includes('注入预算 0 B / 32.0 KB'))
+    assert.ok(opened.includes('规则由宿主在 agent/pre-step 追加为一条 user 角色的 system-reminder，不改动系统提示；同名时按目录层优先级取更具体的一个。'))
+    assert.ok(opened.includes('会话目录到仓库根链上的规则始终在范围内；其它目录的规则只有在其中文件被提及或读、写、改后才进入范围。'))
+    assert.ok(opened.includes('手动与智能规则可以在输入框里用 @rule:<名字> 提及；智能规则也会由模型在相关时用 rules_load 工具加载。'))
+    assert.ok(opened.includes('规则正文只作为一条 user 角色的 system-reminder 追加，不会写入系统提示。'))
+    const panel = renderer.root.find(
+      (node) => node.type === 'div' && node.props.role === 'tooltip',
+    )
+    assert.ok(panel)
+  })
+})
+
+test('the info icon carries the budget tone when the ceiling is near or exceeded', () => {
+  const near = renderToStaticMarkup(
+    createElement(RuleInfoTip, { tt, budget: { totalBytes: 32000, budgetBytes: 32768 } }),
+  )
+  assert.ok(near.includes('data-tone="warn"'))
+  assert.equal(near.includes('注入预算'), false)
+
+  const over = renderToStaticMarkup(
+    createElement(RuleInfoTip, { tt, budget: { totalBytes: 40000, budgetBytes: 32768 } }),
+  )
+  assert.ok(over.includes('data-tone="error"'))
 })
 
 test('a first visit starts on all sources so global skills are visible', () => {

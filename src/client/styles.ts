@@ -48,6 +48,7 @@ export const CSS = `
 .dsm-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:16px;padding:14px 22px 18px;overflow:hidden}
 .dsm-titleRow{flex:none;display:flex;align-items:center;gap:12px}
 .dsm-title{margin:0;font-size:22px;font-weight:700;line-height:28px;letter-spacing:-.01em}
+.dsm-titleGroup{flex:none;display:flex;align-items:center;gap:8px;min-width:0}
 .dsm-actions{flex:none;display:flex;align-items:center;gap:8px}
 .dsm-stats{margin:0;font-size:12.5px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
 
@@ -64,6 +65,13 @@ export const CSS = `
 .dsm-iconBtn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border-radius:6px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
 .dsm-iconBtn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsm-iconBtn:disabled{opacity:.45;cursor:default}
+.dsm-infoTip{position:relative;display:inline-flex;align-items:center}
+.dsm-infoTipTrigger{flex:none}
+.dsm-infoTip[data-tone="warn"] .dsm-infoTipTrigger{color:var(--dsw-alias-state-warn-primary)}
+.dsm-infoTip[data-tone="error"] .dsm-infoTipTrigger{color:var(--dsw-alias-state-error-primary)}
+/* The card is fixed so the scrolling list and the workspace's overflow cannot
+   clip it; its coordinates are measured from the trigger when it opens. */
+.dsm-infoTipPanel{position:fixed;z-index:900;width:min(380px,calc(100vw - 16px));max-height:min(70vh,520px);overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:12px 14px;border-radius:10px;border:1px solid var(--dsm-stroke-strong);background:var(--dsw-alias-bg-base);box-shadow:var(--dsw-alias-shadow-lv2,0 10px 30px var(--dsw-alias-border-l2));color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.65;box-sizing:border-box;text-align:left}
 /* Card-row icon button: same height, radius and stroke as the split control so
    the two read as one control group. */
 .dsm-toolBtn{appearance:none;flex:none;display:inline-flex;align-items:center;justify-content:center;width:var(--dsm-tool-h);height:var(--dsm-tool-h);padding:0;border-radius:var(--dsm-tool-radius);border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font:inherit;font-size:10px;line-height:1;cursor:pointer;box-sizing:border-box}
@@ -477,11 +485,17 @@ export const CSS = `
 .dsm-detailMarkdown{flex:none;min-width:0}
 .dsm-rulePath{display:block;min-width:0;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsm-groupHint{margin:0;font-size:11px;line-height:1.6;color:var(--dsw-alias-label-tertiary)}
-.dsm-ruleBudget{flex:none;display:flex;flex-direction:column;gap:4px}
+.dsm-ruleInfo{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dsm-ruleInfoTitle{margin:0;font-size:12.5px;font-weight:650;color:var(--dsw-alias-label-primary)}
+.dsm-ruleInfoBudget{display:flex;flex-direction:column;gap:5px;padding:8px 10px;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover)}
+.dsm-ruleInfoBudgetLine{margin:0;font-size:12px;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums}
+.dsm-ruleInfoHint{margin:0;font-size:11px;line-height:1.55;color:var(--dsw-alias-label-tertiary)}
+.dsm-ruleInfoText{margin:0;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1)}
+.dsm-ruleInfoList{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px}
 .dsm-ruleBudgetBar{height:4px;border-radius:2px;background:var(--dsw-alias-border-l1);overflow:hidden}
 .dsm-ruleBudgetFill{height:100%;border-radius:2px;background:var(--dsw-alias-label-secondary)}
-.dsm-ruleBudget[data-tone="warn"] .dsm-ruleBudgetFill{background:var(--dsw-alias-state-warn-primary)}
-.dsm-ruleBudget[data-tone="error"] .dsm-ruleBudgetFill{background:var(--dsw-alias-state-error-primary)}
+.dsm-ruleInfoBudget[data-tone="warn"] .dsm-ruleBudgetFill{background:var(--dsw-alias-state-warn-primary)}
+.dsm-ruleInfoBudget[data-tone="error"] .dsm-ruleBudgetFill{background:var(--dsw-alias-state-error-primary)}
 .dsm-ruleWarnings{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px}
 .dsm-ruleBody{min-height:220px}
 .dsm-ruleFrontmatter{min-height:96px;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px}
