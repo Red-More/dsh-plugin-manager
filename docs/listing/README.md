@@ -42,24 +42,31 @@
 - 验证：`npm run verify` 通过（typecheck + build + 333 项测试）；`npm pack` 产物可安装到
   干净临时 DSH profile，`dsh --dump-config` 能组合出 `dsh-agent-plugin-manager` 行。
   临时 profile 已删除。
+- npm 实装：`dsh-agent-plugin-manager@0.9.0` 已由包所有者于 2027-01-02 发布；
+  在独立临时 profile 执行 `dsh plugin --profile <name> add dsh-agent-plugin-manager`
+  安装到 0.9.0，`--dump-config` 组合成功；临时 profile 已删除。`npm view` 显示
+  `repository` 回链到 `https://github.com/Red-More/dsh-plugin-manager`。
 
 ## 4. 收录提交
 
 | 平台 | 提交内容 | 状态 |
 | --- | --- | --- |
-| awesome-dsh-plugin | 条目副本 `docs/listing/Red-More__dsh-plugin-manager.yml`；PR [#29009](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/29009) | 自动检查 `check` 通过，`mergeable: clean`，等待维护者评审 |
-| 1024Store（目录仓库 `imsai-sh/awesome-deepseek-harness-plugins`） | 条目副本 `docs/listing/red-more--dsh-plugin-manager.json`；PR [#1374](https://github.com/imsai-sh/awesome-deepseek-harness-plugins/pull/1374) | PR 已提交；审核机器人指出的日期问题已修正；上游工作流当前 `startup_failure`（仓库侧工作流问题，与本条目内容无关） |
-| dsh.so | `POST https://www.dsh.so/api/submit`（仓库地址 + 客户端生成的 registry entry，服务端重新抓取检查） | 已受理，提交 ID `eb114029b409555fe4139e9ba1423323`；等待审核/索引；当前索引尚未出现该条目。提交时曾附带 `docs/screenshot.png` 作为预览图，该图片已从仓库移除；若条目因预览图或界面问题需要调整，待界面修复后重新提交 |
+| awesome-dsh-plugin | 条目副本 `docs/listing/Red-More__dsh-plugin-manager.yml`；PR [#29009](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/29009) | 自动检查 `submit gate` 与 `check` 通过，`mergeable: clean`，等待维护者评审；npm 0.9.0 已发布，PR 描述与评论已同步 |
+| 1024Store（目录仓库 `imsai-sh/awesome-deepseek-harness-plugins`） | 条目副本 `docs/listing/red-more--dsh-plugin-manager.json`；PR [#1374](https://github.com/imsai-sh/awesome-deepseek-harness-plugins/pull/1374) | PR 已提交；审核机器人指出的日期问题已修正；上游工作流当前 `startup_failure`（仓库侧工作流问题，与本条目内容无关）；npm 0.9.0 已发布，PR 描述与评论已同步 |
+| dsh.so | `POST https://www.dsh.so/api/submit`（仓库地址 + registry entry，服务端重新抓取检查） | 已受理，提交 ID `eb114029b409555fe4139e9ba1423323`；npm 发布后已重新提交带 npm 包信息、不带预览图的条目（ID `b8096c9a4ebb124573b66bdd976190ca`）；等待审核/索引，当前索引尚未出现该条目 |
 
 ## 5. 尚未完成与阻塞
 
-- **npm 首次发布**：本机没有已登录的 npm 凭据（`npm whoami` 返回 `ENEEDAUTH`），无法执行
-  `npm publish`。包名 `dsh-agent-plugin-manager` 在核对时未被占用，但只有拥有该名字的 npm
-  账号可以首次发布。首次发布后，在 npm 包设置中添加 Trusted publishing（仓库
-  `Red-More/dsh-plugin-manager`、工作流 `publish.yml`、环境留空），之后推送 `v*` 标签即可
-  无令牌发布。
+- **npm 发布**：`dsh-agent-plugin-manager@0.9.0` 已于 2027-01-02 发布（`dist-tags.latest = 0.9.0`，
+  `repository` 指回本仓库）。首次发布由账号手动完成。
+  **Trusted publishing 尚未配置**：在 npm 包 Settings → Trusted Publisher 添加 GitHub Actions
+  （Owner `Red-More`、Repository `dsh-plugin-manager`、Workflow filename `publish.yml`、Environment
+  留空、Allowed actions 勾选 `npm publish`），配置后 2 天内需完成一次成功发布。之后推送 `v*`
+  标签即可由 `publish.yml` 经 OIDC 自动发布，不再手动执行 `npm publish`。包级 Publishing access
+  保持默认的 `Require two-factor authentication or a granular access token with bypass 2fa enabled`
+  即可（OIDC 发布不受该设置限制）。
 - 两个目录 PR 处于待评审/合并状态；合并前 1024Store 线上不会出现新条目。
-- dsh.so 提交待审核；其自动索引也可能在后续抓取中自行收录。
+- dsh.so 提交待审核（索引中尚未出现）；其自动索引也可能在后续抓取中自行收录。
 
 ## 6. 参考
 

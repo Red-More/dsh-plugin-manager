@@ -56,7 +56,7 @@ dsh plugin --profile web add github:Red-More/dsh-plugin-manager
 dsh plugin --profile web add /absolute/path/to/dsh-plugin-manager
 ```
 
-通过 npm 安装（包 `dsh-agent-plugin-manager` 发布后可用）：
+从 npm 安装（`dsh-agent-plugin-manager@0.9.0` 已发布）：
 
 ```bash
 dsh plugin --profile web add dsh-agent-plugin-manager

@@ -1,7 +1,9 @@
 # npm 发布流程
 
-当前状态：`0.9.0` 尚未发布；本机未登录 npm。包名 `dsh-agent-plugin-manager` 在
-2027-01-02 检查时未被占用；`dsh-plugin-manager` 已被另一项目占用，不能使用。
+当前状态：`0.9.0` 已于 2027-01-02 发布到 npm（首次发布由账号手动完成，
+`dist-tags.latest = 0.9.0`，`repository` 指回本仓库）。Trusted publishing 尚未配置；
+配置后后续版本改由 `v*` 标签经 `publish.yml` 自动发布，不再手动执行 `npm publish`。
+`dsh-plugin-manager` 已被另一项目占用，不能使用。
 
 ## 一次性准备（由包所有者完成）
 
@@ -76,18 +78,25 @@
    确认 `repository` 指向 `https://github.com/Red-More/dsh-plugin-manager`，并打开
    `https://www.npmjs.com/package/dsh-agent-plugin-manager` 检查包页面的仓库链接。
 
-5. 配置 Trusted publishing（之后不再需要令牌）：在 npm 包页的
-   **Settings → Trusted publishing** 选择 GitHub Actions，填写：
+5. 配置 Trusted publishing（之后不再需要令牌，CI/CD 自动发布）：在 npm 包页的
+   **Settings → Trusted Publisher** 选择 GitHub Actions，填写：
 
    - Owner：`Red-More`
    - Repository：`dsh-plugin-manager`
    - Workflow filename：`publish.yml`
    - Environment：留空
-   - 允许的操作为 `npm publish`
+   - Allowed actions：勾选 `npm publish`（2026-09-03 之后创建的配置默认只允许 stage
+     publish，不勾选 `npm publish` 时工作流里的 `npm publish` 会被拒）
+
+   保存后 **2 天内需要完成一次成功发布**，否则该 trusted publisher 配置会过期，需要
+   删除后重新创建。包级 Publishing access 保持默认的
+   `Require two-factor authentication or a granular access token with bypass 2fa enabled`
+   即可，OIDC 发布不受该设置限制。
 
 ## 后续版本（无令牌，由标签触发）
 
-1. 按语义化版本升级并创建标签：
+1. 首次手动发布 `0.9.0` 之后，后续版本按语义化版本升级并创建标签（`npm version patch`
+   同时创建 `v*` 标签，且与 `package.json` 版本一致）：
 
    ```bash
    npm version patch   # 或 minor / major；生成 vX.Y.Z 标签
