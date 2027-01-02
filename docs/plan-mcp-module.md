@@ -73,7 +73,7 @@
 | `src/client/mcp-view.ts` | 纯视图辅助：运行状态摘要、目标摘要、行签名、保留字段名；`mcpRowEnablement`、三态标签、`mcpRowActions`（分割按钮与下拉命令；全局停用时工作区启用写 `enabled`）。 |
 | `src/client/index.tsx` | 创建共享控制器；绑定官方 Remote 与本插件工作区覆盖路由；传给页面与模块设置页。 |
 | `src/client/page.tsx` | 保留 MCP 标签；`mcpContent(workspaceRoot)` 把共享工作区选择器传给 `McpPanel`。 |
-| `src/client/components/module-settings.tsx` | 模块管理页：MCP 紧凑列表订阅官方服务器流，并按共享控制器当前工作区的工作区覆盖计算生效状态；`modules.mcp` 只控制本插件 MCP 标签入口。 |
+| `src/client/components/module-settings.tsx` | 模块管理页：MCP 紧凑列表订阅官方服务器流，并按解析出的宿主默认工作区直接调用 `/mcp-overrides` 读取覆盖与状态（不改写共享控制器的作用域，面板保持其选择器工作区的所有权）；`modules.mcp` 只控制本插件 MCP 标签入口。 |
 | `src/shared/constants.ts` | 新增 `mcpOverrides`、`mcpOverridesPrune` 路由；其余技能/子智能体/规则路由保留。 |
 | `src/host/mcp/overrides.ts` | `/mcp-overrides`（GET 读当前工作区覆盖 + 暂停/恢复/执行能力 + 各服务器 `states`；POST 写 `enabled` / `disabled` / `default`，已暂停 409）、`/mcp-global`（设置逻辑全局开关）与 `/mcp-overrides/prune`（清理记录、忘掉逻辑全局状态）。 |
 | `src/host/mcp/enforcement.ts` | `createMcpEnforcement`：逐 Agent `agent.ctx.tools.restrict({ deny })` 可见性掩码 + 全局 `tools.guard` 调用拦截；`agent/created`/`agent/disposed`/`tools/change`/`mcp-manager/status`/`domain/changed`/`session/event('workspace-root/change')` 重算；重入保护、暂停忽略覆盖。 |
@@ -181,10 +181,11 @@ JSON 文本就是官方服务器行配置（一个对象）：
   入口的开关**：关闭后仅隐藏/禁用本插件的 MCP 标签（TopNav 禁用 + `mcpContent` 不传），
   不影响官方 Connectors 页、官方 MCP 服务器运行或 profile 配置；已经保存的工作区覆盖
   仍由 Host 半执行（模块开关只关闭入口，不静默恢复被工作区禁用的服务器）。
-- 模块管理页 MCP 紧凑列表从共享控制器快照读取
-  （`entriesFromMcp(servers, overrides, paused)`），按当前工作区覆盖计算生效状态，实时反映
-  官方流；控制器不可用/流错误时显示对应错误状态。设置页没有工作区选择器时，沿用共享控制器
-  当前已绑定的工作区（未绑定时只显示全局层的生效状态）。
+- 模块管理页 MCP 紧凑列表：服务器行来自共享控制器快照，工作区覆盖与状态按解析出的
+  宿主默认工作区直接调用 `/mcp-overrides` 读取，并用
+  `entriesFromMcp(servers, overrides, paused, serverStates)` 计算生效状态，实时反映
+  官方流；控制器不可用/流错误时显示对应错误状态。设置页不改写共享控制器的工作区
+  作用域——面板拥有该作用域，设置页若重绑会让面板的行显示与行操作指向错误的工作区。
 - 设置对话框的 MCP 段落更新为“MCP 数据同步”与“全局 + 工作区层”说明：`mcp.timing.scope`
   说明官方拥有定义/凭据/全局启停、本插件只额外保存工作区禁用覆盖，以及全局停用的服务器
   无法仅在工作区启用的原因。
@@ -269,9 +270,11 @@ JSON 文本就是官方服务器行配置（一个对象）：
   4. 按 `visibility.mountDesired(name)` 对齐官方 `enabled`：每次只调用一次
      `setServerEnabled(id, desired, revision)`，成功/handled conflict 后等待新列表再继续；
      写操作串行排队。`connectors/refused` 等失败会记录 `mountError` 并按
-     `retryDelaysMs`（默认 `[1500, 5000, 15000]`，可由配置 `mcpMountRetryDelaysMs` 覆盖）
-     做有限次退避重试；`connectors/conflict` 不报错，等流推送新 revision 再试；重试预算
-     耗尽后保留错误直到用户再次修改或对账条件变化。挂载状态以 `mountPending` /
+      `retryDelaysMs`（默认 `[1500, 5000, 15000]`，可由配置 `mcpMountRetryDelaysMs` 覆盖）
+      做有限次退避重试；`connectors/conflict` 不报错，等流推送新 revision 再试；重试预算
+      耗尽后保留错误直到用户再次修改或对账条件变化。成功发出的切换若官方流迟迟不确认，
+      `pending` 在 `pendingTimeoutMs`（默认 30000，配置 `mcpMountPendingTimeoutMs`，
+      `0` 关闭等待）后解除并计入同一重试预算，不会永远占住该行。挂载状态以 `mountPending` /
      `mountError` / `mountNotice` 合并进 `states`，面板显示“正在同步挂载状态”“挂载状态
      同步失败”以及外部开关反馈标签（`official-toggle-reverted` / `official-toggle-adopted`）。
   因此面板关闭时也会由 Host 持续保持挂载；只有插件服务或官方 Connectors 服务不可用时，

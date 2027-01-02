@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { AgentsPayload } from '../../shared/agent-types.js'
-import type { McpCustomServerView, McpServerVisibilityState } from '../../shared/mcp-types.js'
+import type { McpCustomServerView, McpOverridesPayload, McpServerVisibilityState } from '../../shared/mcp-types.js'
 import type { RulesPayload } from '../../shared/rules-types.js'
 import {
   MODULE_IDS,
@@ -340,15 +340,35 @@ export function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace
       return undefined
     }
     mcpController.ensure()
-    // Bind the shared controller to the workspace whose overrides the compact
-    // list reports: the caller's workspace, the resolved host default, or
-    // whatever the controller is already scoped to while that call is in flight.
-    if (resolvedWorkspace !== undefined && typeof mcpController.setWorkspace === 'function') {
-      mcpController.setWorkspace(resolvedWorkspace)
-    }
     setMcpSnapshot(mcpController.getSnapshot())
     return mcpController.subscribe(() => setMcpSnapshot(mcpController.getSnapshot()))
-  }, [mcpController, resolvedWorkspace])
+  }, [mcpController])
+
+  // The compact list reads the workspace layer straight from the host route
+  // for the workspace in view. It must not rebind the shared MCP controller:
+  // the panel owns that controller's workspace scope, and a settings-page
+  // rebinding would silently point the panel's rows — and their row actions,
+  // which write through the controller's scope — at another workspace.
+  const [mcpOverrides, setMcpOverrides] = useState<McpOverridesPayload | undefined>(undefined)
+  useEffect(() => {
+    if (resolvedWorkspace === undefined || resolvedWorkspace === '') {
+      setMcpOverrides(undefined)
+      return undefined
+    }
+    let alive = true
+    api
+      .mcpOverrides(resolvedWorkspace)
+      .then((payload) => {
+        if (alive) setMcpOverrides(payload)
+      })
+      .catch(() => {
+        // The global layer alone is still a useful compact list.
+        if (alive) setMcpOverrides(undefined)
+      })
+    return () => {
+      alive = false
+    }
+  }, [api, resolvedWorkspace])
 
   const loadList = useCallback(
     (id: ModuleId): void => {
@@ -442,9 +462,9 @@ export function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace
       error: undefined,
       entries: entriesFromMcp(
         mcpSnapshot.servers,
-        mcpSnapshot.overrides,
-        mcpSnapshot.overridesPaused,
-        mcpSnapshot.serverStates,
+        mcpOverrides?.overrides ?? {},
+        mcpOverrides?.paused === true,
+        mcpOverrides?.states ?? {},
       ),
     }
   })()

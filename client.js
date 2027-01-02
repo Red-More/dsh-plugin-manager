@@ -12345,12 +12345,25 @@ function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace, onOpe
       return void 0;
     }
     mcpController.ensure();
-    if (resolvedWorkspace !== void 0 && typeof mcpController.setWorkspace === "function") {
-      mcpController.setWorkspace(resolvedWorkspace);
-    }
     setMcpSnapshot(mcpController.getSnapshot());
     return mcpController.subscribe(() => setMcpSnapshot(mcpController.getSnapshot()));
-  }, [mcpController, resolvedWorkspace]);
+  }, [mcpController]);
+  const [mcpOverrides, setMcpOverrides] = (0, import_react24.useState)(void 0);
+  (0, import_react24.useEffect)(() => {
+    if (resolvedWorkspace === void 0 || resolvedWorkspace === "") {
+      setMcpOverrides(void 0);
+      return void 0;
+    }
+    let alive = true;
+    api.mcpOverrides(resolvedWorkspace).then((payload) => {
+      if (alive) setMcpOverrides(payload);
+    }).catch(() => {
+      if (alive) setMcpOverrides(void 0);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, resolvedWorkspace]);
   const loadList = (0, import_react24.useCallback)(
     (id) => {
       setLists((current) => ({ ...current, [id]: { ...current[id], loading: true, error: void 0 } }));
@@ -12433,9 +12446,9 @@ function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace, onOpe
       error: void 0,
       entries: entriesFromMcp(
         mcpSnapshot.servers,
-        mcpSnapshot.overrides,
-        mcpSnapshot.overridesPaused,
-        mcpSnapshot.serverStates
+        mcpOverrides?.overrides ?? {},
+        mcpOverrides?.paused === true,
+        mcpOverrides?.states ?? {}
       )
     };
   })();

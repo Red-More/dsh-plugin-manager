@@ -96,6 +96,12 @@ export interface Config {
   readonly rulesBudgetBytes?: number
   /** Retry backoff (ms) for refused official MCP mount switches. */
   readonly mcpMountRetryDelaysMs?: readonly number[]
+  /**
+   * How long (ms) an official mount switch may wait for the row stream to
+   * confirm it before the reconciler stops waiting and retries within the
+   * remaining budget. `0` waits forever; the default is 30000.
+   */
+  readonly mcpMountPendingTimeoutMs?: number
 }
 
 /** One row of the official MCP manager roster, only the fields read here. */
@@ -595,6 +601,7 @@ export function apply(ctx: HostContext, config: Config = {}): void {
             names,
           ),
         ...(config.mcpMountRetryDelaysMs === undefined ? {} : { retryDelaysMs: config.mcpMountRetryDelaysMs }),
+        ...(config.mcpMountPendingTimeoutMs === undefined ? {} : { pendingTimeoutMs: config.mcpMountPendingTimeoutMs }),
         onChanged: syncMcpState,
         warn: (message) => warn(message),
       })

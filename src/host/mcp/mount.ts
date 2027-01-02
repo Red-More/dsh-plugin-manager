@@ -47,6 +47,12 @@ export interface McpMountReconcilerDeps {
   readonly removeServers?: ((names: readonly string[]) => Promise<number>) | undefined
   /** Delays after a refused switch; the default retries three times with backoff. */
   readonly retryDelaysMs?: readonly number[] | undefined
+  /**
+   * How long (ms) the reconciler waits for the official stream to confirm a
+   * switch before it stops waiting and retries within the remaining budget.
+   * `0` waits forever (the previous behavior). The default is 30 seconds.
+   */
+  readonly pendingTimeoutMs?: number | undefined
   /** Called after the logical global state changed from the official side or records were removed. */
   readonly onChanged?: (() => void) | undefined
   readonly warn: (message: unknown) => void
@@ -67,6 +73,9 @@ export interface McpMountReconciler {
 
 /** Default bounded retry backoff after a refused official switch. */
 const DEFAULT_RETRY_DELAYS: readonly number[] = [1500, 5000, 15000]
+
+/** Default wait for the official stream to confirm a switch. */
+const DEFAULT_PENDING_TIMEOUT_MS = 30_000
 
 /** Readable message from an unknown thrown value. */
 function messageOf(error: unknown): string {
@@ -89,6 +98,7 @@ function errorCode(error: unknown): string | undefined {
 export function createMcpMountReconciler(deps: McpMountReconcilerDeps): McpMountReconciler {
   const abort = new AbortController()
   const retryDelays = deps.retryDelaysMs ?? DEFAULT_RETRY_DELAYS
+  const pendingTimeoutMs = deps.pendingTimeoutMs ?? DEFAULT_PENDING_TIMEOUT_MS
   let disposed = false
   let latest: { readonly revision: string; readonly servers: readonly McpCustomServerView[] } | undefined
   /** Mount bits we asked the official service to apply, until the stream confirms them. */
@@ -104,6 +114,7 @@ export function createMcpMountReconciler(deps: McpMountReconcilerDeps): McpMount
   const attempts = new Map<string, number>()
   const statuses = new Map<string, McpMountStatus>()
   const retryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>()
   let chain: Promise<void> = Promise.resolve()
 
   const enqueue = (task: () => Promise<void>): Promise<void> => {
@@ -126,6 +137,37 @@ export function createMcpMountReconciler(deps: McpMountReconcilerDeps): McpMount
     if (timer === undefined) return
     clearTimeout(timer)
     retryTimers.delete(name)
+  }
+
+  const clearPendingTimer = (name: string): void => {
+    const timer = pendingTimers.get(name)
+    if (timer === undefined) return
+    clearTimeout(timer)
+    pendingTimers.delete(name)
+  }
+
+  /**
+   * Give up waiting for the official stream to confirm a switch. Without
+   * this, a stream that never reflects the switch would hold the row's
+   * pending bit forever and block every later reconciliation of the row. The
+   * timeout counts as a failure against the same bounded budget as a refused
+   * switch, so a permanently silent stream cannot loop forever either.
+   */
+  const armPendingTimeout = (name: string): void => {
+    clearPendingTimer(name)
+    if (pendingTimeoutMs <= 0) return
+    const timer = setTimeout(() => {
+      pendingTimers.delete(name)
+      if (disposed || !pending.has(name)) return
+      pending.delete(name)
+      const failuresNow = (attempts.get(name) ?? 0) + 1
+      attempts.set(name, failuresNow)
+      const message = `official stream did not confirm the mount switch within ${pendingTimeoutMs}ms`
+      patchStatus(name, { mountPending: false, mountError: message })
+      deps.warn(`skill-manager: official MCP mount switch for '${name}' was not confirmed: ${message}`)
+      scheduleRetry(name)
+    }, pendingTimeoutMs)
+    pendingTimers.set(name, timer)
   }
 
   /** Schedule the next automatic retry after a refused switch, if budget remains. */
@@ -157,6 +199,7 @@ export function createMcpMountReconciler(deps: McpMountReconcilerDeps): McpMount
       if (official === desired) {
         if (pending.get(name) === desired) {
           pending.delete(name)
+          clearPendingTimer(name)
           patchStatus(name, { mountPending: false })
         }
         clearRetry(name)
@@ -173,6 +216,7 @@ export function createMcpMountReconciler(deps: McpMountReconcilerDeps): McpMount
         await deps.connectors.setServerEnabled(row.id, desired, list.revision)
         // The official stream will publish a new revision; reconcile the next
         // row after that list arrives instead of reusing a stale revision.
+        armPendingTimeout(name)
         return
       } catch (error) {
         pending.delete(name)
@@ -213,6 +257,7 @@ export function createMcpMountReconciler(deps: McpMountReconcilerDeps): McpMount
         if (pendingDesired !== undefined) {
           if (pendingDesired === official) {
             pending.delete(name)
+            clearPendingTimer(name)
             patchStatus(name, { mountPending: false })
           }
           lastOfficial.set(name, official)
@@ -264,6 +309,7 @@ export function createMcpMountReconciler(deps: McpMountReconcilerDeps): McpMount
     for (const name of vanished) {
       lastOfficial.delete(name)
       pending.delete(name)
+      clearPendingTimer(name)
       attempts.delete(name)
       clearRetry(name)
       statuses.delete(name)
@@ -314,6 +360,8 @@ export function createMcpMountReconciler(deps: McpMountReconcilerDeps): McpMount
       abort.abort()
       for (const timer of retryTimers.values()) clearTimeout(timer)
       retryTimers.clear()
+      for (const timer of pendingTimers.values()) clearTimeout(timer)
+      pendingTimers.clear()
     },
     officialNames: (): { readonly names: readonly string[]; readonly complete: boolean } | undefined => {
       if (!everHadList) return undefined

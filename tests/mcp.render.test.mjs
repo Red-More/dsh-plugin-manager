@@ -17,7 +17,8 @@ import { McpDeleteDialog, McpRiskDialog } from '../src/client/components/mcp-dia
 import { EMPTY_MCP_SYNC_STATE } from '../src/client/mcp-controller.js'
 import { preservedFieldNames } from '../src/client/mcp-view.js'
 import { dictionaryFor, format } from '../src/client/hooks.js'
-import { entriesFromMcp } from '../src/client/components/module-settings.js'
+import { entriesFromMcp, ModuleSettingsPage } from '../src/client/components/module-settings.js'
+import { DEFAULT_SETTINGS } from '../src/shared/settings.js'
 
 const tt = (key, values) => format(key, values, dictionaryFor('zh'))
 const { act } = TestRenderer
@@ -975,4 +976,53 @@ test('entriesFromMcp reports the merged workspace state for the compact module l
   // bit happens to be on for another workspace.
   const offState = { demo: { name: 'demo', globalEnabled: false, mountDesired: false, enabledWorkspaces: [], visibleWorkspaces: [] } }
   assert.equal(entriesFromMcp([server({ state: 'on' })], {}, false, offState)[0].enabled, false)
+})
+
+test('the module settings page reads MCP overrides directly and never rebinds the shared controller', async () => {
+  await withDom(async () => {
+    const overridesPayload = {
+      workspace: '/work/default',
+      overrides: { demo: 'disabled' },
+      paused: false,
+      restorable: null,
+      enforcement: { available: true, reason: null },
+      states: {
+        demo: { name: 'demo', globalEnabled: true, mountDesired: true, enabledWorkspaces: [], visibleWorkspaces: ['/work/default'] },
+      },
+      orphans: [],
+    }
+    const apiCalls = { overrides: [], workspaces: 0 }
+    const api = {
+      settings: async () => DEFAULT_SETTINGS,
+      workspaces: async () => {
+        apiCalls.workspaces += 1
+        return { workspace: '/work/default' }
+      },
+      mcpOverrides: async (workspace) => {
+        apiCalls.overrides.push(workspace)
+        return overridesPayload
+      },
+      list: async () => ({ groups: [] }),
+      agents: async () => ({ cards: [] }),
+      saveSettings: async () => DEFAULT_SETTINGS,
+    }
+    // The controller is scoped to the panel picker's workspace; the settings
+    // page must leave that scope alone.
+    const controller = fakeController(readyState({ workspace: '/work/one', servers: [server()] }))
+    const rendered = await mount(createElement(ModuleSettingsPage, {
+      api,
+      mcpController: controller,
+      rulesApi: { list: async () => ({ rules: [] }) },
+      tt,
+    }))
+    await act(async () => { await flush() })
+    await act(async () => { await flush() })
+    assert.deepEqual(controller.calls.setWorkspace, [], 'the settings page must not rebind the shared controller scope')
+    assert.deepEqual(apiCalls.overrides, ['/work/default'])
+    const items = rendered.root.findAllByType('li').map((li) => textOf(li))
+    const demoItem = items.find((text) => text.includes('npx -y demo-mcp'))
+    assert.ok(demoItem, 'the MCP compact list renders the server row')
+    assert.ok(demoItem.includes(tt('modules.status.disabled')), 'the compact list reports the merged state of the fetched payload')
+    await act(async () => { rendered.unmount() })
+  })
 })

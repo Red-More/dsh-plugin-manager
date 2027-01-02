@@ -341,7 +341,7 @@ GitHub 也走同一套识别：粘贴链接后 host 会抓取 `SKILL.md`，按�
 ### 工作区层
 
 - **四态合并**：全局层是本插件的逻辑全局开关（`mcp-global.json`，未记录时跟随官方行状态）；工作区层是 `overrides.json` 中当前工作区的 `mcp:<服务器名>` 记录（`enabled` / `disabled` / `default` 清除）。`disabled` 隐藏；`enabled` 在该工作区显示，即使逻辑全局已禁用；无覆盖时跟随逻辑全局开关。全局禁用对所有未显式启用的工作区隐藏。Host 维护每个服务器的可见工作区集合（`visibleWorkspaces`）与挂载需求（`mountDesired = 逻辑全局启用 或 存在非暂停的 enabled 工作区覆盖`）。
-- **允许与官方不一致**：官方行开关同时是官方 MCP 管理器的挂载控制。Host 通过官方 `connectors` 服务的 `watchServers`/`setServerEnabled` 自动把官方行同步为挂载需求：全局禁用但某工作区启用时，官方行为保持服务器运行而被打开，官方 Connectors 页会显示为已启用，行上会显示“为工作区保持运行”标签；官方页的外部开关变化会被视为逻辑全局开关的变化（工作区覆盖保留），随后挂载状态再次按规则对齐，行上会提示“官方开关已按插件规则重新对齐”或“已同步官方开关到全局状态”。想切换逻辑全局状态请在本插件面板操作；只要仍有工作区启用，官方行就会被保持挂载。挂载切换被拒绝时会做有限次退避重试（默认 1.5s / 5s / 15s，可用配置 `mcpMountRetryDelaysMs` 调整），失败原因与“正在同步挂载状态”会显示在行上。
+- **允许与官方不一致**：官方行开关同时是官方 MCP 管理器的挂载控制。Host 通过官方 `connectors` 服务的 `watchServers`/`setServerEnabled` 自动把官方行同步为挂载需求：全局禁用但某工作区启用时，官方行为保持服务器运行而被打开，官方 Connectors 页会显示为已启用，行上会显示“为工作区保持运行”标签；官方页的外部开关变化会被视为逻辑全局开关的变化（工作区覆盖保留），随后挂载状态再次按规则对齐，行上会提示“官方开关已按插件规则重新对齐”或“已同步官方开关到全局状态”。想切换逻辑全局状态请在本插件面板操作；只要仍有工作区启用，官方行就会被保持挂载。挂载切换被拒绝时会做有限次退避重试（默认 1.5s / 5s / 15s，可用配置 `mcpMountRetryDelaysMs` 调整），失败原因与“正在同步挂载状态”会显示在行上。官方流未确认的切换不会永远占住行：等待超过 `mcpMountPendingTimeoutMs`（默认 30 秒，`0` 关闭等待）即解除并按剩余预算重试。
 - **行操作**：沿用其他模块的分割按钮——主按钮是当前生效状态的反向动作（全局启用/禁用，或清除本工作区禁用），下拉提供该状态下的两个方向（`禁用（工作区）` + `禁用`，或 `启用` + `启用（工作区）`）；全局动作会同时清除当前工作区覆盖。工作区禁用后按主按钮只清除工作区覆盖，不重写已开启的官方开关，也不为已运行的本地命令重复弹风险确认；真正会启动本地命令的操作（全局启用，或工作区启用时官方行为停用状态）才弹出风险确认。
 - **真正生效**：属于工作区 W 的会话里，对 W 不可见的服务器，其 `mcp__<服务器名>__*` 工具不出现在模型工具清单中，调用被拒绝；其他工作区不受影响。会话归属优先取工作区注册表的成员关系（会话移入子目录/worktree 仍属于该工作区），未附加到工作区时回退到会话工作目录/起始目录，再回退到最近的祖先工作区。暂停工作区忽略覆盖但保留逻辑全局禁用。运行环境缺少 `tools` 或 `workingDirectory` 服务时无法可靠执行，面板会停用工作区开关并显示原因。
 - **按需加载与 PTC**：`toolLoading: on-demand` 的服务器默认只暴露 `mcp__<服务器名>__load_tools`，禁用后加载器也会被隐藏；已经加载进会话自身作用域的工具无法再被 `restrict` 移除，但 `tools.guard` 仍会拒绝调用。只挂载 PTC 根、无法枚举已注册 MCP 工具名的部署里，可见性掩码无法列出工具名，调用拦截仍然生效；此时面板显示“可见性降级”警告。如果工具注册项带有 MCP 服务器来源元数据（`mcpServer` / `mcpServerName`），可见性判定会优先使用它而不是名字前缀；当前官方 DSH 尚未提供该元数据，相关能力请求记录在 `docs/upstream-mcp-visibility.md`。
@@ -420,6 +420,7 @@ bundle 行接受常规的可选配置：
     rulesHome: ~/.dsh/rules  # the global rules directory
     rulesBudgetBytes: 32768  # ceiling on one injected rule frame
     mcpMountRetryDelaysMs: [1500, 5000, 15000]  # retry backoff for refused official mount switches
+    mcpMountPendingTimeoutMs: 30000         # stop waiting for official confirmation after 30s (0 = never)
     enabled: true            # set false to mount nothing
 ```
 

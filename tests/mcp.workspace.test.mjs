@@ -1309,6 +1309,64 @@ test('mount reconciler stops retrying after the retry budget and reports the las
   mounts.dispose()
 })
 
+test('mount reconciler gives up on an unconfirmed switch after the pending timeout and retries within budget', async () => {
+  const store = await memoryStore()
+  const ONE = path.resolve('/work/one')
+  await store.set(ONE, mcpOverrideKey('foo'), 'enabled')
+  const globals = new McpGlobalStore({ filePath: null })
+  await globals.load()
+  await globals.set('foo', false)
+  // A face whose switch resolves but whose stream never publishes the result:
+  // without a pending timeout the row would wait forever.
+  const calls = []
+  const connectors = {
+    async *watchServers(signal) {
+      yield {
+        available: true,
+        revision: 'rev-1',
+        servers: [rowOf('row-foo', 'foo', 'off')],
+      }
+      await new Promise((resolve) => {
+        signal.addEventListener('abort', () => resolve(undefined))
+      })
+    },
+    async setServerEnabled(id, enabled, revision) {
+      calls.push({ id, enabled, revision })
+    },
+  }
+  const visibility = createMcpVisibility({
+    overrides: store,
+    globals,
+    paused: () => false,
+    officialEnabled: () => true,
+    serverNames: () => ['foo'],
+    knownWorkspaces: () => [ONE],
+  })
+  const warnings = []
+  const mounts = createMcpMountReconciler({
+    connectors,
+    visibility,
+    globals,
+    removeServers: async () => 0,
+    retryDelaysMs: [2],
+    pendingTimeoutMs: 5,
+    warn: (message) => warnings.push(String(message)),
+  })
+  await waitFor(() => calls.length === 1, 'first switch')
+  await waitFor(() => calls.length === 2, 'retry after the pending timeout')
+  await waitFor(
+    () => (mounts.status('foo')?.mountError ?? '').includes('confirm'),
+    'timeout error becomes visible',
+  )
+  assert.equal(calls.length, 2, 'the unconfirmed switch is retried once within the budget')
+  assert.equal(mounts.status('foo')?.mountPending, false)
+  assert.ok(warnings.some((line) => line.includes('was not confirmed')))
+  // The budget [2] is spent after the second attempt; no further calls follow.
+  await new Promise((resolve) => setTimeout(resolve, 40))
+  assert.equal(calls.length, 2)
+  mounts.dispose()
+})
+
 test('mount reconciler switches multiple rows sequentially across revisions', async () => {
   const store = await memoryStore()
   const ONE = path.resolve('/work/one')

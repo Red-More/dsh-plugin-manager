@@ -30,7 +30,9 @@
   在官方管理器列表也没有任何覆盖的陈旧键会被清理。旧的 `mcp.json` 仍不读取、不迁移。
 - **挂载失败重试与状态可观测**：`connectors/refused` 等挂载切换失败会记录 `mountError`，
   按 `mcpMountRetryDelaysMs`（默认 `[1500, 5000, 15000]`）做有限次退避重试；
-  `connectors/conflict` 不报错，等待官方推送新 revision 后再对齐。`states` 新增
+  `connectors/conflict` 不报错，等待官方推送新 revision 后再对齐。官方流迟迟不确认
+  切换结果时，该行的 pending 状态在 `mcpMountPendingTimeoutMs`（默认 30000ms，`0` 表示
+  永不超时）后解除并按剩余预算重试，不会永远占住“正在同步挂载状态”。`states` 新增
   `mountPending`、`mountError`、`mountNotice`，面板行上显示“正在同步挂载状态”“挂载
   状态同步失败”与外部官方开关的反馈标签（重新对齐 / 已采纳）。
 - **运行期降级与共享资源工具**：当 `tools.getAll()` 只能看到 `run_code`（PTC-only 根）
@@ -42,6 +44,10 @@
   当前能力缺口记录在 `docs/upstream-mcp-visibility.md`。
 - **修复**：技能 provider 与技能 catalog 现在跳过共享存储里 `agent:` / `rule:` / `mcp:` 等
   带命名空间的记录，避免它们被误当作技能候选或重建为失效技能行。
+- **修复**：系统设置的模块管理页读取 MCP 紧凑列表时，改为按解析出的宿主默认工作区直接
+  调用 `/mcp-overrides`，不再改写共享 MCP 控制器的工作区作用域。此前打开设置页会把面板
+  的作用域悄悄切到宿主默认工作区：面板行上显示的覆盖与行操作写入的目标工作区都可能
+  因此指向错误的工作区。
 - **文档与测试**：更新中英文 README、`docs/plan-mcp-module.md`、设置对话框说明与 i18n 文案；
   新增 `tests/mcp.workspace.test.mjs` 覆盖两层合并、覆盖路由、运行期可见性/调用拦截、
   工作区生命周期与分割按钮动作，并扩展 MCP 控制器与渲染测试。

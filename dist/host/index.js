@@ -2187,6 +2187,7 @@ function createMcpEnforcement(deps) {
 
 // src/host/mcp/mount.ts
 var DEFAULT_RETRY_DELAYS = [1500, 5e3, 15e3];
+var DEFAULT_PENDING_TIMEOUT_MS = 3e4;
 function messageOf4(error) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -2198,6 +2199,7 @@ function errorCode(error) {
 function createMcpMountReconciler(deps) {
   const abort = new AbortController();
   const retryDelays = deps.retryDelaysMs ?? DEFAULT_RETRY_DELAYS;
+  const pendingTimeoutMs = deps.pendingTimeoutMs ?? DEFAULT_PENDING_TIMEOUT_MS;
   let disposed = false;
   let latest;
   const pending = /* @__PURE__ */ new Map();
@@ -2209,6 +2211,7 @@ function createMcpMountReconciler(deps) {
   const attempts = /* @__PURE__ */ new Map();
   const statuses = /* @__PURE__ */ new Map();
   const retryTimers = /* @__PURE__ */ new Map();
+  const pendingTimers = /* @__PURE__ */ new Map();
   let chain = Promise.resolve();
   const enqueue = (task) => {
     const next = chain.then(task, task);
@@ -2228,6 +2231,28 @@ function createMcpMountReconciler(deps) {
     if (timer === void 0) return;
     clearTimeout(timer);
     retryTimers.delete(name2);
+  };
+  const clearPendingTimer = (name2) => {
+    const timer = pendingTimers.get(name2);
+    if (timer === void 0) return;
+    clearTimeout(timer);
+    pendingTimers.delete(name2);
+  };
+  const armPendingTimeout = (name2) => {
+    clearPendingTimer(name2);
+    if (pendingTimeoutMs <= 0) return;
+    const timer = setTimeout(() => {
+      pendingTimers.delete(name2);
+      if (disposed || !pending.has(name2)) return;
+      pending.delete(name2);
+      const failuresNow = (attempts.get(name2) ?? 0) + 1;
+      attempts.set(name2, failuresNow);
+      const message = `official stream did not confirm the mount switch within ${pendingTimeoutMs}ms`;
+      patchStatus(name2, { mountPending: false, mountError: message });
+      deps.warn(`skill-manager: official MCP mount switch for '${name2}' was not confirmed: ${message}`);
+      scheduleRetry(name2);
+    }, pendingTimeoutMs);
+    pendingTimers.set(name2, timer);
   };
   const scheduleRetry = (name2) => {
     clearRetry(name2);
@@ -2255,6 +2280,7 @@ function createMcpMountReconciler(deps) {
       if (official === desired) {
         if (pending.get(name2) === desired) {
           pending.delete(name2);
+          clearPendingTimer(name2);
           patchStatus(name2, { mountPending: false });
         }
         clearRetry(name2);
@@ -2269,6 +2295,7 @@ function createMcpMountReconciler(deps) {
       patchStatus(name2, { mountPending: true, mountError: void 0 });
       try {
         await deps.connectors.setServerEnabled(row.id, desired, list.revision);
+        armPendingTimeout(name2);
         return;
       } catch (error) {
         pending.delete(name2);
@@ -2306,6 +2333,7 @@ function createMcpMountReconciler(deps) {
         if (pendingDesired !== void 0) {
           if (pendingDesired === official) {
             pending.delete(name2);
+            clearPendingTimer(name2);
             patchStatus(name2, { mountPending: false });
           }
           lastOfficial.set(name2, official);
@@ -2347,6 +2375,7 @@ function createMcpMountReconciler(deps) {
     for (const name2 of vanished) {
       lastOfficial.delete(name2);
       pending.delete(name2);
+      clearPendingTimer(name2);
       attempts.delete(name2);
       clearRetry(name2);
       statuses.delete(name2);
@@ -2393,6 +2422,8 @@ function createMcpMountReconciler(deps) {
       abort.abort();
       for (const timer of retryTimers.values()) clearTimeout(timer);
       retryTimers.clear();
+      for (const timer of pendingTimers.values()) clearTimeout(timer);
+      pendingTimers.clear();
     },
     officialNames: () => {
       if (!everHadList) return void 0;
@@ -7131,6 +7162,7 @@ function apply(ctx, config = {}) {
           names
         ),
         ...config.mcpMountRetryDelaysMs === void 0 ? {} : { retryDelaysMs: config.mcpMountRetryDelaysMs },
+        ...config.mcpMountPendingTimeoutMs === void 0 ? {} : { pendingTimeoutMs: config.mcpMountPendingTimeoutMs },
         onChanged: syncMcpState,
         warn: (message) => warn(message)
       });
