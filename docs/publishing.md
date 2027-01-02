@@ -29,8 +29,43 @@
    npm publish --access public
    ```
 
-   常见失败：`ENEEDAUTH` 表示未登录；`EOTP` 需要输入 2FA 验证码；`403` 表示包名被占用或
-   账号没有发布权限。
+   如果返回下面的错误，说明账号要求 2FA 或当前令牌没有开启 2FA bypass；与包内容无关：
+
+   ```text
+   403 ... Two-factor authentication or granular access token with bypass 2fa enabled is required to publish packages.
+   ```
+
+   两种处理方式（任选其一）：
+
+   **方式 A：使用 6 位验证码（TOTP）**
+
+   在运行发布的机器上执行（验证码来自绑定到 npm 账号的验证器，不要写入仓库或聊天）：
+
+   ```bash
+   npm publish --access public --otp=<6-DIGIT-CODE>
+   ```
+
+   **方式 B：一次性 Granular Access Token（开启 bypass 2FA）**
+
+   1. 打开 npmjs.com → Access Tokens → Generate New Token → Granular Access Token。
+   2. 过期时间选择最短可用值；Packages and scopes 选择 Read and write（新包尚未存在时可先选
+      All packages，发布后立即撤销该令牌）。
+   3. 勾选 **Bypass two-factor authentication for publish**。
+   4. 在 PowerShell 中发布（令牌只写入临时配置文件，发布后删除并撤销）：
+
+      ```powershell
+      $token = Read-Host 'npm token'
+      $rc = Join-Path $env:TEMP 'npm-publish.npmrc'
+      "//registry.npmjs.org/:_authToken=$token" | Set-Content -NoNewline -Encoding ascii $rc
+      npm publish --access public --registry=https://registry.npmjs.org --userconfig $rc
+      Remove-Item $rc -Force
+      Remove-Variable token
+      ```
+
+   5. 发布成功后立即在 npm 账号中撤销该令牌。
+
+   其他常见失败：`ENEEDAUTH` 表示未登录；`EOTP` 需要输入 2FA 验证码；没有 2FA 提示的
+   `403` 表示包名被占用或账号没有发布权限。
 
 4. 验证发布结果：
 
