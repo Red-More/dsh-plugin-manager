@@ -1,9 +1,9 @@
-# Bundle patch for the agent configuration manager: inserts its plugin row into
-# the profile roster. The row mounts the Host half (scan, override store, shadow
-# provider, install routes, agents, rules) and the browser half loads from the
-# `./client` export. The row id `skill-manager` is kept for compatibility with
-# existing profile overrides and state.
+# Bundle patch for the plugin manager: inserts its plugin row into the profile
+# roster. The row mounts the Host half (scan, override store, shadow provider,
+# install routes, agents, rules) and the browser half loads from the `./client`
+# export. The row id `skill-manager` is kept for compatibility with existing
+# profile overrides and state.
 - insert:
     - id: skill-manager
-      name: 'dsh-agent-config-manager'
+      name: 'dsh-agent-plugin-manager'
       config: {}

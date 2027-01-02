@@ -4,18 +4,20 @@
 
 ## 0.9.0 — 2026-01-02
 
-### 名称与发布元数据（智能体配置管理器）
+### 名称与发布元数据（DSH 插件管理器）
 
-- **统一对外名称**：插件名称由“技能管理器 / Skill manager”改为“智能体配置管理器 /
-  Agent config manager”，侧边栏入口改为“智能体配置 / Agent config”。名称覆盖技能、
-  预置子智能体、规则与 MCP 服务器四个模块；本插件不管理插件（bundle）本身，README
-  新增明确说明。
+- **统一对外名称**：插件名称由“技能管理器 / Skill manager”改为“DSH 插件管理器 /
+  DSH plugin manager”，侧边栏入口改为“插件管理 / Plugin manager”。定位沿用
+  Claude Code 的插件模型：技能、预置子智能体、规则与 MCP 服务器都是智能体的扩展插件
+  组件；README 新增与 Claude Code 插件的对照表，并说明本管理器不管理 DSH 运行时的
+  npm bundle（本管理器自身以 DSH bundle 形式安装）。
 - **npm 包名调整**：`dsh-plugin-manager` 这个 npm 名称已被另一个项目占用，本项目改用
-  `dsh-agent-config-manager` 并升至 0.9.0；仓库名、内部状态目录
+  `dsh-agent-plugin-manager` 并升至 0.9.0；仓库名、内部状态目录
   （`~/.dsh/dsh-plugin-manager/`）与 API 前缀保持不变，已有配置无需迁移。
-- **元数据补全**：`package.json` 增加 `dsh-bundle`、`rules` 关键词与 `publishConfig`；
-  `locale/*.json` 与客户端回退元数据同步；README 中英文补充可复制的安装命令、快速使用
-  步骤与功能一览；新增根目录 `screenshots.json` 供插件市场读取截图。
+- **元数据补全**：`package.json` 增加 `dsh-bundle`、`plugin-manager`、`agent-plugins`、
+  `rules` 关键词与 `publishConfig`；`locale/*.json` 与客户端回退元数据同步；README 中英文
+  补充可复制的安装命令、快速使用步骤与功能一览；新增根目录 `screenshots.json` 供插件
+  市场读取截图。
 - **发布与收录**：新增基于 npm trusted publishing 的标签发布工作流，并补充
   awesome-dsh-plugin、1024Store、dsh.so 的收录条目。
 

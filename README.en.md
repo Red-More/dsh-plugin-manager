@@ -1,16 +1,38 @@
 [中文](README.md) | English
 
-# Agent config manager for DeepSeek Harness
+# DSH plugin manager for DeepSeek Harness
 
-One panel for the configuration that shapes a DeepSeek Harness agent: **skills**,
+One panel to manage the plugins of a DeepSeek Harness agent: **skills**,
 **preset subagents**, **rules** and **MCP servers**. The workspace picker applies
 to skills, subagents and rules; MCP servers are profile-wide and are read and
 written through the official Connectors service.
+
+A Claude Code plugin is a directory with a `.claude-plugin/plugin.json` manifest
+that packages components such as `skills/`, `agents/`, `hooks/` and `.mcp.json`
+as one installable unit, installed through `/plugin` and marketplaces and enabled
+at the user, project or local scope. This manager brings the corresponding DSH
+components — skills, subagents, rules and MCP servers — into one panel with a
+global layer and per-workspace overrides.
+
+> This manager does not install, enable or remove DSH runtime npm bundles; that
+> is the job of the built-in plugin manager of DSH. The manager itself is
+> installed as a DSH bundle.
 
 DeepSeek Harness discovers skills from several places at once — the project you
 are in, your home directory, the harness itself, and any plugin that ships its
 own. This plugin puts all of that in one panel, and lets a single workspace
 disagree with the global configuration without touching anyone else's.
+
+## How it maps to Claude Code plugins
+
+| Claude Code plugin | In this manager |
+| --- | --- |
+| `skills/` (`SKILL.md` instructions) | Skills tab: browse, install from GitHub / a local folder / a ZIP archive, preview and edit the body, enable per workspace |
+| `agents/` (subagent definitions) | Agents tab: subagent cards, `delegate_agent` delegation, enable per workspace |
+| `.mcp.json` (MCP servers) | MCP tab: read and write through the official Connectors service, enable, disable, test connections |
+| Project conventions (such as `CLAUDE.md`) | Rules tab: global and directory-level rules, on-demand loading, `@rule:<name>` and `rules_load` |
+| User / project / local scopes of `/plugin` | Global layer plus per-workspace enablement overrides (`overrides.json`) |
+| Marketplaces and packaged plugins | The 拓展 tab: currently an entry placeholder; third-party plugin packages are not implemented |
 
 ## What you get
 
@@ -21,10 +43,6 @@ disagree with the global configuration without touching anyone else's.
 | **Rules** | Manages global and directory-level rules with three activation modes (always, model-decided, manual). Rules are injected as a `<system-reminder>` frame, with the `rules_load` tool and `@rule:<name>` mentions. |
 | **MCP** | Reads, edits, enables, disables, tests and restarts custom MCP servers through the official Connectors and MCP manager services, with JSON (default) and form views in live sync with the official Connectors page. |
 | **Module settings** | Settings → Module management lets you turn off the skills, subagents, rules or MCP entry of this plugin independently. |
-
-> This plugin does not manage plugins (bundles) themselves. Install, enable and
-> remove plugins with the built-in plugin manager of DSH; this plugin manages the
-> skills, subagents, rules and MCP servers an agent uses.
 
 ### Screenshots
 
@@ -46,8 +64,8 @@ disagree with the global configuration without touching anyone else's.
 
 ## Install
 
-The plugin is a DSH bundle installed into a DSH profile rather than copied by
-hand.
+The manager itself is a DSH bundle installed into a DSH profile rather than
+copied by hand.
 
 Install from GitHub (the built artifacts `dist/host/index.js` and `client.js` are
 committed, so no build step is needed):
@@ -62,20 +80,20 @@ Install from a local checkout:
 dsh plugin --profile web add /absolute/path/to/dsh-plugin-manager
 ```
 
-Install from npm (available once the package `dsh-agent-config-manager` is
+Install from npm (available once the package `dsh-agent-plugin-manager` is
 published):
 
 ```bash
-dsh plugin --profile web add dsh-agent-config-manager
+dsh plugin --profile web add dsh-agent-plugin-manager
 ```
 
 It requires DeepSeek Harness 0.4.0-rc.1 or a later compatible 0.4.x release
 (`engines.dsh: ^0.4.0-rc.1`). Reload the profile (or restart DSH) after
-installing; the **Agent config** row appears in the sidebar, and Settings →
-Plugins shows the plugin as **Agent config manager**.
+installing; the **Plugin manager** row appears in the sidebar, and Settings →
+Plugins shows the plugin as **DSH plugin manager**.
 
 > Naming: the repository keeps the name `dsh-plugin-manager`, while the npm
-> package is `dsh-agent-config-manager`. The npm name `dsh-plugin-manager` is
+> package is `dsh-agent-plugin-manager`. The npm name `dsh-plugin-manager` is
 > already taken by another project, so this package uses a new name; both point
 > to this repository. The plugin's internal state directory
 > (`~/.dsh/dsh-plugin-manager/`) and API prefix stay unchanged, so existing
@@ -83,7 +101,7 @@ Plugins shows the plugin as **Agent config manager**.
 
 ## Quick start
 
-1. Open **Agent config** in the sidebar and switch between the 拓展 / MCP / 技能 /
+1. Open **Plugin manager** in the sidebar and switch between the 拓展 / MCP / 技能 /
    智能体 / 规则 tabs at the top.
 2. **Install a skill**: on the Skills tab choose Upload, then paste a GitHub URL,
    pick a local folder or choose a ZIP archive. The dialog detects every skill in
@@ -119,14 +137,15 @@ Plugins shows the plugin as **Agent config manager**.
 
 ## What it does
 
-The **Agent config** row sits in the sidebar. Selecting it opens a page in the
+The **Plugin manager** row sits in the sidebar. Selecting it opens a page in the
 center column:
 
 - **Tabs across the top** separate 拓展 (extensions), MCP, 技能 (skills),
   智能体 (agents) and 规则 (rules). 技能, MCP, 智能体 and 规则 are
   implemented; 拓展 is a placeholder that says so instead of doing nothing. This
-  plugin does not manage plugins (bundles) themselves; use the built-in plugin
-  manager of DSH for installing, enabling and removing plugins.
+  manager manages the plugin components of an agent; installing, enabling and
+  removing DSH runtime npm bundles stays with the built-in plugin manager of
+  DSH.
 - **A workspace picker** on the right scopes the page to exactly one workspace.
   There is no "all workspaces" entry: an override belongs to one workspace, and
   a scope that nothing is stored against would silently show another
@@ -566,7 +585,7 @@ effects, so this is what checks the interaction.
 Publishing to npm needs two things first:
 
 1. A first publish by an npm account that owns the name
-   `dsh-agent-config-manager` (the first publish needs a token with publish
+`dsh-agent-plugin-manager` (the first publish needs a token with publish
    rights, or the package must be created on the npm website first).
 2. Add the GitHub repository `Red-More/dsh-plugin-manager` and the workflow
    `publish.yml` (empty environment) under the package's Settings → Trusted
@@ -717,7 +736,7 @@ the card file; use "copy to my directory" when the link must be preserved.
   offered session-only directories, which is how two workspaces on the left became
   three in the picker).
 - The panel **does not poll**. Every "read the truth" entry point triggers a full
-  refresh: opening or re-entering the agent config panel, switching pages inside the
+  refresh: opening or re-entering the plugin manager, switching pages inside the
   panel (拓展 / MCP / 技能 / 智能体 / 规则), switching the source filter (全部 / 全局 /
   工作区 / 拓展 / 内置), changing the workspace, pressing refresh, and any
   mutation's read-back. If the selected workspace no longer exists, that read

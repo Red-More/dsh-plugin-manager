@@ -182,7 +182,7 @@ html,body{margin:0;height:100%;background:var(--dsw-alias-bg-base)}
 `
 
 const html = `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>Agent config manager</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>DSH plugin manager</title>
 <style>${tokens}${CSS}</style></head>
 <body>
 <div class="dsm-view" style="height:100vh">

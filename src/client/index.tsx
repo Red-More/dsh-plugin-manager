@@ -108,8 +108,8 @@ export function apply(ctx: ClientContext): void {
     () => {
       try {
         return ctx.locale.register(NS, {
-          zh: { meta: { title: '智能体配置管理器' } },
-          en: { meta: { title: 'Agent config manager' } },
+          zh: { meta: { title: 'DSH 插件管理器' } },
+          en: { meta: { title: 'DSH plugin manager' } },
         })
       } catch {
         return () => undefined

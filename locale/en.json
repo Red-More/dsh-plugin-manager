@@ -1,9 +1,9 @@
 {
   "meta": {
-    "title": "Agent config manager",
-    "description": "Manage DeepSeek Harness skills, preset subagents, rules and MCP servers in one panel: browse, install, preview and edit skills by source; manage subagent cards and rules; edit MCP servers through the official Connectors service; override enablement per workspace."
+    "title": "DSH plugin manager",
+    "description": "Manage the plugin components of DeepSeek Harness agents: browse, install, preview and edit skills; manage preset subagents and rules; edit MCP servers through the official Connectors service; override enablement per workspace."
   },
   "entry": {
-    "label": "Agent config"
+    "label": "Plugin manager"
   }
 }

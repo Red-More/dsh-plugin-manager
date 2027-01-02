@@ -758,7 +758,7 @@ export type Dictionary = { readonly [K in MessageKey]: string }
 
 /** Chinese copy. */
 export const zh: Dictionary = {
-  'entry.label': '智能体配置',
+  'entry.label': '插件管理',
   title: '技能',
   'stats.line': '技能总数 {total} · 已启用 {enabled} · 已禁用 {disabled}',
   refresh: '刷新',
@@ -832,7 +832,7 @@ export const zh: Dictionary = {
   'settings.cleanup.done': '已清理 {count} 条记录。',
   'settings.timing': '配置何时生效',
   'settings.timing.live': '在这里切换启用状态会立即写入，面板随即读到新状态，新的对话从一开始就使用它。已经存在的对话不会中途改变：需要等该 agent 结束，或你打断并重新输入指令，才会使用新配置；DSH 重启后同样生效。',
-  'settings.timing.file': '如果技能文件是在面板之外被修改或删除的，点刷新、切换页面或重新进入智能体配置即可重新扫描；扫描结果不依赖旧缓存。',
+  'settings.timing.file': '如果技能文件是在面板之外被修改或删除的，点刷新、切换页面或重新进入插件管理即可重新扫描；扫描结果不依赖旧缓存。',
 
   'settings.install': '导入默认值',
   'settings.installHint': '上传技能时对话框会按这里选的目录和方式预填；也可以在对话框里单次改动。',
@@ -1505,7 +1505,7 @@ export const zh: Dictionary = {
 
 /** English copy. */
 export const en: Dictionary = {
-  'entry.label': 'Agent config',
+  'entry.label': 'Plugin manager',
   title: 'Skills',
   'stats.line': '{total} skills · {enabled} enabled · {disabled} disabled',
   refresh: 'Refresh',
@@ -1579,7 +1579,7 @@ export const en: Dictionary = {
   'settings.cleanup.done': 'Removed {count} records.',
   'settings.timing': 'When changes take effect',
   'settings.timing.live': 'A toggle here is written immediately and the panel sees it at once; new conversations start from it. An existing conversation does not change mid-flight: the new configuration applies once that agent finishes, or when you interrupt and send a new instruction; a harness restart also applies it.',
-  'settings.timing.file': 'If a skill file was changed or deleted outside this panel, press refresh, switch page, or re-enter the agent config panel to rescan; the result never comes from a stale cache.',
+  'settings.timing.file': 'If a skill file was changed or deleted outside this panel, press refresh, switch page, or re-enter the plugin manager to rescan; the result never comes from a stale cache.',
 
   'settings.install': 'Install defaults',
   'settings.installHint': 'The upload dialog prefills these; each upload can still change them for that one install.',

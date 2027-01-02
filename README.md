@@ -1,14 +1,34 @@
 [English](README.en.md) | 中文
 
-# DeepSeek Harness 智能体配置管理器
+# DeepSeek Harness 插件管理器
 
-一个集中的面板，管理 DeepSeek Harness 中影响智能体行为的配置：**技能**（skills）、
+一个集中的面板，管理 DeepSeek Harness 智能体的插件：**技能**（skills）、
 **预置子智能体**（subagents）、**规则**（rules）与 **MCP 服务器**。工作区选择作用于
 技能、子智能体与规则；MCP 服务器是 profile 级配置，经由官方 Connectors 服务读写。
+
+Claude Code 的插件（plugin）是一个带 `.claude-plugin/plugin.json` 清单的目录，用
+`skills/`、`agents/`、`hooks/`、`.mcp.json` 等组件把一组能力打包成一个安装单元，通过
+`/plugin` 与 marketplace 安装，并按 user / project / local 作用域启用。本管理器把 DSH 中
+对应的扩展组件——技能、子智能体、规则与 MCP 服务器——集中到一个面板管理，并提供全局层
+与工作区覆盖。
+
+> 本管理器不安装、启停或卸载 DSH 运行时的 npm bundle（那是 DSH 自带插件管理器的职责）。
+> 本管理器本身以一个 DSH bundle 的形式安装。
 
 DeepSeek Harness 会同时从多个位置发现技能 —— 当前所在的项目、你的主目录、
 harness 自身，以及任何自带技能的插件。本插件把这一切汇总到一个面板中，并允许
 单个工作区与全局配置不一致，而不影响其他人。
+
+## 与 Claude Code 插件的对应
+
+| Claude Code 插件 | 本管理器 |
+| --- | --- |
+| `skills/`（`SKILL.md` 指令） | 技能标签页：浏览、从 GitHub／本地文件夹／ZIP 安装、预览与编辑正文、按工作区启停 |
+| `agents/`（子智能体定义） | 智能体标签页：子智能体卡片、`delegate_agent` 委派、按工作区启停 |
+| `.mcp.json`（MCP 服务器） | MCP 标签页：经官方 Connectors 服务读写、启停、测试连接 |
+| 项目约定（如 `CLAUDE.md`） | 规则标签页：全局与目录级规则、按需注入、`@rule:<名字>` 与 `rules_load` |
+| `/plugin` 的 user / project / local 作用域 | 全局层 + 按工作区的启用覆盖（`overrides.json`） |
+| marketplace 与打包插件 | 「拓展」标签页：目前是入口占位，第三方插件包尚未实现 |
 
 ## 功能一览
 
@@ -19,9 +39,6 @@ harness 自身，以及任何自带技能的插件。本插件把这一切汇总
 | **规则** | 管理全局与目录级规则；支持始终生效、智能生效、手动生效三种方式；以 `<system-reminder>` 注入，并提供 `rules_load` 工具与 `@rule:<名字>` 提及。 |
 | **MCP** | 通过官方 Connectors 与 MCP 管理器服务读取、编辑、启停、测试和重启自定义 MCP 服务器；默认 JSON 视图、可切换表单，与官方连接器页双向实时同步。 |
 | **模块设置** | 在 系统设置 → 模块管理 中单独关闭技能、子智能体、规则或 MCP 管理入口。 |
-
-> 本插件不管理插件（bundle）本身。安装、启停与卸载插件请使用 DSH 自带的插件管理器；
-> 本插件管理的是智能体使用的技能、子智能体、规则与 MCP 服务器。
 
 ### 功能截图
 
@@ -43,7 +60,7 @@ harness 自身，以及任何自带技能的插件。本插件把这一切汇总
 
 ## 安装
 
-本插件是一个 DSH bundle，安装到 DSH 的 profile 中，而不是手工复制文件。
+本管理器本身以一个 DSH bundle 的形式安装到 DSH 的 profile 中，而不是手工复制文件。
 
 从 GitHub 安装（构建产物 `dist/host/index.js` 与 `client.js` 已提交到仓库，无需构建步骤）：
 
@@ -57,24 +74,24 @@ dsh plugin --profile web add github:Red-More/dsh-plugin-manager
 dsh plugin --profile web add /absolute/path/to/dsh-plugin-manager
 ```
 
-通过 npm 安装（包 `dsh-agent-config-manager` 发布后可用）：
+通过 npm 安装（包 `dsh-agent-plugin-manager` 发布后可用）：
 
 ```bash
-dsh plugin --profile web add dsh-agent-config-manager
+dsh plugin --profile web add dsh-agent-plugin-manager
 ```
 
 需要 DeepSeek Harness 0.4.0-rc.1 或更新的兼容 0.4.x 版本（`engines.dsh: ^0.4.0-rc.1`）。
-安装后重新加载 profile（或重启 DSH）；侧边栏会出现 **智能体配置** 一行，DSH 的
-设置 → 插件 页面中本插件以 **智能体配置管理器** 显示。
+安装后重新加载 profile（或重启 DSH）；侧边栏会出现 **插件管理** 一行，DSH 的
+设置 → 插件 页面中本插件以 **DSH 插件管理器** 显示。
 
-> 名称说明：仓库沿用 `dsh-plugin-manager`，npm 包名为 `dsh-agent-config-manager`。
+> 名称说明：仓库沿用 `dsh-plugin-manager`，npm 包名为 `dsh-agent-plugin-manager`。
 > `dsh-plugin-manager` 这个 npm 名称已被另一个项目占用，因此本项目的 npm 包使用新名称；
 > 两者指向同一个仓库。插件内部的状态目录（`~/.dsh/dsh-plugin-manager/`）与 API 前缀
 > 保持不变，已有配置无需迁移。
 
 ## 快速使用
 
-1. 打开侧边栏的 **智能体配置**，在顶部的 拓展 / MCP / 技能 / 智能体 / 规则 标签间切换。
+1. 打开侧边栏的 **插件管理**，在顶部的 拓展 / MCP / 技能 / 智能体 / 规则 标签间切换。
 2. **安装技能**：在「技能」标签页点「上传」，粘贴 GitHub 链接、选择本地文件夹或 ZIP 压缩包。
    对话框会识别其中的全部技能，逐项勾选后选择位置（全局或当前工作区的 `.dsh/skills` 或
    `.agents/skills`）以及复制或软链方式。已存在的同名技能会被跳过，不会覆盖。
@@ -96,12 +113,12 @@ dsh plugin --profile web add dsh-agent-config-manager
 
 ## 功能
 
-**智能体配置**行位于侧边栏。选中它会在中栏打开一个页面：
+**插件管理**行位于侧边栏。选中它会在中栏打开一个页面：
 
 - **顶部的标签页**区分拓展、MCP、技能、智能体与规则。技能、MCP、智能体与规则已实现；拓展是
-  占位页，会明确说明尚未实现，而不是毫无反应。本插件不管理插件（bundle）本身；安装、启停
-  与卸载插件请使用 DSH 自带的插件管理器。各标签页共用同一条顶栏，因此切换标签页不会改变
-  当前工作区。
+  占位页，会明确说明尚未实现，而不是毫无反应。本管理器管理智能体插件组件；DSH 运行时
+  npm bundle 的安装、启停与卸载由 DSH 自带的插件管理器负责。各标签页共用同一条顶栏，
+  因此切换标签页不会改变当前工作区。
 - **工作区选择器** 位于右侧，把页面限定为恰好一个工作区。没有“全部工作区”这一项：
   覆盖项只属于单个工作区，而一个没有任何存储内容的范围会悄悄显示另一个工作区的
   状态。MCP 标签页读取的是 profile 级官方服务器行，不随工作区选择器变化。
@@ -457,7 +474,7 @@ npm run test       # parsing, merging, enablement, provider contract, the reques
 
 发布到 npm 需要先满足两个前提：
 
-1. 由拥有 `dsh-agent-config-manager` 包名的 npm 账号完成首次发布（首次发布需要具备发布
+1. 由拥有 `dsh-agent-plugin-manager` 包名的 npm 账号完成首次发布（首次发布需要具备发布
    权限的令牌，或先在 npm 网站创建该包）。
 2. 在 npm 包的 Settings → Trusted publishing 中添加 GitHub 仓库
    `Red-More/dsh-plugin-manager` 与工作流 `publish.yml`（环境留空），之后即可由标签推送
@@ -542,8 +559,9 @@ model: workbuddy/deepseek-v4-pro
 
 ## 限制
 
-- “技能”、“MCP”、“智能体”与“规则”标签页可用；拓展是可见的入口占位，尚无行为。
-  本插件不管理插件（bundle）本身，也不提供插件的安装、启停或卸载。
+- “技能”、“MCP”、“智能体”与“规则”标签页可用；“拓展”是第三方打包插件的入口占位，
+  尚无行为。本管理器不安装、启停或卸载 DSH 运行时的 npm bundle——那由 DSH 自带的
+  插件管理器负责。
 - 预览的**所属模型**与**所属拓展包**分区显示 `—` 占位：技能目前不绑定模型，第三方
   插件包也还不能自带技能。分区保留最终结构，将来接入时只是数据变化。
 - 预览的正文编辑器只负责正文：保存时会带上文件里已有的描述与适用场景，改这两个字段
@@ -573,7 +591,7 @@ model: workbuddy/deepseek-v4-pro
   无法解析时才回退到字面归一。
 - 右上角的选择器**只列出 GUI 工作区注册表里的项**，与会话目录无关，因此始终与左侧列表
   一致（早期版本会把“仅被会话使用”的目录也列进去，出现左侧 2 个、选择器 3 个的情况）。
-- 面板**不做轮询**。每次"读取真相"的入口都会触发一次完整刷新：打开/重新进入智能体配置、
+- 面板**不做轮询**。每次"读取真相"的入口都会触发一次完整刷新：打开/重新进入插件管理、
   在面板内部切换页面（拓展 / MCP / 技能 / 智能体 / 规则）、切换来源筛选（全部 / 全局 / 工作区 /
   拓展 / 内置）、切换工作区、点击刷新按钮、以及任何一次改动后的回读。如果当前选中项已
   不存在，那次读取会直接切到一个仍然存在的工作区。滚动位置只在切换工作区时归零，

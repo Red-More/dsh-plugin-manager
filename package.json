@@ -1,7 +1,7 @@
 {
-  "name": "dsh-agent-config-manager",
+  "name": "dsh-agent-plugin-manager",
   "version": "0.9.0",
-  "description": "Agent configuration manager for DeepSeek Harness: browse, install, preview and edit skills; manage preset subagents and rules; edit MCP servers through the official Connectors service; override enablement per workspace.",
+  "description": "Plugin manager for DeepSeek Harness agents: browse, install, preview and edit skills; manage preset subagents and rules; edit MCP servers through the official Connectors service; override enablement per workspace.",
   "type": "module",
   "license": "MIT",
   "author": "Red-More",
@@ -18,6 +18,8 @@
     "dsh",
     "dsh-plugin",
     "dsh-bundle",
+    "plugin-manager",
+    "agent-plugins",
     "skills",
     "skill-manager",
     "mcp",
