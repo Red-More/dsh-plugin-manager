@@ -1,6 +1,6 @@
 {
   "name": "dsh-agent-plugin-manager",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Plugin manager for DeepSeek Harness agents: browse, install, preview and edit skills; manage preset subagents and rules; edit MCP servers through the official Connectors service; override enablement per workspace.",
   "type": "module",
   "license": "MIT",

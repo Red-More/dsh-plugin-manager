@@ -62,7 +62,7 @@ Install from a local checkout:
 dsh plugin --profile web add /absolute/path/to/dsh-plugin-manager
 ```
 
-Install from npm (`dsh-agent-plugin-manager@0.9.0` is published):
+Install from npm (`dsh-agent-plugin-manager` is published):
 
 ```bash
 dsh plugin --profile web add dsh-agent-plugin-manager
