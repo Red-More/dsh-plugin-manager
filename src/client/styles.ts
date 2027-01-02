@@ -404,6 +404,7 @@ export const CSS = `
 .dsm-mcpPane{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding-right:2px}
 .dsm-mcpHead{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .dsm-mcpTitleBlock{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 240px}
+.dsm-mcpTitleRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .dsm-mcpTitle{margin:0;font-size:20px;font-weight:700;line-height:26px;letter-spacing:-.01em}
 .dsm-mcpTitleBlock .dsm-hint{margin:0}
 .dsm-mcpList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;min-width:0}

@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { AgentsPayload } from '../../shared/agent-types.js'
-import type { McpCustomServerView } from '../../shared/mcp-types.js'
+import type { McpCustomServerView, McpOverridesPayload, McpServerVisibilityState } from '../../shared/mcp-types.js'
 import type { RulesPayload } from '../../shared/rules-types.js'
 import {
   MODULE_IDS,
@@ -32,6 +32,7 @@ import type { ListPayload } from '../../shared/types.js'
 import type { Api } from '../api.js'
 import type { Translate } from '../hooks.js'
 import type { McpSyncController, McpSyncState } from '../mcp-controller.js'
+import { mcpRowEnablement } from '../mcp-view.js'
 import type { RulesApi } from '../rules-api.js'
 import { CSS } from '../styles.js'
 
@@ -93,8 +94,20 @@ export function entriesFromSkills(payload: ListPayload): ModuleEntry[] {
   )
 }
 
-/** Build the compact MCP list from the official Connectors rows. */
-export function entriesFromMcp(servers: readonly McpCustomServerView[]): ModuleEntry[] {
+/**
+ * Build the compact MCP list from the official Connectors rows.
+ *
+ * The enabled column reports the merged state for the workspace in view, the
+ * same value the MCP tab shows: a workspace-disabled server reads as disabled
+ * here even though the official row is on, and a paused workspace's overrides
+ * are ignored.
+ */
+export function entriesFromMcp(
+  servers: readonly McpCustomServerView[],
+  overrides: Readonly<Record<string, 'enabled' | 'disabled'>> = {},
+  paused = false,
+  serverStates: Readonly<Record<string, McpServerVisibilityState>> = {},
+): ModuleEntry[] {
   return servers.map((server) => {
     const raw = server.raw
     let description = ''
@@ -110,7 +123,14 @@ export function entriesFromMcp(servers: readonly McpCustomServerView[]): ModuleE
       }
     }
     if (server.state === 'failed') description = server.error
-    return { key: server.id, name: server.name, description, enabled: server.state !== 'off' }
+    const override = paused ? 'default' : overrides[server.name] ?? 'default'
+    const globalEnabled = serverStates[server.name]?.globalEnabled ?? server.state !== 'off'
+    return {
+      key: server.id,
+      name: server.name,
+      description,
+      enabled: mcpRowEnablement(server, override, globalEnabled).effectiveEnabled,
+    }
   })
 }
 
@@ -264,6 +284,7 @@ export function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace
   const [settings, setSettings] = useState<Settings | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
   const [busy, setBusy] = useState<ModuleId | null>(null)
+  const [resolvedWorkspace, setResolvedWorkspace] = useState<string | undefined>(workspace)
   const [mcpSnapshot, setMcpSnapshot] = useState<McpSyncState | undefined>(() => mcpController?.getSnapshot())
   const [lists, setLists] = useState<Record<ModuleId, ModuleListState>>({
     mcp: EMPTY_MODULE_LIST,
@@ -291,6 +312,29 @@ export function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace
 
   // The MCP rows come from the official connectors stream, not from a plugin route.
   useEffect(() => {
+    setResolvedWorkspace(workspace)
+  }, [workspace])
+
+  // The settings page has no workspace picker. Without an explicit workspace it
+  // asks the host for the default one, so the MCP compact list reports the
+  // merged state for the same workspace the other module lists read.
+  useEffect(() => {
+    if (workspace !== undefined) return undefined
+    let alive = true
+    api
+      .workspaces()
+      .then((payload) => {
+        if (alive && payload.workspace !== '') setResolvedWorkspace(payload.workspace)
+      })
+      .catch(() => {
+        // The global layer alone is still a useful compact list.
+      })
+    return () => {
+      alive = false
+    }
+  }, [api, workspace])
+
+  useEffect(() => {
     if (mcpController === undefined) {
       setMcpSnapshot(undefined)
       return undefined
@@ -299,6 +343,32 @@ export function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace
     setMcpSnapshot(mcpController.getSnapshot())
     return mcpController.subscribe(() => setMcpSnapshot(mcpController.getSnapshot()))
   }, [mcpController])
+
+  // The compact list reads the workspace layer straight from the host route
+  // for the workspace in view. It must not rebind the shared MCP controller:
+  // the panel owns that controller's workspace scope, and a settings-page
+  // rebinding would silently point the panel's rows — and their row actions,
+  // which write through the controller's scope — at another workspace.
+  const [mcpOverrides, setMcpOverrides] = useState<McpOverridesPayload | undefined>(undefined)
+  useEffect(() => {
+    if (resolvedWorkspace === undefined || resolvedWorkspace === '') {
+      setMcpOverrides(undefined)
+      return undefined
+    }
+    let alive = true
+    api
+      .mcpOverrides(resolvedWorkspace)
+      .then((payload) => {
+        if (alive) setMcpOverrides(payload)
+      })
+      .catch(() => {
+        // The global layer alone is still a useful compact list.
+        if (alive) setMcpOverrides(undefined)
+      })
+    return () => {
+      alive = false
+    }
+  }, [api, resolvedWorkspace])
 
   const loadList = useCallback(
     (id: ModuleId): void => {
@@ -387,7 +457,16 @@ export function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace
       }
     }
     if (mcpSnapshot.status !== 'ready') return EMPTY_MODULE_LIST
-    return { loading: false, error: undefined, entries: entriesFromMcp(mcpSnapshot.servers) }
+    return {
+      loading: false,
+      error: undefined,
+      entries: entriesFromMcp(
+        mcpSnapshot.servers,
+        mcpOverrides?.overrides ?? {},
+        mcpOverrides?.paused === true,
+        mcpOverrides?.states ?? {},
+      ),
+    }
   })()
 
   return (

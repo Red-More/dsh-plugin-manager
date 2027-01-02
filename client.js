@@ -67,7 +67,14 @@ var ROUTES = {
   ruleSave: `${API_PREFIX}/rule-save`,
   ruleDelete: `${API_PREFIX}/rule-delete`,
   ruleSetGlobal: `${API_PREFIX}/rule-set-global`,
-  ruleSetOverride: `${API_PREFIX}/rule-set-override`
+  ruleSetOverride: `${API_PREFIX}/rule-set-override`,
+  // The MCP module's workspace layer. These routes only read and write the
+  // `mcp:<serverName>` records in the shared override store; server definitions,
+  // credentials, switches, probes and restarts stay with the official
+  // Connectors / MCP manager services.
+  mcpOverrides: `${API_PREFIX}/mcp-overrides`,
+  mcpGlobal: `${API_PREFIX}/mcp-global`,
+  mcpOverridesPrune: `${API_PREFIX}/mcp-overrides/prune`
 };
 var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 var JSON_BODY_MAX = 256 * 1024;
@@ -208,6 +215,27 @@ function createApi() {
       return request(ROUTES.agentSetOverride, {
         method: "POST",
         body: JSON.stringify({ name, override, workspace })
+      });
+    },
+    async mcpOverrides(workspace) {
+      return await request(withWorkspace(ROUTES.mcpOverrides, workspace));
+    },
+    async mcpSetOverride(name, override, workspace) {
+      return await request(ROUTES.mcpOverrides, {
+        method: "POST",
+        body: JSON.stringify({ name, override, workspace })
+      });
+    },
+    async mcpSetGlobal(name, enabled) {
+      return await request(ROUTES.mcpGlobal, {
+        method: "POST",
+        body: JSON.stringify({ name, enabled })
+      });
+    },
+    async mcpPruneOverrides(keep) {
+      return await request(ROUTES.mcpOverridesPrune, {
+        method: "POST",
+        body: JSON.stringify({ keep })
       });
     }
   };
@@ -605,7 +633,7 @@ var zh = {
   "mcp.add": "\u65B0\u5EFA MCP",
   "mcp.addGlobal": "\u65B0\u5EFA\u5168\u5C40 MCP",
   "mcp.addWorkspace": "\u65B0\u5EFA\u5DE5\u4F5C\u533A MCP",
-  "mcp.stats.line": "MCP \u603B\u6570 {total} \xB7 \u5DF2\u542F\u7528 {enabled} \xB7 \u5DF2\u7981\u7528 {disabled}",
+  "mcp.stats.line": "MCP \u603B\u6570 {total} \xB7 \u672C\u5DE5\u4F5C\u533A\u751F\u6548 {enabled} \xB7 \u672A\u751F\u6548 {disabled}",
   "mcp.scope.all": "\u5168\u90E8",
   "mcp.scope.global": "\u5168\u5C40",
   "mcp.scope.workspace": "\u5DE5\u4F5C\u533A",
@@ -629,7 +657,8 @@ var zh = {
   "mcp.statusPill.workspaceDisabled": "\u5F53\u524D\u5DE5\u4F5C\u533A\u7981\u7528",
   "mcp.action.enableGlobal": "\u5168\u5C40\u542F\u7528\u6B64 MCP \u670D\u52A1\u5668",
   "mcp.action.disableGlobal": "\u5168\u5C40\u7981\u7528\u6B64 MCP \u670D\u52A1\u5668",
-  "mcp.action.enableWorkspace": "\u4EC5\u5728\u672C\u5DE5\u4F5C\u533A\u542F\u7528",
+  "mcp.action.enableWorkspace": "\u5728\u672C\u5DE5\u4F5C\u533A\u542F\u7528\uFF08\u6E05\u9664\u5DE5\u4F5C\u533A\u7981\u7528\uFF09",
+  "mcp.action.enableWorkspaceOnly": "\u4EC5\u5728\u672C\u5DE5\u4F5C\u533A\u542F\u7528\uFF1A\u63D2\u4EF6\u4F1A\u4E3A\u8BE5\u5DE5\u4F5C\u533A\u4FDD\u6301\u670D\u52A1\u5668\u8FD0\u884C\uFF0C\u5176\u4ED6\u5DE5\u4F5C\u533A\u4ECD\u9690\u85CF\u5B83",
   "mcp.action.disableWorkspace": "\u4EC5\u5728\u672C\u5DE5\u4F5C\u533A\u7981\u7528",
   "mcp.action.test": "\u6D4B\u8BD5\u8FDE\u63A5",
   "mcp.action.reconnect": "\u91CD\u65B0\u8FDE\u63A5",
@@ -647,7 +676,7 @@ var zh = {
   "mcp.runtime.toolCount": "{count} \u4E2A\u5DE5\u5177",
   "mcp.timing.title": "MCP \u6570\u636E\u540C\u6B65",
   "mcp.timing.live": "\u672C\u63D2\u4EF6\u7684 MCP \u6807\u7B7E\u9875\u4E0E\u5B98\u65B9 Connectors \u5171\u7528\u540C\u4E00\u4EFD\u6570\u636E\u6E90\u548C\u5B98\u65B9\u5199\u5165\u63A5\u53E3\uFF1A\u5728\u4EFB\u4E00\u4FA7\u4FDD\u5B58\u3001\u542F\u505C\u6216\u5220\u9664\uFF0C\u90FD\u4F1A\u7ACB\u5373\u540C\u6B65\u5230\u53E6\u4E00\u4FA7\u3002",
-  "mcp.timing.scope": "\u81EA\u5B9A\u4E49 MCP \u670D\u52A1\u5668\u662F profile \u7EA7\u7684\u5168\u5C40\u914D\u7F6E\uFF0C\u4E0D\u6309\u5DE5\u4F5C\u533A\u5206\u5C42\uFF1B\u5DE5\u4F5C\u533A\u9009\u62E9\u5668\u53EA\u4F5C\u7528\u4E8E\u6280\u80FD\u3001\u89C4\u5219\u548C\u5B50\u667A\u80FD\u4F53\u3002",
+  "mcp.timing.scope": "\u81EA\u5B9A\u4E49 MCP \u670D\u52A1\u5668\u7684\u5B9A\u4E49\u4E0E\u51ED\u636E\u4ECD\u7531\u5B98\u65B9 Connectors \u548C MCP \u7BA1\u7406\u5668\u62E5\u6709\uFF08profile \u7EA7\uFF09\uFF1B\u672C\u63D2\u4EF6\u4FDD\u5B58\u81EA\u5DF1\u7684\u903B\u8F91\u5168\u5C40\u5F00\u5173\uFF08mcp-global.json\uFF09\u4E0E\u5DE5\u4F5C\u533A\u8986\u76D6\uFF08overrides.json \u7684 mcp:<\u670D\u52A1\u5668\u540D>\uFF09\u3002\u5168\u5C40\u7981\u7528\u4F1A\u5BF9\u6240\u6709\u5DE5\u4F5C\u533A\u9690\u85CF\uFF1B\u5728\u67D0\u4E2A\u5DE5\u4F5C\u533A\u542F\u7528\u65F6\uFF0C\u63D2\u4EF6\u4F1A\u8BA9\u5B98\u65B9\u884C\u4FDD\u6301\u8FD0\u884C\uFF0C\u5E76\u53EA\u5728\u542F\u7528\u7684\u5DE5\u4F5C\u533A\u5BF9\u6A21\u578B\u53EF\u89C1\u3002\u56E0\u6B64\u5B98\u65B9 Connectors \u9875\u7684\u5F00\u5173\u53EF\u80FD\u663E\u793A\u4E3A\u5DF2\u542F\u7528\uFF0C\u8FD9\u662F\u4E3A\u4E86\u8BA9\u5DE5\u4F5C\u533A\u542F\u7528\u7684\u670D\u52A1\u5668\u4FDD\u6301\u6302\u8F7D\u3002",
   "mcp.list.unavailable": "\u5F53\u524D\u8FD0\u884C\u73AF\u5883\u6CA1\u6709 MCP \u5BA2\u6237\u7AEF\u670D\u52A1\uFF0C\u4E0B\u9762\u7684\u914D\u7F6E\u4F1A\u88AB\u4FDD\u5B58\uFF0C\u4F46\u4E0D\u4F1A\u542F\u52A8\u3002",
   "mcp.list.empty": "\u8FD8\u6CA1\u6709\u81EA\u5B9A\u4E49 MCP \u670D\u52A1\u5668",
   "mcp.list.emptyHint": "\u53EF\u4EE5\u5728\u5B98\u65B9\u8FDE\u63A5\u5668\u9875\u6DFB\u52A0\uFF0C\u4E5F\u53EF\u4EE5\u70B9\u51FB\u4E0A\u65B9\u201C\u6DFB\u52A0 MCP \u670D\u52A1\u5668\u201D\uFF1B\u4E24\u8FB9\u4F1A\u5B9E\u65F6\u540C\u6B65\u3002",
@@ -720,7 +749,32 @@ var zh = {
   "mcp.delete.body": "\u786E\u5B9A\u5220\u9664\u300C{name}\u300D\uFF1F\u5C06\u4ECE\u914D\u7F6E\u4E2D\u5220\u9664\u8FD9\u4E2A\u670D\u52A1\u5668\uFF0C\u5E76\u5220\u9664\u4E3A\u5B83\u4FDD\u5B58\u7684\u5BC6\u94A5\u548C\u6388\u6743\u3002",
   "mcp.delete.keepConfig": "\u5DE5\u4F5C\u533A\u5217\u8868\u91CC\u7684\u5176\u4ED6\u914D\u7F6E\u4E0D\u53D7\u5F71\u54CD\u3002",
   "mcp.delete.confirm": "\u5220\u9664",
-  "mcp.subtitle": "\u4E0E\u5B98\u65B9\u8FDE\u63A5\u5668\u5171\u7528\u540C\u4E00\u4EFD MCP \u670D\u52A1\u5668\u914D\u7F6E\uFF0C\u4E24\u5904\u4FEE\u6539\u5B9E\u65F6\u540C\u6B65\u3002",
+  "mcp.subtitle": "\u4E0E\u5B98\u65B9\u8FDE\u63A5\u5668\u5171\u7528\u540C\u4E00\u4EFD\u670D\u52A1\u5668\u5B9A\u4E49\uFF1B\u5168\u5C40\u542F\u505C\u4E0E\u5DE5\u4F5C\u533A\u8986\u76D6\u7531\u672C\u63D2\u4EF6\u5408\u5E76\uFF0C\u5DE5\u4F5C\u533A\u542F\u7528\u7684\u670D\u52A1\u5668\u4F1A\u4FDD\u6301\u8FD0\u884C\u5E76\u53EA\u5728\u5BF9\u5E94\u5DE5\u4F5C\u533A\u53EF\u89C1\u3002",
+  "mcp.workspace.hint": "\u5168\u5C40\u7981\u7528\u4F1A\u5728\u6240\u6709\u5DE5\u4F5C\u533A\u9690\u85CF\u8BE5\u670D\u52A1\u5668\uFF1B\u4E3A\u67D0\u4E2A\u5DE5\u4F5C\u533A\u542F\u7528\u65F6\uFF0C\u63D2\u4EF6\u4F1A\u4FDD\u6301\u5B83\u8FD0\u884C\uFF08\u5B98\u65B9\u8FDE\u63A5\u5668\u53EF\u80FD\u663E\u793A\u4E3A\u5DF2\u542F\u7528\uFF09\uFF0C\u5DE5\u5177\u53EA\u5728\u672C\u5DE5\u4F5C\u533A\u5BF9\u6A21\u578B\u53EF\u89C1\u3002",
+  "mcp.split.clearOverride": "\u6E05\u9664\u5DE5\u4F5C\u533A\u8986\u76D6",
+  "mcp.action.clearOverride": "\u6E05\u9664\u672C\u5DE5\u4F5C\u533A\u7684\u8986\u76D6\u8BB0\u5F55\uFF0C\u6062\u590D\u4E3A\u8DDF\u968F\u5168\u5C40\u5C42",
+  "mcp.reason.globalDisabled": "\u5168\u5C40\u5DF2\u7981\u7528\uFF1B\u53EA\u6709\u5728\u5DE5\u4F5C\u533A\u542F\u7528\u540E\u8BE5\u670D\u52A1\u5668\u624D\u4F1A\u8FD0\u884C\u5E76\u5728\u5BF9\u5E94\u5DE5\u4F5C\u533A\u53EF\u89C1\u3002",
+  "mcp.reason.enforcementUnavailable": "\u5F53\u524D\u8FD0\u884C\u73AF\u5883\u65E0\u6CD5\u5728\u4F1A\u8BDD\u4E2D\u6267\u884C\u5DE5\u4F5C\u533A\u8986\u76D6\uFF08\u7F3A\u5C11\u5DE5\u5177\u6216\u5DE5\u4F5C\u76EE\u5F55\u670D\u52A1\uFF09\uFF0C\u5DE5\u4F5C\u533A\u5F00\u5173\u5DF2\u505C\u7528\u3002",
+  "mcp.reason.workspaceUnavailable": "\u5F53\u524D\u6CA1\u6709\u53EF\u7528\u5DE5\u4F5C\u533A\uFF0C\u65E0\u6CD5\u5199\u5165\u5DE5\u4F5C\u533A\u8986\u76D6\u3002",
+  "mcp.statusPill.effectiveEnabled": "\u672C\u5DE5\u4F5C\u533A\u751F\u6548\uFF1A\u542F\u7528",
+  "mcp.statusPill.effectiveDisabled": "\u672C\u5DE5\u4F5C\u533A\u751F\u6548\uFF1A\u7981\u7528",
+  "mcp.statusPill.overrideEnabled": "\u5DE5\u4F5C\u533A\u8986\u76D6\uFF1A\u542F\u7528",
+  "mcp.statusPill.overrideDisabled": "\u5DE5\u4F5C\u533A\u8986\u76D6\uFF1A\u7981\u7528",
+  "mcp.statusPill.overrideIneffective": "\u5DE5\u4F5C\u533A\u8986\u76D6\u672A\u751F\u6548",
+  "mcp.override.ineffectiveHint": "\u5DE5\u4F5C\u533A\u8986\u76D6\u4E3A\u542F\u7528\uFF0C\u4F46\u670D\u52A1\u5668\u5168\u5C40\u5DF2\u505C\u7528\u3001\u6CA1\u6709\u6302\u8F7D\u5B9E\u4F8B\uFF0C\u56E0\u6B64\u4E0D\u4F1A\u751F\u6548\u3002",
+  "mcp.overrides.error": "\u8BFB\u53D6\u5DE5\u4F5C\u533A\u8986\u76D6\u5931\u8D25\uFF1A{message}",
+  "mcp.overrides.pausedBanner": "\u8BE5\u5DE5\u4F5C\u533A\u7684\u65E7\u914D\u7F6E\u6B63\u5728\u7B49\u5F85\u6062\u590D\u786E\u8BA4\uFF1B\u786E\u8BA4\u524D MCP \u5DE5\u4F5C\u533A\u8986\u76D6\u6682\u505C\u751F\u6548\u3002",
+  "mcp.overrides.orphans": "\u53D1\u73B0\u5DF2\u4E0D\u5B58\u5728\u670D\u52A1\u5668\u7684\u5B64\u7ACB\u8986\u76D6\uFF1A{names}",
+  "mcp.overrides.clearOrphans": "\u6E05\u9664\u5B64\u7ACB\u8986\u76D6",
+  "mcp.enforcement.unavailable": "\u5F53\u524D\u8FD0\u884C\u73AF\u5883\u65E0\u6CD5\u5728\u4F1A\u8BDD\u4E2D\u6267\u884C\u5DE5\u4F5C\u533A\u8986\u76D6\uFF08\u7F3A\u5C11\u5DE5\u5177\u6216\u5DE5\u4F5C\u76EE\u5F55\u670D\u52A1\uFF09\uFF0C\u5DE5\u4F5C\u533A\u5F00\u5173\u5DF2\u505C\u7528\uFF1B\u670D\u52A1\u5668\u4ECD\u7531\u5B98\u65B9\u8FDE\u63A5\u5668\u4E0E MCP \u7BA1\u7406\u5668\u7BA1\u7406\u3002",
+  "mcp.enforcement.degraded": "\u5F53\u524D\u8FD0\u884C\u73AF\u5883\u65E0\u6CD5\u679A\u4E3E\u5DF2\u6CE8\u518C\u7684 MCP \u5DE5\u5177\uFF08\u53EF\u80FD\u662F PTC \u6839\uFF09\uFF1A\u8C03\u7528\u4ECD\u4F1A\u88AB\u62E6\u622A\uFF0C\u4F46\u5DE5\u5177\u53EF\u80FD\u4ECD\u51FA\u73B0\u5728\u6A21\u578B\u6E05\u5355\u4E2D\u3002",
+  "mcp.workspace.infoLabel": "MCP \u5DE5\u4F5C\u533A\u89C4\u5219\u8BF4\u660E",
+  "mcp.row.heldForWorkspace": "\u4E3A\u5DE5\u4F5C\u533A\u4FDD\u6301\u8FD0\u884C",
+  "mcp.row.heldForWorkspaceHint": "\u5168\u5C40\u5DF2\u7981\u7528\uFF0C\u4F46\u4EE5\u4E0B\u5DE5\u4F5C\u533A\u542F\u7528\u4E86\u5B83\uFF1A{workspaces}",
+  "mcp.row.mountSyncing": "\u6B63\u5728\u540C\u6B65\u6302\u8F7D\u72B6\u6001\u2026",
+  "mcp.row.mountError": "\u6302\u8F7D\u72B6\u6001\u540C\u6B65\u5931\u8D25\uFF1A{message}",
+  "mcp.row.mountNoticeReverted": "\u5B98\u65B9\u5F00\u5173\u5DF2\u6309\u63D2\u4EF6\u89C4\u5219\u91CD\u65B0\u5BF9\u9F50",
+  "mcp.row.mountNoticeAdopted": "\u5DF2\u540C\u6B65\u5B98\u65B9\u5F00\u5173\u5230\u5168\u5C40\u72B6\u6001",
   "mcp.addServer": "\u6DFB\u52A0 MCP \u670D\u52A1\u5668",
   "mcp.refresh": "\u5237\u65B0",
   "mcp.retry": "\u91CD\u8BD5",
@@ -1336,7 +1390,7 @@ var en = {
   "mcp.add": "New MCP server",
   "mcp.addGlobal": "New global MCP server",
   "mcp.addWorkspace": "New workspace MCP server",
-  "mcp.stats.line": "{total} servers \xB7 {enabled} enabled \xB7 {disabled} disabled",
+  "mcp.stats.line": "{total} servers \xB7 {enabled} effective here \xB7 {disabled} inactive here",
   "mcp.scope.all": "All",
   "mcp.scope.global": "Global",
   "mcp.scope.workspace": "Workspace",
@@ -1360,7 +1414,8 @@ var en = {
   "mcp.statusPill.workspaceDisabled": "Disabled in this workspace",
   "mcp.action.enableGlobal": "Enable this MCP server globally",
   "mcp.action.disableGlobal": "Disable this MCP server globally",
-  "mcp.action.enableWorkspace": "Enable it in this workspace only",
+  "mcp.action.enableWorkspace": "Enable it here (clears the workspace disable)",
+  "mcp.action.enableWorkspaceOnly": "Enable it in this workspace only: the plugin keeps the server running for this workspace while other workspaces keep it hidden",
   "mcp.action.disableWorkspace": "Disable it in this workspace only",
   "mcp.action.test": "Test connection",
   "mcp.action.reconnect": "Reconnect",
@@ -1378,7 +1433,7 @@ var en = {
   "mcp.runtime.toolCount": "{count} tools",
   "mcp.timing.title": "MCP data sync",
   "mcp.timing.live": "This plugin\u2019s MCP tab and the official Connectors page share the same data source and official write path: a save, switch or removal on either side syncs to the other immediately.",
-  "mcp.timing.scope": "Custom MCP servers are profile-wide global configuration, not layered per workspace; the workspace picker only applies to skills, rules and subagents.",
+  "mcp.timing.scope": "Server definitions and credentials still belong to the official Connectors and MCP manager (profile-wide). This plugin keeps its own logical global switch (mcp-global.json) and per-workspace overrides (`mcp:<serverName>` in overrides.json). A global disable hides the server from every workspace; enabling it in one workspace makes the plugin keep the official row running and show its tools only in that workspace. The official Connectors switch may therefore read as enabled while a workspace-enabled server needs to stay mounted.",
   "mcp.list.unavailable": "This composition has no MCP client service. Configurations below are still saved, but nothing will start.",
   "mcp.list.empty": "No custom MCP servers yet",
   "mcp.list.emptyHint": "Add one on the official Connectors page, or click \u201CAdd MCP server\u201D above; both pages stay in sync.",
@@ -1451,7 +1506,32 @@ var en = {
   "mcp.delete.body": "Delete \u201C{name}\u201D? This removes the server from the configuration and deletes the secrets and authorization saved for it.",
   "mcp.delete.keepConfig": "Other configurations in the workspace list are unaffected.",
   "mcp.delete.confirm": "Delete",
-  "mcp.subtitle": "Shares the official Connectors MCP server configuration; changes on either page sync live.",
+  "mcp.subtitle": "Shares server definitions with official Connectors; this plugin merges the global switch with workspace overrides, and a workspace-enabled server stays running while its tools are visible only in that workspace.",
+  "mcp.workspace.hint": "A global disable hides the server from every workspace; enabling it in one workspace makes the plugin keep it running (official Connectors may show it as enabled) and exposes its tools only in that workspace.",
+  "mcp.split.clearOverride": "Clear workspace override",
+  "mcp.action.clearOverride": "Remove this workspace\u2019s override record and follow the global layer again",
+  "mcp.reason.globalDisabled": "Disabled globally; the server only runs and becomes visible in workspaces that enable it.",
+  "mcp.reason.enforcementUnavailable": "This runtime cannot enforce workspace overrides in sessions (the tools or working-directory service is missing), so workspace switches are disabled.",
+  "mcp.reason.workspaceUnavailable": "No workspace is available, so workspace overrides cannot be written.",
+  "mcp.statusPill.effectiveEnabled": "Effective here: enabled",
+  "mcp.statusPill.effectiveDisabled": "Effective here: disabled",
+  "mcp.statusPill.overrideEnabled": "Workspace override: enable",
+  "mcp.statusPill.overrideDisabled": "Workspace override: disable",
+  "mcp.statusPill.overrideIneffective": "Workspace override has no effect",
+  "mcp.override.ineffectiveHint": "The workspace override says enabled, but the server is disabled globally and has no mounted instance, so it has no effect.",
+  "mcp.overrides.error": "Couldn\u2019t read workspace overrides: {message}",
+  "mcp.overrides.pausedBanner": "This workspace has an old configuration waiting for a restore decision; MCP workspace overrides are paused until you answer.",
+  "mcp.overrides.orphans": "Orphan overrides for servers that no longer exist: {names}",
+  "mcp.overrides.clearOrphans": "Clear orphan overrides",
+  "mcp.enforcement.unavailable": "This runtime cannot enforce workspace overrides in sessions (the tools or working-directory service is missing), so workspace switches are disabled; servers stay managed by official Connectors and the MCP manager.",
+  "mcp.enforcement.degraded": "This runtime cannot enumerate registered MCP tools (possibly a PTC root): calls are still blocked, but tools may remain visible in the model tool list.",
+  "mcp.workspace.infoLabel": "How MCP workspace visibility works",
+  "mcp.row.heldForWorkspace": "Kept running for workspace",
+  "mcp.row.heldForWorkspaceHint": "Disabled globally, but enabled in these workspaces: {workspaces}",
+  "mcp.row.mountSyncing": "Syncing mount state\u2026",
+  "mcp.row.mountError": "Mount sync failed: {message}",
+  "mcp.row.mountNoticeReverted": "Official switch re-aligned by the plugin",
+  "mcp.row.mountNoticeAdopted": "Official switch adopted as the global state",
   "mcp.addServer": "Add MCP server",
   "mcp.refresh": "Refresh",
   "mcp.retry": "Retry",
@@ -6846,7 +6926,17 @@ var EMPTY_MCP_SYNC_STATE = {
   restarting: void 0,
   connectorsAttached: false,
   managerAttached: false,
-  streamError: void 0
+  streamError: void 0,
+  workspace: "",
+  overrides: {},
+  serverStates: {},
+  orphans: [],
+  overridesStatus: "idle",
+  overridesError: void 0,
+  overridesPaused: false,
+  restorable: null,
+  enforcement: { available: false, reason: "not-loaded" },
+  overridesBusy: false
 };
 function messageOf(error) {
   return error instanceof Error ? error.message : String(error);
@@ -6922,6 +7012,8 @@ var McpSyncController = class {
   runtimeStream;
   connectorsEpoch = 0;
   runtimeEpoch = 0;
+  overridesEpoch = 0;
+  overridesFace;
   wanted = false;
   disposed = false;
   probing = /* @__PURE__ */ new Map();
@@ -6971,6 +7063,196 @@ var McpSyncController = class {
     };
   }
   /**
+   * Bind this plugin's own workspace-override routes.
+   *
+   * The official Connectors Remotes never carry workspace state; the layer is
+   * read from and written through these host routes. Attaching after a list is
+   * already ready still prunes overrides for servers that vanished while the
+   * page was closed.
+   *
+   * @returns a disposer that unbinds only this attachment.
+   */
+  attachOverrides(face) {
+    if (this.disposed) return () => void 0;
+    this.overridesFace = face;
+    if (this.snapshot.workspace !== "") void this.loadOverrides();
+    return () => {
+      if (this.overridesFace !== face) return;
+      this.overridesFace = void 0;
+      this.overridesEpoch++;
+      this.patch({
+        overrides: {},
+        serverStates: {},
+        orphans: [],
+        overridesStatus: "idle",
+        overridesError: void 0,
+        overridesPaused: false,
+        restorable: null,
+        enforcement: { available: false, reason: "not-loaded" }
+      });
+    };
+  }
+  /**
+   * Scope the workspace layer to the workspace the top picker is on.
+   *
+   * Switching workspace drops the previous workspace's overrides in the same
+   * commit and reads the new workspace's records asynchronously.
+   */
+  setWorkspace(workspace) {
+    if (this.disposed) return;
+    if (this.snapshot.workspace === workspace) {
+      if (workspace !== "" && (this.snapshot.overridesStatus === "idle" || this.snapshot.overridesStatus === "error")) {
+        void this.loadOverrides();
+      }
+      return;
+    }
+    this.overridesEpoch++;
+    this.patch({
+      workspace,
+      overrides: {},
+      overridesStatus: workspace === "" ? "idle" : "loading",
+      overridesError: void 0,
+      overridesPaused: false,
+      restorable: null,
+      orphans: []
+    });
+    if (workspace !== "") void this.loadOverrides();
+  }
+  /** Re-read the current workspace's overrides on demand. */
+  async reloadOverrides() {
+    return this.loadOverrides();
+  }
+  async loadOverrides() {
+    const workspace = this.snapshot.workspace;
+    if (workspace === "" || this.disposed) return;
+    const face = this.overridesFace;
+    if (face === void 0) {
+      this.patch({ overridesStatus: "error", overridesError: "The workspace override service is unavailable." });
+      return;
+    }
+    const epoch = ++this.overridesEpoch;
+    this.patch({ overridesStatus: "loading", overridesError: void 0 });
+    try {
+      const payload = await face.list(workspace);
+      if (this.disposed || epoch !== this.overridesEpoch || this.snapshot.workspace !== workspace) return;
+      this.patch({
+        overridesStatus: "ready",
+        overrides: { ...payload.overrides },
+        serverStates: { ...payload.states ?? {} },
+        orphans: [...payload.orphans ?? []],
+        overridesPaused: payload.paused === true,
+        restorable: payload.restorable ?? null,
+        enforcement: payload.enforcement ?? { available: false, reason: "unsupported" },
+        overridesError: void 0
+      });
+    } catch (error) {
+      if (this.disposed || epoch !== this.overridesEpoch || this.snapshot.workspace !== workspace) return;
+      this.patch({ overridesStatus: "error", overridesError: messageOf(error) });
+    }
+  }
+  /**
+   * Write or clear one `mcp:<serverName>` override for the current workspace.
+   *
+   * The server's global switch still goes through `setEnabled`; this call only
+   * changes the workspace layer. The snapshot is patched optimistically and
+   * then re-read so paused/enforcement state stays authoritative.
+   */
+  async setOverride(name, override, workspace = this.snapshot.workspace) {
+    const face = this.overridesFace;
+    if (face === void 0 || workspace === "") {
+      const result = {
+        ok: false,
+        kind: "unavailable",
+        message: "Workspace overrides are unavailable for this workspace."
+      };
+      this.patch({ failure: { kind: "error", message: result.message } });
+      return result;
+    }
+    this.patch({ overridesBusy: true, failure: void 0 });
+    try {
+      await face.set(name, override, workspace);
+      if (!this.disposed && this.snapshot.workspace === workspace) {
+        const overrides = { ...this.snapshot.overrides };
+        if (override === "default") delete overrides[name];
+        else overrides[name] = override;
+        this.patch({ overrides });
+        void this.loadOverrides();
+      }
+      return { ok: true };
+    } catch (error) {
+      const message = messageOf(error);
+      if (!this.disposed) this.patch({ failure: { kind: "refused", message } });
+      return { ok: false, kind: "refused", message };
+    } finally {
+      if (!this.disposed) this.patch({ overridesBusy: false });
+    }
+  }
+  /**
+   * Set the logical global switch of one server.
+   *
+   * The Host stores the switch and adjusts the official row's mount bit so the
+   * server stays mounted whenever the logical global state or a workspace
+   * enable needs an instance. The snapshot reloads the resulting per-server
+   * state afterwards.
+   */
+  async setGlobal(name, enabled) {
+    const face = this.overridesFace;
+    if (face === void 0) {
+      const result = {
+        ok: false,
+        kind: "unavailable",
+        message: "The workspace override service is unavailable."
+      };
+      this.patch({ failure: { kind: "error", message: result.message } });
+      return result;
+    }
+    this.patch({ overridesBusy: true, failure: void 0 });
+    try {
+      await face.setGlobal(name, enabled);
+      if (!this.disposed) {
+        const current = this.snapshot.serverStates[name];
+        if (current !== void 0) {
+          this.patch({
+            serverStates: { ...this.snapshot.serverStates, [name]: { ...current, globalEnabled: enabled } }
+          });
+        }
+        void this.loadOverrides();
+      }
+      return { ok: true };
+    } catch (error) {
+      const message = messageOf(error);
+      if (!this.disposed) this.patch({ failure: { kind: "refused", message } });
+      return { ok: false, kind: "refused", message };
+    } finally {
+      if (!this.disposed) this.patch({ overridesBusy: false });
+    }
+  }
+  /** Remove orphan overrides for the servers named in `keep`. */
+  async pruneOrphans(keep) {
+    const face = this.overridesFace;
+    if (face === void 0) {
+      const result = {
+        ok: false,
+        kind: "unavailable",
+        message: "The workspace override service is unavailable."
+      };
+      this.patch({ failure: { kind: "error", message: result.message } });
+      return result;
+    }
+    this.patch({ overridesBusy: true, failure: void 0 });
+    try {
+      await face.prune(keep);
+      if (!this.disposed) await this.loadOverrides();
+      return { ok: true };
+    } catch (error) {
+      const message = messageOf(error);
+      if (!this.disposed) this.patch({ failure: { kind: "refused", message } });
+      return { ok: false, kind: "refused", message };
+    } finally {
+      if (!this.disposed) this.patch({ overridesBusy: false });
+    }
+  }
+  /**
    * Start following the official stream the first time the panel asks; a
    * controller with no attached connectors reports `unavailable`.
    */
@@ -6978,15 +7260,18 @@ var McpSyncController = class {
     this.wanted = true;
     if (!this.connectors) {
       this.patch({ status: "unavailable", streamError: void 0 });
-      return;
-    }
-    if (this.snapshot.status === "idle") this.followConnectors();
-    if (this.manager) {
-      if (this.snapshot.runtimeStatus === "idle" || this.snapshot.runtimeStatus === "unavailable") {
-        this.followRuntime();
+    } else {
+      if (this.snapshot.status === "idle") this.followConnectors();
+      if (this.manager) {
+        if (this.snapshot.runtimeStatus === "idle" || this.snapshot.runtimeStatus === "unavailable") {
+          this.followRuntime();
+        }
+      } else if (this.snapshot.runtimeStatus !== "unavailable") {
+        this.patch({ runtimeStatus: "unavailable", runtimeError: void 0 });
       }
-    } else if (this.snapshot.runtimeStatus !== "unavailable") {
-      this.patch({ runtimeStatus: "unavailable", runtimeError: void 0 });
+    }
+    if (this.overridesFace !== void 0 && this.snapshot.workspace !== "" && this.snapshot.overridesStatus !== "loading") {
+      void this.loadOverrides();
     }
   }
   /** Reopen a failed stream; a healthy stream is left alone. */
@@ -7004,6 +7289,7 @@ var McpSyncController = class {
    */
   refresh() {
     this.patch({ failure: void 0 });
+    if (this.overridesFace !== void 0 && this.snapshot.workspace !== "") void this.loadOverrides();
     if (!this.connectors) return;
     if (this.snapshot.status === "error" || this.snapshot.status === "idle") {
       this.followConnectors();
@@ -7325,6 +7611,15 @@ var McpSyncController = class {
   }
 };
 
+// src/shared/mcp-enablement.ts
+function resolveMcpEnablement(input) {
+  const override = input.override ?? "default";
+  return {
+    override,
+    effectiveEnabled: override === "enabled" ? true : override === "disabled" ? false : input.globalEnabled
+  };
+}
+
 // src/client/mcp-view.ts
 var FORM_FIELD_NAMES = [
   "serverName",
@@ -7406,10 +7701,64 @@ function serverTarget(server) {
   }
   return typeof raw["url"] === "string" ? raw["url"] : void 0;
 }
-function serverStateLabel(server, tt) {
-  if (server.state === "on") return tt("mcp.row.state.on");
-  if (server.state === "off") return tt("mcp.row.state.off");
-  return tt("mcp.row.state.failed");
+function serverGlobalEnabled(server) {
+  return server.state !== "off";
+}
+function mcpRowEnablement(server, override, globalEnabled = serverGlobalEnabled(server)) {
+  return { globalEnabled, ...resolveMcpEnablement({ globalEnabled, override }) };
+}
+function mcpRowStateOf(globalEnabled, override) {
+  if (override === "enabled") return "workspace-enabled";
+  if (override === "disabled") return "workspace-disabled";
+  return globalEnabled ? "global-enabled" : "global-disabled";
+}
+function mcpRowActions(input, tt) {
+  const unreadableReason = tt("mcp.row.unreadableHint");
+  const globalReason = input.globalBlockedReason ?? unreadableReason;
+  const workspaceReason = input.workspaceBlockedReason ?? tt("mcp.reason.enforcementUnavailable");
+  const pausedReason = tt("mcp.reason.paused");
+  const disableGlobal = {
+    key: "global-off",
+    label: tt("mcp.split.disable"),
+    title: input.canWriteGlobal ? tt("mcp.action.disableGlobal") : globalReason,
+    disabled: !input.canWriteGlobal,
+    command: { global: false, override: "default" }
+  };
+  const enableGlobal = {
+    key: "global-on",
+    label: tt("mcp.split.enable"),
+    title: input.canWriteGlobal ? tt("mcp.action.enableGlobal") : globalReason,
+    disabled: !input.canWriteGlobal,
+    command: { global: true, override: "default" }
+  };
+  const disableHere = {
+    key: "workspace-off",
+    label: tt("mcp.split.disableWorkspace"),
+    title: input.paused ? pausedReason : input.canWriteWorkspace ? tt("mcp.action.disableWorkspace") : workspaceReason,
+    disabled: input.paused || !input.canWriteWorkspace,
+    command: { override: "disabled" }
+  };
+  const enableHere = {
+    key: "workspace-on",
+    label: tt("mcp.split.enableWorkspace"),
+    title: input.paused ? pausedReason : !input.canWriteWorkspace ? workspaceReason : input.globalEnabled ? tt("mcp.action.enableWorkspace") : tt("mcp.action.enableWorkspaceOnly"),
+    disabled: input.paused || !input.canWriteWorkspace,
+    // A globally disabled server is enabled in this workspace by writing an
+    // explicit `enabled` override; a workspace disable under a globally enabled
+    // server is restored by clearing the override.
+    command: { override: input.globalEnabled ? "default" : "enabled" }
+  };
+  const enabled = input.effectiveEnabled;
+  const choices = enabled ? [disableHere, disableGlobal] : [enableGlobal, enableHere];
+  const restoreHereOnly = !enabled && input.override === "disabled" && input.globalEnabled;
+  const main = enabled ? input.canWriteGlobal ? { ...disableGlobal, key: "main" } : {
+    ...disableHere,
+    key: "main",
+    label: tt("mcp.split.disable"),
+    title: input.paused ? pausedReason : input.canWriteWorkspace ? tt("mcp.action.disableWorkspace") : workspaceReason,
+    disabled: input.paused || !input.canWriteWorkspace
+  } : restoreHereOnly ? { ...enableHere, key: "main", label: tt("mcp.split.enable") } : input.canWriteGlobal ? { ...enableGlobal, key: "main" } : { ...enableHere, key: "main", label: tt("mcp.split.enable") };
+  return { state: mcpRowStateOf(input.globalEnabled, input.override), main, choices };
 }
 function probeSummary(probe, tt) {
   if (probe === void 0) return void 0;
@@ -9162,86 +9511,204 @@ function transportTag(server, tt) {
   const stdio = server.raw["transport"] === "stdio";
   return /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-tag", children: tt(stdio ? "mcp.transport.stdio" : "mcp.transport.http") });
 }
-function McpRow({ server, runtimeView, managerAttached, ready, busy, saving, tt, onEdit, onToggle }) {
+function McpRow({ server, runtimeView, managerAttached, ready, busy, saving, overridesBusy, workspace, override, globalEnabled, serverState, paused, enforcementAvailable, tt, onEdit, onCommand }) {
   const raw = server.raw;
   const target = serverTarget(server);
   const runtime = managerAttached ? runtimeSummary(runtimeView, tt) : void 0;
-  const toggleDisabled = raw === void 0 || !ready || busy || saving;
-  const tone = server.state === "on" ? "on" : server.state === "failed" ? "error" : void 0;
-  return /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("li", { className: "dsm-mcpRow", "data-mcp-server": server.name, "data-mcp-state": server.state, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)(
-      "button",
-      {
-        type: "button",
-        className: "dsm-mcpRowMain",
-        disabled: raw === void 0,
-        onClick: () => onEdit(server),
-        title: raw === void 0 ? tt("mcp.row.unreadableHint") : tt("mcp.row.editHint"),
-        "aria-label": tt("mcp.row.editLabel", { name: server.name }),
-        children: [
-          /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("span", { className: "dsm-mcpRowTitle", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-mcpRowName", children: server.name }),
-            /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-statusPill", "data-on": tone === "on" ? "true" : void 0, "data-tone": tone === "error" ? "error" : void 0, children: serverStateLabel(server, tt) }),
-            transportTag(server, tt),
-            server.inherited ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-tag", title: tt("mcp.row.inheritedHint"), children: tt("mcp.row.inheritedTag") }) : null,
-            raw === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-tag", "data-tone": "warn", children: tt("mcp.row.unreadableTag") }) : null
-          ] }),
-          target !== void 0 && target !== "" ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-mcpEndpoint", children: target }) : null,
-          server.state === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-mcpRowError", children: tt("mcp.row.failed", { message: server.error }) }) : null,
-          runtime === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("span", { className: "dsm-mcpRuntime", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
-              "span",
-              {
-                className: "dsm-tag",
-                "data-tone": runtime.tone === "ok" ? "ok" : runtime.tone === "error" ? "error" : runtime.tone === "warn" ? "warn" : "muted",
-                children: runtime.label
-              }
-            ),
-            runtime.detail === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-mcpRuntimeDetail", title: runtime.detail, children: runtime.detail })
-          ] })
-        ]
-      }
-    ),
-    /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("div", { className: "dsm-mcpRowActions", children: /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
-      "button",
-      {
-        type: "button",
-        role: "switch",
-        "aria-checked": server.state !== "off",
-        "aria-label": tt("mcp.row.enableLabel", { name: server.name }),
-        title: raw === void 0 ? tt("mcp.row.unreadableHint") : void 0,
-        className: "dsm-switch",
-        "data-on": server.state !== "off" ? "true" : void 0,
-        "data-mcp-toggle": true,
-        disabled: toggleDisabled,
-        onClick: () => onToggle(server, server.state === "off"),
-        children: /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-switchKnob", "aria-hidden": "true" })
-      }
-    ) })
-  ] });
+  const menu = usePopover();
+  const caretRef = (0, import_react19.useRef)(null);
+  const enablement = mcpRowEnablement(server, override, globalEnabled);
+  const heldForWorkspace = !globalEnabled && serverState?.mountDesired === true;
+  const mountPending = serverState?.mountPending === true;
+  const mountError = serverState?.mountError;
+  const mountNotice = serverState?.mountNotice;
+  const visibleWorkspaceLabels = (serverState?.visibleWorkspaces ?? []).map((root) => root.split(/[\\/]/).filter((part) => part !== "").pop() ?? root).join(", ");
+  const unreadableReason = tt("mcp.row.unreadableHint");
+  const writing = busy || saving || overridesBusy;
+  const globalBlockedReason = raw === void 0 ? unreadableReason : !ready ? tt("mcp.sync.loading") : void 0;
+  const workspaceBlockedReason = paused ? tt("mcp.reason.paused") : raw === void 0 ? unreadableReason : workspace === "" ? tt("mcp.reason.workspaceUnavailable") : !enforcementAvailable ? tt("mcp.reason.enforcementUnavailable") : !ready ? tt("mcp.sync.loading") : void 0;
+  const actions = mcpRowActions({
+    globalEnabled: enablement.globalEnabled,
+    override: enablement.override,
+    effectiveEnabled: enablement.effectiveEnabled,
+    canWriteGlobal: raw !== void 0 && ready && !writing,
+    canWriteWorkspace: raw !== void 0 && ready && workspace !== "" && enforcementAvailable && !writing,
+    paused,
+    ...globalBlockedReason === void 0 ? {} : { globalBlockedReason },
+    ...workspaceBlockedReason === void 0 ? {} : { workspaceBlockedReason }
+  }, tt);
+  const globalPillLabel = server.state === "failed" ? tt("mcp.row.state.failed") : globalEnabled ? tt("mcp.statusPill.globalEnabled") : tt("mcp.statusPill.globalDisabled");
+  const globalTone = server.state === "failed" ? "error" : globalEnabled ? "on" : void 0;
+  const overridePillLabel = enablement.override === "disabled" ? tt("mcp.statusPill.overrideDisabled") : enablement.override === "enabled" ? tt("mcp.statusPill.overrideEnabled") : null;
+  return /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)(
+    "li",
+    {
+      className: "dsm-mcpRow",
+      "data-mcp-server": server.name,
+      "data-mcp-state": server.state,
+      "data-mcp-global": globalEnabled ? "on" : "off",
+      "data-mcp-override": enablement.override,
+      "data-mcp-effective": enablement.effectiveEnabled ? "on" : "off",
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)(
+          "button",
+          {
+            type: "button",
+            className: "dsm-mcpRowMain",
+            disabled: raw === void 0,
+            onClick: () => onEdit(server),
+            title: raw === void 0 ? unreadableReason : tt("mcp.row.editHint"),
+            "aria-label": tt("mcp.row.editLabel", { name: server.name }),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("span", { className: "dsm-mcpRowTitle", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-mcpRowName", children: server.name }),
+                /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
+                  "span",
+                  {
+                    className: "dsm-statusPill",
+                    "data-on": globalTone === "on" ? "true" : void 0,
+                    "data-tone": globalTone === "error" ? "error" : void 0,
+                    "data-mcp-pill": "global",
+                    children: globalPillLabel
+                  }
+                ),
+                overridePillLabel === null ? null : /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
+                  "span",
+                  {
+                    className: "dsm-statusPill",
+                    "data-scoped": "true",
+                    "data-mcp-pill": "override",
+                    children: overridePillLabel
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
+                  "span",
+                  {
+                    className: "dsm-statusPill",
+                    "data-on": enablement.effectiveEnabled ? "true" : void 0,
+                    "data-tone": enablement.effectiveEnabled ? void 0 : "warn",
+                    "data-mcp-pill": "effective",
+                    children: enablement.effectiveEnabled ? tt("mcp.statusPill.effectiveEnabled") : tt("mcp.statusPill.effectiveDisabled")
+                  }
+                ),
+                transportTag(server, tt),
+                server.inherited ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-tag", title: tt("mcp.row.inheritedHint"), children: tt("mcp.row.inheritedTag") }) : null,
+                raw === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-tag", "data-tone": "warn", children: tt("mcp.row.unreadableTag") }) : null,
+                heldForWorkspace ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
+                  "span",
+                  {
+                    className: "dsm-tag",
+                    "data-tone": "ok",
+                    "data-mcp-held": "true",
+                    title: tt("mcp.row.heldForWorkspaceHint", { workspaces: visibleWorkspaceLabels }),
+                    children: tt("mcp.row.heldForWorkspace")
+                  }
+                ) : null,
+                mountPending ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-tag", "data-mcp-mount-pending": "true", children: tt("mcp.row.mountSyncing") }) : null,
+                mountNotice === "official-toggle-reverted" ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-tag", "data-tone": "warn", "data-mcp-mount-notice": "reverted", children: tt("mcp.row.mountNoticeReverted") }) : mountNotice === "official-toggle-adopted" ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-tag", "data-tone": "muted", "data-mcp-mount-notice": "adopted", children: tt("mcp.row.mountNoticeAdopted") }) : null
+              ] }),
+              target !== void 0 && target !== "" ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-mcpEndpoint", children: target }) : null,
+              server.state === "failed" ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-mcpRowError", children: tt("mcp.row.failed", { message: server.error }) }) : null,
+              mountError === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-mcpRowError", "data-mcp-mount-error": true, children: tt("mcp.row.mountError", { message: mountError }) }),
+              runtime === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("span", { className: "dsm-mcpRuntime", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
+                  "span",
+                  {
+                    className: "dsm-tag",
+                    "data-tone": runtime.tone === "ok" ? "ok" : runtime.tone === "error" ? "error" : runtime.tone === "warn" ? "warn" : "muted",
+                    children: runtime.label
+                  }
+                ),
+                runtime.detail === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-mcpRuntimeDetail", title: runtime.detail, children: runtime.detail })
+              ] })
+            ]
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("div", { className: "dsm-mcpRowActions", "data-mcp-actions": true, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
+            EnablementSplit,
+            {
+              main: actions.main,
+              busy: writing,
+              tt,
+              caretRef,
+              menuOpen: menu.open,
+              onMenuToggle: menu.toggle,
+              onRun: (action) => onCommand(server, action),
+              showCaret: actions.choices.length > 0
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
+            AnchoredMenu,
+            {
+              anchor: caretRef,
+              open: menu.open,
+              onClose: menu.close,
+              label: tt("switch.submenu"),
+              children: actions.choices.map((choice) => /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
+                "button",
+                {
+                  type: "button",
+                  role: "menuitem",
+                  className: "dsm-menuItem",
+                  title: choice.title,
+                  disabled: writing || choice.disabled,
+                  onClick: () => {
+                    menu.close();
+                    onCommand(server, choice);
+                  },
+                  children: choice.label
+                },
+                choice.key
+              ))
+            }
+          )
+        ] })
+      ]
+    }
+  );
 }
 function McpPanel(props) {
   const { controller, tt } = props;
+  const workspace = props.workspace ?? "";
   const snapshot = (0, import_react19.useSyncExternalStore)(
     controller?.subscribe ?? NOOP_SUBSCRIBE,
     controller?.getSnapshot ?? EMPTY_SNAPSHOT,
     controller?.getSnapshot ?? EMPTY_SNAPSHOT
   );
   const [view, setView] = (0, import_react19.useState)({ kind: "list" });
-  const [enabling, setEnabling] = (0, import_react19.useState)(void 0);
+  const [risk, setRisk] = (0, import_react19.useState)(void 0);
   (0, import_react19.useEffect)(() => {
     controller?.ensure();
   }, [controller]);
-  const toggleServer = (0, import_react19.useCallback)((server, next) => {
+  (0, import_react19.useEffect)(() => {
+    if (typeof controller?.setWorkspace === "function") controller.setWorkspace(workspace);
+  }, [controller, workspace]);
+  const execute = (0, import_react19.useCallback)(async (server, action, targetWorkspace) => {
     if (controller === void 0) return;
-    if (next && server.raw?.transport === "stdio") {
-      setEnabling(server);
+    if (action.command.global !== void 0) {
+      const result = await controller.setGlobal(server.name, action.command.global);
+      if (!result.ok) return;
+    }
+    const override = action.command.override;
+    if (override === "disabled" || override === "enabled" || override === "default") {
+      const current = controller.getSnapshot().overrides[server.name] ?? "default";
+      if (override !== current) await controller.setOverride(server.name, override, targetWorkspace);
+    }
+  }, [controller]);
+  const runCommand = (0, import_react19.useCallback)((server, action) => {
+    if (controller === void 0) return;
+    const startsServer = server.state === "off" && (action.command.global === true || action.command.override === "enabled");
+    if (startsServer && server.raw?.transport === "stdio") {
+      setRisk({ server, action, workspace: snapshot.workspace });
       return;
     }
-    void controller.setEnabled(server.id, next);
-  }, [controller]);
+    void execute(server, action, snapshot.workspace);
+  }, [controller, execute, snapshot.workspace]);
   const connected = snapshot.connectorsAttached;
   const ready = connected && snapshot.status === "ready";
+  const overrideOf = (server) => snapshot.overridesPaused ? "default" : snapshot.overrides[server.name] ?? "default";
+  const globalOf = (server) => snapshot.serverStates[server.name]?.globalEnabled ?? serverGlobalEnabled(server);
   const failureBanner = snapshot.failure === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("div", { className: "dsm-banner", "data-tone": snapshot.failure.kind === "conflict" ? "warn" : "error", role: "alert", children: [
     /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { children: failureText(snapshot.failure, tt) }),
     /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-bannerActions", children: /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
@@ -9263,11 +9730,49 @@ function McpPanel(props) {
     /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-bannerActions", children: /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("button", { type: "button", className: "dsm-btn dsm-btnSm", onClick: () => controller?.retry(), children: tt("mcp.retry") }) })
   ] }) : null;
   const managerHint = connected && snapshot.status !== "unavailable" && !snapshot.managerAttached ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("div", { className: "dsm-banner", "data-tone": "warn", children: tt("mcp.sync.managerUnavailable") }) : null;
+  const overridesErrorBanner = workspace !== "" && snapshot.overridesStatus === "error" ? /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("div", { className: "dsm-banner", "data-tone": "error", role: "alert", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { children: tt("mcp.overrides.error", { message: snapshot.overridesError ?? "" }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-bannerActions", children: /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
+      "button",
+      {
+        type: "button",
+        className: "dsm-btn dsm-btnSm",
+        onClick: () => {
+          if (typeof controller?.reloadOverrides === "function") void controller.reloadOverrides();
+        },
+        children: tt("mcp.retry")
+      }
+    ) })
+  ] }) : null;
+  const pausedBanner = workspace !== "" && snapshot.overridesPaused ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("div", { className: "dsm-banner", "data-tone": "warn", role: "alert", children: tt("mcp.overrides.pausedBanner") }) : null;
+  const enforcementBanner = workspace !== "" && snapshot.overridesStatus === "ready" && !snapshot.enforcement.available && snapshot.servers.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("div", { className: "dsm-banner", "data-tone": "warn", role: "alert", children: tt("mcp.enforcement.unavailable") }) : null;
+  const degradedBanner = snapshot.enforcement.available && snapshot.enforcement.visibilityDegraded === true ? /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("div", { className: "dsm-banner", "data-tone": "warn", role: "alert", "data-mcp-enforcement-degraded": true, children: tt("mcp.enforcement.degraded") }) : null;
+  const orphanBanner = snapshot.orphans.length > 0 && snapshot.status === "ready" ? /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("div", { className: "dsm-banner", "data-tone": "warn", role: "alert", "data-mcp-orphans": true, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { children: tt("mcp.overrides.orphans", { names: snapshot.orphans.join(", ") }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-bannerActions", children: /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
+      "button",
+      {
+        type: "button",
+        className: "dsm-btn dsm-btnSm",
+        disabled: snapshot.overridesBusy,
+        onClick: () => {
+          if (typeof controller?.pruneOrphans !== "function") return;
+          void controller.pruneOrphans(snapshot.servers.map((server) => server.name));
+        },
+        children: tt("mcp.overrides.clearOrphans")
+      }
+    ) })
+  ] }) : null;
   const notices = /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)(import_jsx_runtime25.Fragment, { children: [
     failureBanner,
     streamBanner,
     runtimeBanner,
-    managerHint
+    managerHint,
+    overridesErrorBanner,
+    pausedBanner,
+    enforcementBanner,
+    degradedBanner,
+    orphanBanner
   ] });
   if (view.kind !== "list") {
     const editingId = view.kind === "edit" ? view.id : void 0;
@@ -9290,12 +9795,18 @@ function McpPanel(props) {
       )
     ] });
   }
-  const enabled = snapshot.servers.filter((server) => server.state !== "off").length;
+  let enabled = 0;
+  for (const server of snapshot.servers) {
+    if (mcpRowEnablement(server, overrideOf(server), globalOf(server)).effectiveEnabled) enabled += 1;
+  }
   const total = snapshot.servers.length;
-  return /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("div", { className: "dsm-mcpPane", "data-mcp-panel": true, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("div", { className: "dsm-mcpPane", "data-mcp-panel": true, "data-mcp-workspace": workspace, children: [
     /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("div", { className: "dsm-mcpHead", children: [
       /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("div", { className: "dsm-mcpTitleBlock", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("h2", { className: "dsm-mcpTitle", children: tt("mcp.title") }),
+        /* @__PURE__ */ (0, import_jsx_runtime25.jsxs)("div", { className: "dsm-mcpTitleRow", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("h2", { className: "dsm-mcpTitle", children: tt("mcp.title") }),
+          /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(InfoTip, { label: tt("mcp.workspace.infoLabel"), children: /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { children: tt("mcp.workspace.hint") }) })
+        ] }),
         /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("p", { className: "dsm-hint", children: tt("mcp.subtitle") })
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime25.jsx)("span", { className: "dsm-spacer" }),
@@ -9341,27 +9852,34 @@ function McpPanel(props) {
           ready,
           busy: snapshot.busy,
           saving: snapshot.saving,
+          overridesBusy: snapshot.overridesBusy,
+          workspace,
+          override: overrideOf(server),
+          globalEnabled: globalOf(server),
+          serverState: snapshot.serverStates[server.name],
+          paused: snapshot.overridesPaused,
+          enforcementAvailable: snapshot.enforcement.available,
           tt,
           onEdit: (target) => setView({ kind: "edit", id: target.id }),
-          onToggle: toggleServer
+          onCommand: runCommand
         },
         server.id
       )) })
     ] }),
-    enabling === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
+    risk === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime25.jsx)(
       McpRiskDialog,
       {
         tt,
         title: tt("mcp.form.riskTitle"),
         body: tt("mcp.form.riskEnableBody", {
-          command: serverTarget(enabling) ?? enabling.name
+          command: serverTarget(risk.server) ?? risk.server.name
         }),
         confirmLabel: tt("mcp.form.riskEnableConfirm"),
-        onCancel: () => setEnabling(void 0),
+        onCancel: () => setRisk(void 0),
         onConfirm: () => {
-          const target = enabling;
-          setEnabling(void 0);
-          if (target !== void 0) void controller?.setEnabled(target.id, true);
+          const pending2 = risk;
+          setRisk(void 0);
+          void execute(pending2.server, pending2.action, pending2.workspace);
         }
       }
     )
@@ -11234,6 +11752,7 @@ var CSS = `
 .dsm-mcpPane{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding-right:2px}
 .dsm-mcpHead{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .dsm-mcpTitleBlock{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 240px}
+.dsm-mcpTitleRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .dsm-mcpTitle{margin:0;font-size:20px;font-weight:700;line-height:26px;letter-spacing:-.01em}
 .dsm-mcpTitleBlock .dsm-hint{margin:0}
 .dsm-mcpList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -11558,7 +12077,7 @@ function SkillManagerPage({ api, locale, mcpController }) {
   const settleWorkspace = (0, import_react23.useCallback)((root) => {
     setPayload((current) => current === void 0 || current.workspace === root ? current : { ...current, workspace: root });
   }, []);
-  const mcpContent = () => /* @__PURE__ */ (0, import_jsx_runtime33.jsx)(McpPanel, { controller: mcpController, tt });
+  const mcpContent = (workspaceRoot) => /* @__PURE__ */ (0, import_jsx_runtime33.jsx)(McpPanel, { controller: mcpController, workspace: workspaceRoot, tt });
   const agentContent = (workspaceRoot) => /* @__PURE__ */ (0, import_jsx_runtime33.jsx)(
     AgentsPane,
     {
@@ -11678,7 +12197,7 @@ function entriesFromSkills(payload) {
     }))
   );
 }
-function entriesFromMcp(servers) {
+function entriesFromMcp(servers, overrides = {}, paused = false, serverStates = {}) {
   return servers.map((server) => {
     const raw = server.raw;
     let description = "";
@@ -11692,7 +12211,14 @@ function entriesFromMcp(servers) {
       }
     }
     if (server.state === "failed") description = server.error;
-    return { key: server.id, name: server.name, description, enabled: server.state !== "off" };
+    const override = paused ? "default" : overrides[server.name] ?? "default";
+    const globalEnabled = serverStates[server.name]?.globalEnabled ?? server.state !== "off";
+    return {
+      key: server.id,
+      name: server.name,
+      description,
+      enabled: mcpRowEnablement(server, override, globalEnabled).effectiveEnabled
+    };
   });
 }
 function entriesFromAgents(payload) {
@@ -11778,6 +12304,7 @@ function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace, onOpe
   const [settings, setSettings] = (0, import_react24.useState)(void 0);
   const [error, setError] = (0, import_react24.useState)(void 0);
   const [busy, setBusy] = (0, import_react24.useState)(null);
+  const [resolvedWorkspace, setResolvedWorkspace] = (0, import_react24.useState)(workspace);
   const [mcpSnapshot, setMcpSnapshot] = (0, import_react24.useState)(() => mcpController?.getSnapshot());
   const [lists, setLists] = (0, import_react24.useState)({
     mcp: EMPTY_MODULE_LIST,
@@ -11799,6 +12326,20 @@ function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace, onOpe
     };
   }, [api, tt]);
   (0, import_react24.useEffect)(() => {
+    setResolvedWorkspace(workspace);
+  }, [workspace]);
+  (0, import_react24.useEffect)(() => {
+    if (workspace !== void 0) return void 0;
+    let alive = true;
+    api.workspaces().then((payload) => {
+      if (alive && payload.workspace !== "") setResolvedWorkspace(payload.workspace);
+    }).catch(() => {
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, workspace]);
+  (0, import_react24.useEffect)(() => {
     if (mcpController === void 0) {
       setMcpSnapshot(void 0);
       return void 0;
@@ -11807,6 +12348,22 @@ function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace, onOpe
     setMcpSnapshot(mcpController.getSnapshot());
     return mcpController.subscribe(() => setMcpSnapshot(mcpController.getSnapshot()));
   }, [mcpController]);
+  const [mcpOverrides, setMcpOverrides] = (0, import_react24.useState)(void 0);
+  (0, import_react24.useEffect)(() => {
+    if (resolvedWorkspace === void 0 || resolvedWorkspace === "") {
+      setMcpOverrides(void 0);
+      return void 0;
+    }
+    let alive = true;
+    api.mcpOverrides(resolvedWorkspace).then((payload) => {
+      if (alive) setMcpOverrides(payload);
+    }).catch(() => {
+      if (alive) setMcpOverrides(void 0);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, resolvedWorkspace]);
   const loadList = (0, import_react24.useCallback)(
     (id) => {
       setLists((current) => ({ ...current, [id]: { ...current[id], loading: true, error: void 0 } }));
@@ -11884,7 +12441,16 @@ function ModuleSettingsPage({ api, mcpController, rulesApi, tt, workspace, onOpe
       };
     }
     if (mcpSnapshot.status !== "ready") return EMPTY_MODULE_LIST;
-    return { loading: false, error: void 0, entries: entriesFromMcp(mcpSnapshot.servers) };
+    return {
+      loading: false,
+      error: void 0,
+      entries: entriesFromMcp(
+        mcpSnapshot.servers,
+        mcpOverrides?.overrides ?? {},
+        mcpOverrides?.paused === true,
+        mcpOverrides?.states ?? {}
+      )
+    };
   })();
   return /* @__PURE__ */ (0, import_jsx_runtime34.jsx)(
     ModuleSettingsView,
@@ -12043,6 +12609,12 @@ function safeEffect(ctx, body, label) {
 function apply(ctx) {
   const api = createApi();
   const mcpController = new McpSyncController();
+  mcpController.attachOverrides({
+    list: (workspace) => api.mcpOverrides(workspace),
+    set: (name, override, workspace) => api.mcpSetOverride(name, override, workspace),
+    setGlobal: (name, enabled) => api.mcpSetGlobal(name, enabled),
+    prune: (keep) => api.mcpPruneOverrides(keep)
+  });
   const rulesApi = createRulesApi();
   safeEffect(
     ctx,

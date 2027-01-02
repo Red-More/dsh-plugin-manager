@@ -4,7 +4,8 @@
 
 一个集中的面板，管理 DeepSeek Harness 智能体的插件：**技能**（skills）、
 **预置子智能体**（subagents）、**规则**（rules）与 **MCP 服务器**。工作区选择作用于
-技能、子智能体与规则；MCP 服务器是 profile 级配置，经由官方 Connectors 服务读写。
+技能、子智能体、规则与 MCP 服务器；MCP 的服务器定义与凭据仍由官方 Connectors 服务
+拥有，本插件维护自己的逻辑全局开关与工作区覆盖，并自动让官方行保持所需挂载状态。
 
 Claude Code 的插件（plugin）是一个带 `.claude-plugin/plugin.json` 清单的目录，用
 `skills/`、`agents/`、`hooks/`、`.mcp.json` 等组件把一组能力打包成一个安装单元，通过
@@ -25,7 +26,7 @@ harness 自身，以及任何自带技能的插件。本插件把这一切汇总
 | --- | --- |
 | `skills/`（`SKILL.md` 指令） | 技能标签页：浏览、从 GitHub／本地文件夹／ZIP 安装、预览与编辑正文、按工作区启停 |
 | `agents/`（子智能体定义） | 智能体标签页：子智能体卡片、`delegate_agent` 委派、按工作区启停 |
-| `.mcp.json`（MCP 服务器） | MCP 标签页：经官方 Connectors 服务读写、启停、测试连接 |
+| `.mcp.json`（MCP 服务器） | MCP 标签页：经官方 Connectors 服务读写、启停、测试连接；按工作区禁用 |
 | 项目约定（如 `CLAUDE.md`） | 规则标签页：全局与目录级规则、按需注入、`@rule:<名字>` 与 `rules_load` |
 | `/plugin` 的 user / project / local 作用域 | 全局层 + 按工作区的启用覆盖（`overrides.json`） |
 | marketplace 与打包插件 | 「拓展」标签页：目前是入口占位，第三方插件包尚未实现（功能请求见 [#16](https://github.com/Red-More/dsh-plugin-manager/issues/16)） |
@@ -37,7 +38,7 @@ harness 自身，以及任何自带技能的插件。本插件把这一切汇总
 | **技能** | 按来源汇总全部技能；从 GitHub、本地文件夹或 ZIP 安装；按工作区覆盖启用状态；侧边预览、渲染并编辑 `SKILL.md` 正文。 |
 | **子智能体** | 管理预置子智能体卡片；主模型只看到名称、描述、适用场景与推荐模型，正文只在 `delegate_agent` 委派时注入子会话。 |
 | **规则** | 管理全局与目录级规则；支持始终生效、智能生效、手动生效三种方式；以 `<system-reminder>` 注入，并提供 `rules_load` 工具与 `@rule:<名字>` 提及。 |
-| **MCP** | 通过官方 Connectors 与 MCP 管理器服务读取、编辑、启停、测试和重启自定义 MCP 服务器；默认 JSON 视图、可切换表单，与官方连接器页双向实时同步。 |
+| **MCP** | 通过官方 Connectors 与 MCP 管理器服务读取、编辑、启停、测试和重启自定义 MCP 服务器；默认 JSON 视图、可切换表单，与官方连接器页双向实时同步；工作区层可在单个工作区禁用已全局启用的服务器，并在会话中真正隐藏工具、拒绝调用。 |
 | **模块设置** | 在 系统设置 → 模块管理 中单独关闭技能、子智能体、规则或 MCP 管理入口。 |
 
 ## 安装
@@ -92,6 +93,10 @@ dsh plugin --profile web add dsh-agent-plugin-manager
    Connectors 与 MCP 管理器，服务不可用时该标签页显示不可用提示。
 8. **模块开关**：在 系统设置 → 模块管理 中单独关闭技能、子智能体、规则或 MCP 管理入口；
    关闭只停用本插件对应模块，不删除技能、卡片、规则文件或 MCP 配置。
+9. **按工作区控制 MCP**：MCP 标签页跟随顶部工作区选择器。每台服务器显示全局状态、当前
+   工作区覆盖与合并后的生效状态；分割按钮的主按钮是当前状态的反向动作，下拉提供全局与
+   工作区两个方向。全局禁用对所有工作区隐藏；也可以仅在某个工作区启用它——插件会让
+   服务器保持运行（官方连接器页可能显示为已启用）并只在启用的工作区对模型可见。
 
 ## 功能
 
@@ -103,7 +108,8 @@ dsh plugin --profile web add dsh-agent-plugin-manager
   因此切换标签页不会改变当前工作区。
 - **工作区选择器** 位于右侧，把页面限定为恰好一个工作区。没有“全部工作区”这一项：
   覆盖项只属于单个工作区，而一个没有任何存储内容的范围会悄悄显示另一个工作区的
-  状态。MCP 标签页读取的是 profile 级官方服务器行，不随工作区选择器变化。
+  状态。四个模块共用这个选择器；MCP 标签页在同一个工作区里读取官方服务器行与该工作区
+  的 `mcp:<服务器名>` 覆盖。
 - **标题行右侧的设置**：决定面板没有上次记录时如何选择初始工作区（列表第一个，或
   最近创建的会话所在的工作区），也可以关闭“工作区禁用”提示；该提示会在禁用时说明
   两层禁用的差异。设置里还有工作区配置保留时长与清理入口（失效记录统计、一键清理）。
@@ -117,7 +123,7 @@ DSH 的「设置」导航中新增独立的**模块管理**页（`settings.secti
 
 | 模块 | 开关字段（`settings.json`） | 关闭后的效果 |
 | --- | --- | --- |
-| MCP 管理 | `modules.mcp` | 仅关闭本插件的 MCP 管理标签入口；官方连接器与已配置的 MCP 服务器照常运行 |
+| MCP 管理 | `modules.mcp` | 仅关闭本插件的 MCP 管理标签入口；官方连接器、已配置的 MCP 服务器与已保存的工作区覆盖照常生效 |
 | 子智能体预设管理 | `modules.agents` | agents 路由返回 403，模型目录与 `delegate_agent` 暂停 |
 | Skill 管理 | `modules.skills` | 技能相关路由返回 403，覆盖 provider 不再提供候选 |
 | 规则管理 | `modules.rules` | 规则路由返回 403，规则不再注入上下文，`rules_load` 工具注销 |
@@ -230,6 +236,27 @@ Markdown 正文里的原始 HTML 永远以文本出现（不会被解析成元�
 如果技能文件被删除、而它的覆盖记录还在，面板会显示一张“配置失效”的卡片，唯一动作是
 “清除配置”——残留记录因此始终可清除。
 
+**MCP 服务器同样有两层**：全局层是本插件的逻辑全局开关（`~/.dsh/dsh-plugin-manager/mcp-global.json`；与官方行挂载位解耦，允许插件与官方显示不一致），工作区层是共享 `overrides.json` 里的 `mcp:<服务器名>` 记录。合并规则与技能一致：`disabled` 在该工作区隐藏；`enabled` 在该工作区显示，即使全局已禁用；没有覆盖时跟随逻辑全局开关。全局禁用会对所有工作区隐藏；只要某个工作区启用了服务器，Host 就会让官方 Connectors 行保持挂载，并维护可见工作区集合（全局启用时是除工作区禁用外的所有已知工作区，全局禁用时就是启用它的工作区）。
+
+工作区层在属于该工作区的会话里真正生效：Host 半给每个 Agent 的 `agent.ctx.tools`
+安装 `restrict({ deny })` 掩码，让不可见服务器的 `mcp__<名字>__*` 工具（包括按需加载器
+`mcp__<名字>__load_tools`）不出现在模型工具清单中，并用单调 `tools.guard` 拒绝直接调用，
+以及共享资源工具（`list_mcp_resources` / `list_mcp_resource_templates` /
+`read_mcp_resource`）对该服务器的请求；当本工作区没有任何已知 MCP 服务器可见时，这三个
+共享资源工具也会一并隐藏。按需加载（`toolLoading: on-demand`）已经加载进
+会话自身作用域的工具无法再被 `restrict` 隐藏，但调用仍会被 guard 拒绝；如果运行环境只挂载
+PTC 根而拿不到已注册的 MCP 工具名，可见性掩码无法枚举，调用拦截仍在，面板会显示“可见性
+降级”提示而不假装工具清单已被隐藏。运行环境缺少工具或
+工作目录服务时，面板会停用工作区开关并说明原因，而不是放一个不生效的开关。
+
+工作区覆盖与技能、子智能体、规则共用同一份生命周期：只有 MCP 覆盖的工作区也会被跟踪
+（移除 → 保留 → 恢复询问 → 清理）；恢复询问未回答前覆盖暂停生效。服务器行被官方侧删除后，
+Host 只对**确认消失**的可读服务器行清理对应的 `mcp:<服务器名>` 记录（经
+`OverrideStore.removeRecord`，不触碰同一工作区其他模块的生命周期记账）并忘掉其逻辑全局状态；
+临时不可读的行会保留其覆盖，首次启动时无法确认归属的残留记录只在面板中标记为“孤立覆盖”，
+由用户点击“清除孤立覆盖”显式清理。`mcp-global.json` 中既不在官方管理器列表、也没有任何覆盖
+的陈旧键也会在读取/对账时清理。
+
 ## 安装技能
 
 上传按钮会打开一个包含三种来源的对话框：
@@ -285,13 +312,13 @@ GitHub 也走同一套识别：粘贴链接后 host 会抓取 `SKILL.md`，按�
 
 ## MCP 服务器
 
-**MCP** 标签页是本插件提供的第二个官方 MCP 管理入口：它不保存自己的服务器配置，而是通过官方 Connectors 的 `connectors` Remote 读取和写入服务器行，通过官方 MCP 管理器的 `mcpManager` Remote 读取运行状态并执行连接测试与重启。因此它和官方「连接器」页共享同一份 profile 配置与同一套写入校验，任一侧保存、启停或删除都会实时出现在另一侧。官方连接器组件（飞书、企微、钉钉、腾讯会议、Notion、腾讯文档、Linear）由各自的 Host 行注册，不是自定义服务器行，不会出现在这个列表里。
+**MCP** 标签页是本插件提供的第二个官方 MCP 管理入口：它不保存自己的服务器定义，而是通过官方 Connectors 的 `connectors` Remote 读取和写入服务器行，通过官方 MCP 管理器的 `mcpManager` Remote 读取运行状态并执行连接测试与重启。因此它和官方「连接器」页共享同一份 profile 配置与同一套写入校验，任一侧保存或删除都会实时出现在另一侧。本插件额外保存逻辑全局开关（`mcp-global.json`）与工作区覆盖（`overrides.json` 的 `mcp:<服务器名>`），由 Host 的 `/mcp-overrides`、`/mcp-global` 路由读写；没有第二份服务器定义存储。**允许插件与官方不一致**：为了让「全局禁用、某工作区启用」的服务器仍可运行，Host 会通过官方 `connectors` 服务自动调整官方行的挂载位；官方 Connectors 页的开关因此可能显示为已启用，实际对哪些工作区可见由本插件决定。官方连接器组件（飞书、企微、钉钉、腾讯会议、Notion、腾讯文档、Linear）由各自的 Host 行注册，不是自定义服务器行，不会出现在这个列表里。
 
 这个标签页需要当前 profile 启用官方 Connectors 与 MCP 管理器；服务不可用时显示不可用提示，不会退回本地存储。
 
 ### JSON 视图（默认）与表单视图
 
-- 默认以 **JSON** 打开每台服务器，也可以一键切到**表单**。两种视图都在浏览器端把数据转换成官方 `ServerDraft`，再调用 `connectors.saveServer`，不新增后端路由、自建存储或自建 MCP runtime。
+- 默认以 **JSON** 打开每台服务器，也可以一键切到**表单**。两种视图都在浏览器端把数据转换成官方 `ServerDraft`，再调用 `connectors.saveServer`，不新增服务器定义存储或自建 MCP runtime；本插件自己的宿主路由只读写逻辑全局开关与工作区覆盖记录。
 - JSON 文档就是官方服务器行配置：`serverName` 加当前 `transport` 的字段（`stdio` 用 `command/args/env/cwd`，`streamable-http` 用 `url/headers/oauth`），**不包含 `enabled`**（启停使用列表里的开关）。官方表单不编辑的字段（`toolLoading`、超时、`reconnect`、OAuth 的 `credentialKey` 等）会在 JSON 中显示，但保存时由官方接口保留原值，不能在这里修改；新建服务器不能设置这些字段。
 - JSON 语法错误给出行和列；语义错误给出 JSON 路径与行/列（名称规则、URL、行键重复、OAuth 规则、保留字段改动、重命名、凭据引用规则等）。JSON 视图提供三种起始示例，并支持格式化。
 - JSON 与表单共用同一份 draft：切到表单前要求 JSON 有效且必需的凭据值已填写；表单改动切回 JSON 时重新生成官方等价配置。
@@ -307,10 +334,18 @@ GitHub 也走同一套识别：粘贴链接后 host 会抓取 `SKILL.md`，按�
 
 ### 运行状态与操作
 
-- 每行显示官方行状态（已启用/已停用/启动失败）以及 `mcpManager.watch` 的运行状态（已连接及工具数、连接中、重连中、等待凭据/授权、失败、已断开等）。继承行可以编辑和启停，但不能删除；配置含 `__jsExpr` 等官方表单无法读取的行显示为“无法识别”，不能在这里编辑或启停。
+- 每行显示逻辑全局状态（全局启用/全局禁用；官方行启动失败时显示启动失败）、当前工作区覆盖（`工作区覆盖：禁用` / `工作区覆盖：启用`）与合并后的生效状态（`本工作区生效：启用/禁用`），以及 `mcpManager.watch` 的运行状态（已连接及工具数、连接中、重连中、等待凭据/授权、失败、已断开等）。继承行可以编辑和启停，但不能删除；配置含 `__jsExpr` 等官方表单无法读取的行显示为“无法识别”，不能在这里编辑或启停，也不能写入工作区覆盖。
 - 运行中的服务器可以测试连接；官方管理器知道的已配置行可以重启；官方 MCP 管理器不可用时这两项禁用。删除通过官方 `removeServer` 完成，并提示会一并删除保存的密钥与授权。
 - 保存或启用本地命令前需要勾选风险确认；已停用的行不运行本地命令，不发确认。提交冲突或拒绝会显示官方服务返回的原因；冲突时自动重新订阅服务器列表。
-- 自定义 MCP 服务器是 profile 级的全局配置，不按工作区分层；工作区选择器只作用于技能、子智能体和规则。
+
+### 工作区层
+
+- **四态合并**：全局层是本插件的逻辑全局开关（`mcp-global.json`，未记录时跟随官方行状态）；工作区层是 `overrides.json` 中当前工作区的 `mcp:<服务器名>` 记录（`enabled` / `disabled` / `default` 清除）。`disabled` 隐藏；`enabled` 在该工作区显示，即使逻辑全局已禁用；无覆盖时跟随逻辑全局开关。全局禁用对所有未显式启用的工作区隐藏。Host 维护每个服务器的可见工作区集合（`visibleWorkspaces`）与挂载需求（`mountDesired = 逻辑全局启用 或 存在非暂停的 enabled 工作区覆盖`）。
+- **允许与官方不一致**：官方行开关同时是官方 MCP 管理器的挂载控制。Host 通过官方 `connectors` 服务的 `watchServers`/`setServerEnabled` 自动把官方行同步为挂载需求：全局禁用但某工作区启用时，官方行为保持服务器运行而被打开，官方 Connectors 页会显示为已启用，行上会显示“为工作区保持运行”标签；官方页的外部开关变化会被视为逻辑全局开关的变化（工作区覆盖保留），随后挂载状态再次按规则对齐，行上会提示“官方开关已按插件规则重新对齐”或“已同步官方开关到全局状态”。想切换逻辑全局状态请在本插件面板操作；只要仍有工作区启用，官方行就会被保持挂载。挂载切换被拒绝时会做有限次退避重试（默认 1.5s / 5s / 15s，可用配置 `mcpMountRetryDelaysMs` 调整），失败原因与“正在同步挂载状态”会显示在行上。官方流未确认的切换不会永远占住行：等待超过 `mcpMountPendingTimeoutMs`（默认 30 秒，`0` 关闭等待）即解除并按剩余预算重试。
+- **行操作**：沿用其他模块的分割按钮——主按钮是当前生效状态的反向动作（全局启用/禁用，或清除本工作区禁用），下拉提供该状态下的两个方向（`禁用（工作区）` + `禁用`，或 `启用` + `启用（工作区）`）；全局动作会同时清除当前工作区覆盖。工作区禁用后按主按钮只清除工作区覆盖，不重写已开启的官方开关，也不为已运行的本地命令重复弹风险确认；真正会启动本地命令的操作（全局启用，或工作区启用时官方行为停用状态）才弹出风险确认。
+- **真正生效**：属于工作区 W 的会话里，对 W 不可见的服务器，其 `mcp__<服务器名>__*` 工具不出现在模型工具清单中，调用被拒绝；其他工作区不受影响。会话归属优先取工作区注册表的成员关系（会话移入子目录/worktree 仍属于该工作区），未附加到工作区时回退到会话工作目录/起始目录，再回退到最近的祖先工作区。暂停工作区忽略覆盖但保留逻辑全局禁用。运行环境缺少 `tools` 或 `workingDirectory` 服务时无法可靠执行，面板会停用工作区开关并显示原因。
+- **按需加载与 PTC**：`toolLoading: on-demand` 的服务器默认只暴露 `mcp__<服务器名>__load_tools`，禁用后加载器也会被隐藏；已经加载进会话自身作用域的工具无法再被 `restrict` 移除，但 `tools.guard` 仍会拒绝调用。只挂载 PTC 根、无法枚举已注册 MCP 工具名的部署里，可见性掩码无法列出工具名，调用拦截仍然生效；此时面板显示“可见性降级”警告。如果工具注册项带有 MCP 服务器来源元数据（`mcpServer` / `mcpServerName`），可见性判定会优先使用它而不是名字前缀；当前官方 DSH 尚未提供该元数据，相关能力请求记录在 `docs/upstream-mcp-visibility.md`。
+- **清理与生命周期**：只有 MCP 覆盖的工作区同样进入共享生命周期（移除 → 保留 → 恢复询问 → 清理）；恢复确认前覆盖暂停生效（按无覆盖处理，启用覆盖也不再要求挂载）。Host 只清理**确认消失**的服务器行（见上文），临时不可读的行保留覆盖；首次无法确认归属的残留记录在面板显示为“孤立覆盖”并需要显式点击“清除孤立覆盖”，不会在第一次打开时被自动删除。清理使用 `OverrideStore.removeRecord`，不连带删除同一工作区的保留期与恢复记账。旧 `mcp.json` 仍不读取、不迁移。
 ## 规则
 
 规则是写给模型看的行为约束：全局规则来自 `~/.dsh/rules/*.md`（目录可用配置的
@@ -384,6 +419,8 @@ bundle 行接受常规的可选配置：
     customSkillDirs: []      # extra roots, ranked 300
     rulesHome: ~/.dsh/rules  # the global rules directory
     rulesBudgetBytes: 32768  # ceiling on one injected rule frame
+    mcpMountRetryDelaysMs: [1500, 5000, 15000]  # retry backoff for refused official mount switches
+    mcpMountPendingTimeoutMs: 30000         # stop waiting for official confirmation after 30s (0 = never)
     enabled: true            # set false to mount nothing
 ```
 
@@ -394,16 +431,19 @@ bundle 行接受常规的可选配置：
 ```
 src/shared/     types and constants shared by both halves
 src/host/       scan → merge → enablement → catalog → lifecycle/cleanup → routes,
-                plus the shadow provider, agents, rules and the workspace lifecycle
-src/shared/     shared contracts; mcp-types/mcp-json hold the official Connectors
-                MCP row types and the browser-side conversion/validation (no Host
-                MCP store, route or runtime exists in this plugin)
+                plus the shadow provider, agents, rules, the workspace lifecycle
+                and mcp/ (workspace-override routes + per-Agent tool enforcement)
+src/shared/     shared contracts; mcp-types/mcp-json/mcp-constants/mcp-enablement
+                hold the official Connectors MCP row types, the browser-side
+                conversion/validation and the two-layer merge rules (there is no
+                Host MCP server store or MCP runtime in this plugin)
 src/client/     the panel: data flow, filters, cards, dialogs (settings, restore,
                 notice), styles; mcp-controller follows the official connectors
                 and mcpManager Remotes, mcp-panel/mcp-editor/mcp-view/mcp-dialogs
                 are the official-sync MCP tab (JSON default, form view)
 tests/          unit tests for the pure logic, render tests for the components,
-                MCP JSON/controller tests, and the Markdown reader/preview suites
+                MCP JSON/controller tests, MCP workspace-layer tests (routes,
+                enforcement, lifecycle, split actions), and the Markdown suites
 scripts/        esbuild pipelines (host ESM, client CJS envelope, test bundles)
 docs/           field reference and the design plans
 ```
@@ -426,8 +466,9 @@ npm run typecheck  # tsc --noEmit, strict, noUncheckedIndexedAccess
 npm run build      # dist/host/index.js (ESM) + client.js (ModuleLoader envelope)
 npm run test       # parsing, merging, enablement, provider contract, the request fence,
                    # remembered view state, the Markdown reader/preview, official-sync MCP
-                   # JSON conversion/validation, Remote controller streams, and rendered
-                   # component tests for every module including rules and MCP
+                   # JSON conversion/validation, Remote controller streams, the MCP
+                   # workspace layer (override routes, Agent masks/guard, lifecycle,
+                   # workspace switching), and rendered component tests for every module
 ```
 
 有两个构建期保证值得了解：
@@ -479,7 +520,13 @@ git push --follow-tags
 - [docs/plan-workspace-config-lifecycle.md](docs/plan-workspace-config-lifecycle.md)
   —— 设置界面、工作区配置生命周期（保留、恢复提示、显式清理）的设计与实现记录（中文）。
 - [docs/plan-mcp-module.md](docs/plan-mcp-module.md) —— 官方连接器同步 MCP 标签的
-  架构、JSON/表单转换、凭据与保留字段规则、实时同步和验收标准（中文）。
+  架构、JSON/表单转换、凭据与保留字段规则、实时同步，以及工作区覆盖层、运行期
+  可见性/调用拦截与退路语义（中文）。
+- [docs/upstream-mcp-visibility.md](docs/upstream-mcp-visibility.md) —— 向上游提出的
+  MCP 工具来源元数据、PTC 根工具枚举与按前缀限制等能力请求（中文）。
+- [scripts/smoke-mcp-workspace.mjs](scripts/smoke-mcp-workspace.mjs) —— 在隔离的临时
+  `DSH_HOME` 中安装当前插件并检查组合配置的烟测脚本；`--live` 可额外运行一次需要
+  模型凭据的 headless 会话。
 - [CHANGELOG.md](CHANGELOG.md) —— 版本变更记录。
 
 ## 智能体
@@ -551,14 +598,18 @@ model: workbuddy/deepseek-v4-pro
 - 由 provider 提供的技能无法从面板删除或编辑；其文件属于某个包。
 - **MCP 标签完全依赖官方 Connectors 与 MCP 管理器服务**（DSH 0.4 的 `remote:connectors` /
   `remote:mcpManager`）。服务缺失或当前 profile 不支持自定义服务器行时显示不可用提示，
-  不会退回本地配置。插件自身不再写 `mcp.json`，也不再启动或隐藏 MCP 服务器。
+  不会退回本地配置。插件自身不写 `mcp.json`，不直接连接服务器；它通过官方 Connectors
+  服务的行开关让需要运行的服务器保持挂载，并用工具可见性掩码与 guard 控制各工作区可见性。
 - **官方保存接口只接受表单字段**：`toolLoading`、超时、`reconnect`、OAuth 的
   `credentialKey` 等非表单字段不能被这里修改或新建时设置，只能在 profile 配置中改；
   JSON 视图会显示保留字段并要求保持原值。已有行不能重命名；新凭据引用必须使用官方派生名
   并填写值；`enabled` 不出现在行配置中（用列表开关启停）。
-- **MCP 服务器是全局配置**，不按工作区分层；`modules.mcp` 仅开关本插件的 MCP 管理入口，
-  不影响官方连接器页与正在运行的服务器。连接测试只对已启用的行开放；重启只对官方管理器
-  已知的已配置行开放。OAuth 凭据键的唯一性由官方 MCP 管理器在启用时校验，本页不提前拦截。
+- **MCP 允许插件与官方不一致**：全局开关由本插件维护（`mcp-global.json`），为了让
+  「全局禁用、某工作区启用」的服务器保持可用，官方 Connectors 行会被自动保持挂载，
+  官方页因此可能显示为已启用；对哪些工作区可见仍由本插件决定。`modules.mcp` 仅开关本插件
+  的 MCP 管理入口，不影响官方连接器页与正在运行的服务器。连接测试只对已启用的行开放；
+  重启只对官方管理器已知的已配置行开放。OAuth 凭据键的唯一性由官方 MCP 管理器在启用时
+  校验，本页不提前拦截。
   JSON 视图展示的是官方表单转换后的等价配置（例如参数修剪、Bearer 请求头名称规范化），
   保留字段与未知行字段原样保留。
 - 符号链接的技能可以切换启用状态，但不能就地删除或编辑。

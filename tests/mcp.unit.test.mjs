@@ -934,3 +934,168 @@ test('a missing official Remote leaves the controller unattached', () => {
   assert.equal(effectCalled, false)
   unbind()
 })
+
+function makeOverridesFace(initial = {}) {
+  const calls = { list: [], set: [], setGlobal: [], prune: [] }
+  const state = new Map(Object.entries(initial).map(([workspace, value]) => [workspace, { ...value }]))
+  let listImpl = async (workspace) => ({
+    workspace,
+    overrides: { ...(state.get(workspace) ?? {}) },
+    paused: false,
+    restorable: null,
+    enforcement: { available: true, reason: null },
+  })
+  let setImpl = async (name, override, workspace) => {
+    const map = { ...(state.get(workspace) ?? {}) }
+    if (override === 'default') delete map[name]
+    else map[name] = override
+    state.set(workspace, map)
+    return { ok: true }
+  }
+  let pruneImpl = async () => ({ removed: 0 })
+  let setGlobalImpl = async (name, enabled) => ({ ok: true, name, globalEnabled: enabled, mountDesired: enabled })
+  const face = {
+    list: (workspace) => { calls.list.push(workspace); return listImpl(workspace) },
+    set: (name, override, workspace) => {
+      calls.set.push({ name, override, workspace })
+      return setImpl(name, override, workspace)
+    },
+    setGlobal: (name, enabled) => {
+      calls.setGlobal.push({ name, enabled })
+      return setGlobalImpl(name, enabled)
+    },
+    prune: (keep) => { calls.prune.push([...keep]); return pruneImpl(keep) },
+  }
+  return {
+    face,
+    calls,
+    state,
+    setList: (fn) => { listImpl = fn },
+    setSet: (fn) => { setImpl = fn },
+    setSetGlobal: (fn) => { setGlobalImpl = fn },
+    setPrune: (fn) => { pruneImpl = fn },
+  }
+}
+
+test('controller loads workspace overrides on setWorkspace and ignores a stale response', async () => {
+  const controller = new McpSyncController()
+  const overrides = makeOverridesFace({ '/work/one': { demo: 'disabled' } })
+  controller.attachOverrides(overrides.face)
+  controller.setWorkspace('/work/one')
+  await tick()
+  let snapshot = controller.getSnapshot()
+  assert.equal(snapshot.workspace, '/work/one')
+  assert.equal(snapshot.overridesStatus, 'ready')
+  assert.deepEqual(snapshot.overrides, { demo: 'disabled' })
+  assert.deepEqual(snapshot.enforcement, { available: true, reason: null })
+  assert.deepEqual(overrides.calls.list, ['/work/one'])
+
+  // A slow response for the old workspace must not overwrite the new one.
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  overrides.setList(async (workspace) => {
+    if (workspace === '/work/slow') await gate
+    return {
+      workspace,
+      overrides: { [workspace === '/work/slow' ? 'slow' : 'fast']: 'disabled' },
+      paused: false,
+      restorable: null,
+      enforcement: { available: true, reason: null },
+    }
+  })
+  controller.setWorkspace('/work/slow')
+  await tick()
+  assert.equal(controller.getSnapshot().overridesStatus, 'loading')
+  controller.setWorkspace('/work/two')
+  await tick()
+  assert.equal(controller.getSnapshot().workspace, '/work/two')
+  assert.deepEqual(controller.getSnapshot().overrides, { fast: 'disabled' })
+  release()
+  await tick()
+  await tick()
+  snapshot = controller.getSnapshot()
+  assert.equal(snapshot.workspace, '/work/two')
+  assert.deepEqual(snapshot.overrides, { fast: 'disabled' })
+  await controller.dispose()
+})
+
+test('controller writes and clears workspace overrides and reports refusals', async () => {
+  const controller = new McpSyncController()
+  const overrides = makeOverridesFace({ '/work/one': {} })
+  controller.attachOverrides(overrides.face)
+  controller.setWorkspace('/work/one')
+  await tick()
+
+  const ok = await controller.setOverride('demo', 'disabled')
+  assert.deepEqual(ok, { ok: true })
+  assert.deepEqual(overrides.calls.set, [{ name: 'demo', override: 'disabled', workspace: '/work/one' }])
+  assert.equal(controller.getSnapshot().overrides.demo, 'disabled')
+  await tick()
+
+  const cleared = await controller.setOverride('demo', 'default', '/work/one')
+  assert.deepEqual(cleared, { ok: true })
+  assert.equal(controller.getSnapshot().overrides.demo, undefined)
+
+  const global = await controller.setGlobal('demo', false)
+  assert.deepEqual(global, { ok: true })
+  assert.deepEqual(overrides.calls.setGlobal, [{ name: 'demo', enabled: false }])
+
+  overrides.setSet(async () => { throw new Error('this workspace has a retired configuration') })
+  const refused = await controller.setOverride('demo', 'disabled')
+  assert.equal(refused.ok, false)
+  assert.equal(controller.getSnapshot().failure.kind, 'refused')
+  assert.match(controller.getSnapshot().failure.message, /retired configuration/)
+
+  const bare = new McpSyncController()
+  bare.setWorkspace('/work/one')
+  const unavailable = await bare.setOverride('demo', 'disabled')
+  assert.equal(unavailable.ok, false)
+  await controller.dispose()
+  await bare.dispose()
+})
+
+test('controller leaves unknown overrides alone and removes orphans only when asked', async () => {
+  const fake = makeRemote()
+  const controller = new McpSyncController()
+  const overrides = makeOverridesFace({ '/work/one': { demo: 'disabled', ghost: 'disabled' } })
+  overrides.setList(async (workspace) => ({
+    workspace,
+    overrides: { ...(overrides.state.get(workspace) ?? {}) },
+    paused: false,
+    restorable: null,
+    enforcement: { available: true, reason: null },
+    states: {},
+    orphans: ['ghost'],
+  }))
+  overrides.setPrune(async (keep) => {
+    const map = overrides.state.get('/work/one') ?? {}
+    const removed = Object.keys(map).filter((name) => !keep.includes(name)).length
+    for (const name of Object.keys(map)) if (!keep.includes(name)) delete map[name]
+    return { removed }
+  })
+  controller.attachOverrides(overrides.face)
+  controller.attachConnectors(fake.connectors, fake.source)
+  controller.attachManager(fake.manager, fake.source)
+  controller.setWorkspace('/work/one')
+  controller.ensure()
+  await tick()
+  await tick()
+  assert.deepEqual(controller.getSnapshot().orphans, ['ghost'])
+
+  // A ready list that drops a server does not make the browser delete unknown
+  // overrides; the Host removes only server rows it saw disappear.
+  fake.connectorsStream().push(LIST)
+  await tick()
+  await tick()
+  fake.connectorsStream().push({ available: true, revision: 'rev-2', servers: [] })
+  await tick()
+  await tick()
+  assert.deepEqual(overrides.calls.prune, [])
+  assert.deepEqual(controller.getSnapshot().overrides, { demo: 'disabled', ghost: 'disabled' })
+
+  const result = await controller.pruneOrphans(['demo'])
+  assert.deepEqual(result, { ok: true })
+  assert.deepEqual(overrides.calls.prune, [['demo']])
+  assert.deepEqual(controller.getSnapshot().overrides, { demo: 'disabled' })
+  await controller.dispose()
+})

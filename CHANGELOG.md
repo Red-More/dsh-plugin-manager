@@ -2,6 +2,80 @@
 
 本文件记录面向用户的变更。版本号遵循语义化版本；更早的版本未单独记录。
 
+## 0.10.0 — 2027-01-02 — MCP 工作区覆盖层（[#17](https://github.com/Red-More/dsh-plugin-manager/issues/17)）
+
+### MCP
+
+- **工作区层恢复（四态）**：MCP 标签页重新跟随顶部工作区选择器；每台服务器显示逻辑全局
+  状态、当前工作区覆盖与合并后的生效状态。行操作改用共享分割按钮与下拉菜单，覆盖写入
+  共享 `overrides.json` 的 `mcp:<服务器名>` 键（`enabled` / `disabled`，`default` 清除），
+  与技能一致：全局禁用 + 工作区启用 → 只在该工作区可见可调用。服务器定义与凭据仍只由
+  官方 Connectors / MCP 管理器所有，没有第二份服务器定义存储。
+- **允许插件与官方不一致**：新增插件自己的逻辑全局开关（`mcp-global.json`）与 Host 挂载
+  对账模块。全局禁用对所有工作区隐藏；只要有工作区启用该服务器，Host 通过官方
+  `connectors` 服务保持/打开官方行挂载（官方 Connectors 页可能显示为已启用），并维护
+  可见工作区集合；官方页的外部开关变化被视为逻辑全局变化（工作区覆盖保留），随后按规则
+  重新对齐挂载。新增 `POST /mcp-global` 路由与 `/mcp-overrides` 中的 `states`
+  （`globalEnabled`、`mountDesired`、`enabledWorkspaces`、`visibleWorkspaces`）。
+- **真正在会话中生效**：属于工作区 W 的会话里，对 W 不可见的服务器，其 `mcp__<名字>__*`
+  工具（含按需加载器）从模型可见工具清单隐藏，直接调用以及共享资源工具指向该服务器的
+  请求被拒绝；其他工作区不受影响。暂停工作区忽略覆盖但保留逻辑全局禁用。缺少 `tools`
+  或 `workingDirectory` 服务时面板停用工作区开关并说明原因。
+- **生命周期与清理**：只有 MCP 覆盖的工作区也被共享生命周期跟踪（保留 → 恢复询问 →
+  清理）；暂停期间覆盖不生效且不再要求挂载。Host 挂载对账只对**曾经可读、现已确认
+  从官方行列表消失**的服务器删除对应 `mcp:` 覆盖（使用 `OverrideStore.removeRecord`，
+  不连带清掉同一工作区其他模块的生命周期记账）并忘掉逻辑全局记录；临时不可读的行
+  （`raw === undefined`）保留其覆盖。首次启动即无法归属的残留记录不自动删除，而是在
+  面板显示“孤立覆盖”横幅并由用户点击“清除孤立覆盖”显式清理；`mcp-global.json` 中既不
+  在官方管理器列表也没有任何覆盖的陈旧键会被清理。旧的 `mcp.json` 仍不读取、不迁移。
+- **挂载失败重试与状态可观测**：`connectors/refused` 等挂载切换失败会记录 `mountError`，
+  按 `mcpMountRetryDelaysMs`（默认 `[1500, 5000, 15000]`）做有限次退避重试；
+  `connectors/conflict` 不报错，等待官方推送新 revision 后再对齐。官方流迟迟不确认
+  切换结果时，该行的 pending 状态在 `mcpMountPendingTimeoutMs`（默认 30000ms，`0` 表示
+  永不超时）后解除并按剩余预算重试，不会永远占住“正在同步挂载状态”。`states` 新增
+  `mountPending`、`mountError`、`mountNotice`，面板行上显示“正在同步挂载状态”“挂载
+  状态同步失败”与外部官方开关的反馈标签（重新对齐 / 已采纳）。
+- **运行期降级与共享资源工具**：当 `tools.getAll()` 只能看到 `run_code`（PTC-only 根）
+  且存在已知 MCP 服务器时，`enforcement.visibilityDegraded` 为真并在面板显示降级警告：
+  调用拦截仍然生效，但工具可能仍在模型清单中。工作区没有任何已知可见 MCP 服务器时，
+  共享资源工具 `list_mcp_resources` / `list_mcp_resource_templates` /
+  `read_mcp_resource` 也一并隐藏，guard 同步拦截按 server 参数的调用。工具注册项若
+  未来带 `mcpServer` / `mcpServerName` 元数据，可见性归属会优先使用它而不是名字前缀；
+  当前能力缺口记录在 `docs/upstream-mcp-visibility.md`。
+- **修复**：技能 provider 与技能 catalog 现在跳过共享存储里 `agent:` / `rule:` / `mcp:` 等
+  带命名空间的记录，避免它们被误当作技能候选或重建为失效技能行。
+- **修复**：系统设置的模块管理页读取 MCP 紧凑列表时，改为按解析出的宿主默认工作区直接
+  调用 `/mcp-overrides`，不再改写共享 MCP 控制器的工作区作用域。此前打开设置页会把面板
+  的作用域悄悄切到宿主默认工作区：面板行上显示的覆盖与行操作写入的目标工作区都可能
+  因此指向错误的工作区。
+- **文档与测试**：更新中英文 README、`docs/plan-mcp-module.md`、设置对话框说明与 i18n 文案；
+  新增 `tests/mcp.workspace.test.mjs` 覆盖两层合并、覆盖路由、运行期可见性/调用拦截、
+  工作区生命周期与分割按钮动作，并扩展 MCP 控制器与渲染测试。
+
+### 界面与性能
+
+- **减少列表噪音**：MCP 面板标题旁新增信息图标（`InfoTip`），工作区规则说明收进悬浮
+  卡片，列表区不再常驻大段提示；设置对话框保留完整说明。
+- **行状态标签**：全局禁用但被工作区启用而保持官方行运行的服务器显示“为工作区保持
+  运行”，tooltip 列出可见工作区；同步中、挂载失败、外部开关反馈与孤立覆盖都有独立
+  标签或横幅。
+- **性能**：`visibility.states()` 改为单次遍历 `overrides.all()` 按服务器分组计算，不再
+  为每个服务器重复扫描全部覆盖记录；`mcp-manager/status` 监听器只在服务器名集合变化
+  时重新同步可见性掩码（工具增删仍由 `tools/change` 驱动）。
+
+### 测试与烟测
+
+- **新增覆盖**：`McpGlobalStore` 持久化往返、损坏/超限回退与并发 `ensure`/`set` 串行化；
+  挂载对账的拒绝重试与预算耗尽、多行按 revision 顺序切换、外部开关反馈标签、不可读行
+  保留覆盖、从未见过的服务器仅标为孤项；保守清理、路由 `orphans` 与 `mountStatus`
+  合并、共享资源工具隐藏、PTC-only 降级报告；面板降级横幅、行状态标签与孤立覆盖
+  清除交互。
+- **可重复的烟测脚本**：新增 `scripts/smoke-mcp-workspace.mjs`，在隔离的临时 `DSH_HOME`
+  中用默认 `web` 模板创建一次性 profile、安装当前 worktree 的插件并检查组合后的
+  `--dump-config` 包含本插件与 `mcp-manager`/`mcp-resources` 行；不会触碰用户真实
+  profile。`--live` 可额外运行一次需要模型凭据的 headless 会话，默认不执行。
+- `npm run verify` 通过：类型检查、构建与 **378 项测试全部通过**。
+
 ## 0.9.1 — 2027-01-02
 
 ### 发布与文档

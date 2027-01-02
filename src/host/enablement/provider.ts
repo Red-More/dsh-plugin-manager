@@ -252,6 +252,12 @@ export function registerOverrideProvider(
       const globalRoots = readHomes()
       const candidates: Candidate[] = []
       for (const record of records) {
+        // `agent:reviewer`, `rule:style` and `mcp:github` share this store with
+        // skills. Skill names are kebab-case and never contain a colon, and the
+        // skill registry rejects the whole provider observation when a candidate
+        // carries an invalid name, so namespaced records must never be served as
+        // skills.
+        if (record.name.includes(':')) continue
         if (record.value === 'disabled') {
           candidates.push(disabledCandidate(record.name, root))
           continue

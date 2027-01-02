@@ -4,8 +4,10 @@
 
 One panel to manage the plugins of a DeepSeek Harness agent: **skills**,
 **preset subagents**, **rules** and **MCP servers**. The workspace picker applies
-to skills, subagents and rules; MCP servers are profile-wide and are read and
-written through the official Connectors service.
+to skills, subagents, rules and MCP servers; MCP server definitions and
+credentials still belong to the official Connectors service, while this plugin
+keeps its own logical global switch and workspace overrides and automatically
+keeps the official row mounted as needed.
 
 A Claude Code plugin is a directory with a `.claude-plugin/plugin.json` manifest
 that packages components such as `skills/`, `agents/`, `hooks/` and `.mcp.json`
@@ -29,7 +31,7 @@ disagree with the global configuration without touching anyone else's.
 | --- | --- |
 | `skills/` (`SKILL.md` instructions) | Skills tab: browse, install from GitHub / a local folder / a ZIP archive, preview and edit the body, enable per workspace |
 | `agents/` (subagent definitions) | Agents tab: subagent cards, `delegate_agent` delegation, enable per workspace |
-| `.mcp.json` (MCP servers) | MCP tab: read and write through the official Connectors service, enable, disable, test connections |
+| `.mcp.json` (MCP servers) | MCP tab: read and write through the official Connectors service, enable, disable, test connections, and disable per workspace |
 | Project conventions (such as `CLAUDE.md`) | Rules tab: global and directory-level rules, on-demand loading, `@rule:<name>` and `rules_load` |
 | User / project / local scopes of `/plugin` | Global layer plus per-workspace enablement overrides (`overrides.json`) |
 | Marketplaces and packaged plugins | The 拓展 tab: currently an entry placeholder; third-party plugin packages are not implemented ([feature request #16](https://github.com/Red-More/dsh-plugin-manager/issues/16)) |
@@ -41,7 +43,7 @@ disagree with the global configuration without touching anyone else's.
 | **Skills** | Lists every skill by source; installs from GitHub, a local folder or a ZIP archive; overrides enablement per workspace; opens a side preview with the rendered and editable `SKILL.md` body. |
 | **Subagents** | Manages preset subagent cards. The main model sees only each card's name, description, when-to-use and recommended model; the body is injected into the subagent's session only when delegated through `delegate_agent`. |
 | **Rules** | Manages global and directory-level rules with three activation modes (always, model-decided, manual). Rules are injected as a `<system-reminder>` frame, with the `rules_load` tool and `@rule:<name>` mentions. |
-| **MCP** | Reads, edits, enables, disables, tests and restarts custom MCP servers through the official Connectors and MCP manager services, with JSON (default) and form views in live sync with the official Connectors page. |
+| **MCP** | Reads, edits, enables, disables, tests and restarts custom MCP servers through the official Connectors and MCP manager services, with JSON (default) and form views in live sync with the official Connectors page. The workspace layer disables a globally enabled server in one workspace and really hides its tools and rejects calls in that workspace's sessions. |
 | **Module settings** | Settings → Module management lets you turn off the skills, subagents, rules or MCP entry of this plugin independently. |
 
 ## Install
@@ -115,6 +117,13 @@ Plugins shows the plugin as **DSH plugin manager**.
 8. **Module switches**: Settings → Module management turns the skills, subagents,
    rules or MCP entry of this plugin off independently. Turning a module off does
    not delete skills, cards, rule files or MCP configuration.
+9. **Control MCP servers per workspace**: the MCP tab follows the top workspace
+   picker. Each row shows the global state, the workspace override and the
+   merged effective state; the split button reverses the current state and its
+   caret offers the global and workspace directions. A global disable hides the
+   server from every workspace, while a workspace can enable it alone: the
+   plugin keeps the server running (official Connectors may show it as enabled)
+   and exposes its tools only in the enabling workspaces.
 
 ## What it does
 
@@ -130,8 +139,8 @@ center column:
 - **A workspace picker** on the right scopes the page to exactly one workspace.
   There is no "all workspaces" entry: an override belongs to one workspace, and
   a scope that nothing is stored against would silently show another
-  workspace's state. The MCP tab reads profile-wide official server rows and
-  does not change with this picker.
+  workspace's state. All four modules share this picker; the MCP tab reads the
+  official server rows and this workspace's `mcp:<serverName>` overrides.
 - **A settings entry** in the header picks how the panel chooses its starting
   workspace when it has no remembered one (first in the list, or the workspace
   of the most recently created session), and can turn off the workspace-disable
@@ -282,6 +291,48 @@ If a skill file disappears while its override record remains, the panel shows a
 stale card whose only action is clearing the record, so a leftover config is
 never unreachable.
 
+**MCP servers have the same two layers**: the global layer is this plugin's
+logical global switch (`mcp-global.json`, decoupled from the official row's
+mount bit so the plugin may disagree with what the official page shows), and
+the workspace layer is the shared `mcp:<serverName>` record in `overrides.json`.
+The four-cell matrix matches skills: `disabled` hides the server in that
+workspace; `enabled` shows it there even when the logical global switch is off;
+with no override the global switch decides. A global disable hides the server
+from every workspace. Whenever a workspace enables the server, the Host keeps
+the official Connectors row mounted and maintains the visible-workspace set
+(every known workspace except disabled ones when global is on, exactly the
+enabling workspaces when global is off).
+
+The workspace layer is enforced in sessions that belong to that workspace: the
+Host half installs a `restrict({ deny })` mask on each Agent's
+`agent.ctx.tools`, so the server's `mcp__<name>__*` tools (including the
+on-demand loader `mcp__<name>__load_tools`) disappear from the model-visible
+tool list, and one monotonic `tools.guard` rejects direct calls as well as the
+shared resource tools (`list_mcp_resources`, `list_mcp_resource_templates`,
+`read_mcp_resource`) naming that server. When no known MCP server is visible in
+a workspace, those three shared resource tools are hidden there too. A tool
+already loaded into a Session's
+own scope by `toolLoading: on-demand` cannot be hidden by `restrict` any more,
+but its calls are still rejected by the guard; in a PTC-only root that cannot
+enumerate registered MCP tool names, the visibility mask cannot list the names
+while call blocking still applies, and the panel shows a visibility-degradation
+warning instead of pretending the list is hidden. When the runtime lacks the tools or
+working-directory service, the panel disables the workspace switches and says
+so instead of offering a switch that would do nothing.
+
+MCP overrides share the lifecycle of skills, subagents and rules: a workspace
+whose only configuration is an MCP override is still tracked (retire → retain →
+restore question → purge); overrides stay paused until the restore question is
+answered. After a server row is deleted on the official side, the next ready
+server list removes `mcp:` records only for rows that were readably present and
+are now confirmed gone, through `OverrideStore.removeRecord`, so the
+workspace's lifecycle bookkeeping for other modules stays intact, and forgets
+the server's logical global state. A temporarily unreadable row keeps its
+override; leftover records that cannot be attributed on first start are shown
+as “orphan overrides” and removed only when the user clicks “Clear orphan
+overrides”. Stale keys in `mcp-global.json` that neither the official manager
+nor any override mentions are cleaned while reading/reconciling.
+
 ## Installing a skill
 
 The upload button opens a dialog with three sources:
@@ -355,14 +406,15 @@ stopped without uninstalling the whole plugin:
 
 | Module | Switch (`settings.json`) | Effect when off |
 | --- | --- | --- |
-| MCP management | `modules.mcp` | Only this plugin’s MCP management tab is hidden; official connectors and configured MCP servers keep running |
+| MCP management | `modules.mcp` | Only this plugin’s MCP management tab is hidden; official connectors, configured MCP servers and saved workspace overrides keep working |
 | Subagent preset management | `modules.agents` | Agent routes answer 403; the model catalog and `delegate_agent` pause |
 | Skill management | `modules.skills` | Skill routes answer 403; the override provider serves no candidates |
 | Rule management | `modules.rules` | Rule routes answer 403; no rule is injected and the `rules_load` tool is unregistered |
 
 All four switches default to on. Turning one off only stops this plugin’s module;
 agent cards, skill configuration and rule files are kept, and custom MCP servers
-remain owned by the official Connectors service. Each row carries a
+remain owned by the official Connectors service; saved MCP workspace overrides
+are still enforced. Each row carries a
 status pill, a compact live list (name / description / enablement) and a
 **Manage** button that opens the matching tab of the main panel. The same module
 switches also appear in the original settings dialog, and the settings route
@@ -370,13 +422,13 @@ stays reachable while any module is off.
 
 ## MCP servers
 
-The **MCP** tab is this plugin’s second entry point for official MCP server management. It keeps no server configuration of its own: it reads and writes server rows through the official Connectors `connectors` Remote and reads runtime status, connection tests and restarts through the official MCP manager’s `mcpManager` Remote. It therefore shares the same profile configuration and the same write validation as the official Connectors page; a save, switch or removal on either side appears on the other in real time. Official connector components (Feishu, WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs, Linear) are registered by their own Host rows and are not custom server rows, so they never appear in this list.
+The **MCP** tab is this plugin’s second entry point for official MCP server management. It keeps no server definition of its own: it reads and writes server rows through the official Connectors `connectors` Remote and reads runtime status, connection tests and restarts through the official MCP manager’s `mcpManager` Remote. It therefore shares the same profile configuration and the same write validation as the official Connectors page; a save or removal on either side appears on the other in real time. The extra state this plugin stores is its logical global switch (`mcp-global.json`) and the workspace override (`mcp:<serverName>` in the shared `overrides.json`), read and written through the Host `/mcp-overrides` and `/mcp-global` routes; there is no second server-definition store. **The plugin is allowed to disagree with the official switch**: to keep a “globally disabled, enabled in one workspace” server running, the Host adjusts the official row's mount bit through the official `connectors` service, so the official Connectors page may show the row as enabled while this plugin decides which workspaces see it. Official connector components (Feishu, WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs, Linear) are registered by their own Host rows and are not custom server rows, so they never appear in this list.
 
 The tab requires the official Connectors plugin and MCP manager in the current profile; when the services are absent it shows an unavailable notice and never falls back to local storage.
 
 ### JSON view (default) and form view
 
-- Every server opens in **JSON** by default and can switch to **form** in one click. Both views convert to the official `ServerDraft` in the browser and call `connectors.saveServer`; no new backend route, local store or MCP runtime was added.
+- Every server opens in **JSON** by default and can switch to **form** in one click. Both views convert to the official `ServerDraft` in the browser and call `connectors.saveServer`; no server-definition store or MCP runtime was added. The plugin's own Host routes only read and write the logical global switch and workspace-override records.
 - The JSON document is the official server-row config: `serverName` plus the fields of the current `transport` (`stdio` uses `command/args/env/cwd`, `streamable-http` uses `url/headers/oauth`), **without `enabled`** (use the list switch for on/off). Fields the official form does not edit (`toolLoading`, timeouts, `reconnect`, OAuth `credentialKey`, etc.) are displayed in the JSON but preserved by the official interface on save; they cannot be changed here, and a new server cannot set them.
 - JSON syntax errors report line and column; semantic errors report a JSON path and line/column (name rules, URL, duplicate keys, OAuth rules, preserved-field changes, renames, credential-reference rules, …). The JSON view offers three starting examples and a format action.
 - JSON and form share one draft: switching to the form requires valid JSON and all required credential values to be filled; a form edit switched back to JSON regenerates the equivalent official configuration.
@@ -392,10 +444,18 @@ The tab requires the official Connectors plugin and MCP manager in the current p
 
 ### Runtime status and actions
 
-- Each row shows the official row state (enabled / disabled / failed to start) and the `mcpManager.watch` runtime state (connected with tool count, connecting, reconnecting, waiting for credentials/authorization, failed, closed, …). Inherited rows can be edited and switched but not removed; rows the official form cannot read (for example containing `__jsExpr`) show as unreadable and cannot be edited or switched here.
+- Each row shows the logical global state (enabled / disabled; failed to start when the official row fails), the current workspace override (`Workspace override: disable` / `Workspace override: enable`) and the merged effective state (`Effective here: enabled/disabled`), plus the `mcpManager.watch` runtime state (connected with tool count, connecting, reconnecting, waiting for credentials/authorization, failed, closed, …). Inherited rows can be edited and switched but not removed; rows the official form cannot read (for example containing `__jsExpr`) show as unreadable and cannot be edited or switched here, nor can they hold a workspace override.
 - Running servers can be probed; configured rows known to the official manager can be restarted; both are disabled when the official MCP manager is unavailable. Removal goes through the official `removeServer` and explains that saved secrets and authorization are deleted with the row.
 - Saving or enabling a local command requires ticking a risk acknowledgement; a disabled row runs no local command and asks nothing. A conflict or refusal shows the reason returned by the official service; a conflict re-subscribes the server list automatically.
-- Custom MCP servers are profile-wide global configuration, not layered per workspace; the workspace picker applies only to skills, subagents and rules.
+
+### Workspace layer
+
+- **Four-cell merge**: the global layer is this plugin's logical global switch (`mcp-global.json`, following the official row state until recorded); the workspace layer is this workspace's `mcp:<serverName>` record (`enabled` / `disabled`, `default` clears). `disabled` hides; `enabled` shows the server in that workspace even when the logical global switch is off; with no override the global switch decides. A global disable hides the server from every workspace without an enable override. The Host maintains each server's visible-workspace set (`visibleWorkspaces`) and mount need (`mountDesired = logical global on OR at least one non-paused enabled workspace override`).
+- **Allowed to differ from the official page**: the official row switch is also the official manager's mount control. The Host follows the official row list through the official `connectors` service and switches rows through `setServerEnabled` to match the mount need: for a globally disabled server enabled in one workspace, the official row is kept on and shows as enabled on the official page while tools stay visible only in the enabling workspaces, and the row carries a “Kept running for workspace” tag. An external toggle on the official page is treated as a change of the logical global switch (workspace overrides are kept), after which the mount bit is reconciled again and the row shows “Official switch re-aligned by the plugin” or “Official switch adopted as the global state”. Change the logical global switch in this plugin's panel; while any workspace still enables the server, the official row stays mounted. Refused mount switches are retried with bounded backoff (1.5s / 5s / 15s by default, configurable through `mcpMountRetryDelaysMs`), and the row shows the syncing state or the last error. A switch the official stream never confirms does not hold the row forever: after `mcpMountPendingTimeoutMs` (30s by default, `0` disables the wait) it is released and retried within the remaining budget.
+- **Row controls**: the same split button as the other modules — the main button reverses the effective state (global enable/disable, or clearing this workspace's disable), and the caret offers the two directions for that state (`禁用（工作区）` + `禁用`, or `启用` + `启用（工作区）`). A global action also clears the workspace override. Restoring a workspace-disabled row only clears the override: it neither rewrites the global switch nor asks for a risk acknowledgement again for a local command that is already running. The risk acknowledgement appears only when the action actually starts a local command (global enable, or a workspace enable while the official row is off).
+- **Actually enforced**: in sessions belonging to workspace W, a server not visible in W has none of its `mcp__<serverName>__*` tools in the model-visible tool list and its calls are rejected; other workspaces are unaffected. Session membership prefers the workspace registry (so a session moved into a subdirectory or worktree still belongs to its workspace) and falls back to the working directory / starting directory / nearest ancestor workspace when not attached. A paused workspace ignores overrides while the logical global disable remains in force. When the runtime lacks the `tools` or `workingDirectory` service, the panel disables the workspace switches and explains why.
+- **On-demand loading and PTC**: `toolLoading: on-demand` normally exposes only `mcp__<serverName>__load_tools`; disabling the server hides that loader too. Tools already loaded into a session's own scope cannot be removed by `restrict`, but `tools.guard` still rejects calls. In a deployment with only a PTC root that cannot enumerate registered MCP tool names, the visibility mask cannot name the tools while call blocking still applies; the panel shows a visibility-degradation warning. When a tool registration carries MCP server provenance (`mcpServer` / `mcpServerName`), visibility uses it before falling back to the name prefix; current official DSH does not expose that metadata yet, and the capability request is recorded in `docs/upstream-mcp-visibility.md`.
+- **Cleanup and lifecycle**: a workspace whose only configuration is an MCP override is still tracked by the shared lifecycle (retire → retain → restore question → purge); overrides stay paused until the restore question is answered (treated as no override, so they no longer force a mount either). The Host removes records only for rows that were readably present and are now confirmed gone (through `OverrideStore.removeRecord`, so the workspace's retention/restore bookkeeping is not removed with them) and forgets their logical global state; a temporarily unreadable row keeps its override, and leftover records that cannot be attributed on first start appear as orphan overrides that the user clears explicitly. The old `mcp.json` is still neither read nor migrated.
 ## Rules
 
 Rules are behavioural constraints written for the model. Global rules come from
@@ -488,6 +548,8 @@ The bundle row accepts the usual optional config:
     customSkillDirs: []      # extra roots, ranked 300
     rulesHome: ~/.dsh/rules  # the global rules directory
     rulesBudgetBytes: 32768  # ceiling on one injected rule frame
+    mcpMountRetryDelaysMs: [1500, 5000, 15000]  # retry backoff for refused official mount switches
+    mcpMountPendingTimeoutMs: 30000         # stop waiting for official confirmation after 30s (0 = never)
     enabled: true            # set false to mount nothing
 ```
 
@@ -499,14 +561,20 @@ when that plugin is mounted.
 ```
 src/shared/     types and constants shared by both halves
 src/host/       scan → merge → enablement → catalog → lifecycle/cleanup → routes,
-                plus the shadow provider, agents, rules and the workspace lifecycle
+                plus the shadow provider, agents, rules, the workspace lifecycle
+                and mcp/ (workspace-override routes + per-Agent tool enforcement)
+src/shared/     shared contracts; mcp-types/mcp-json/mcp-constants/mcp-enablement
+                hold the official Connectors MCP row types, the browser-side
+                conversion/validation and the two-layer merge rules (there is no
+                Host MCP server store or MCP runtime in this plugin)
 src/client/     the panel: data flow, filters, cards, dialogs (settings, restore,
                 notice), the side preview, the Markdown reader, styles;
                 mcp-controller follows the official connectors and mcpManager
                 Remotes; mcp-panel/mcp-editor/mcp-view/mcp-dialogs are the
                 official-sync MCP tab (JSON default, form view)
 tests/          unit tests for the pure logic, render tests for the components,
-                MCP JSON/controller tests, Markdown/preview suites
+                MCP JSON/controller tests, MCP workspace-layer tests (routes,
+                enforcement, lifecycle, split actions), Markdown/preview suites
 scripts/        esbuild pipelines (host ESM, client CJS envelope, test bundles)
 docs/           field reference and the lifecycle/design plan
 ```
@@ -592,8 +660,16 @@ The full first-publish and Trusted publishing steps are in
   — the settings surface, the workspace-config lifecycle (retention, restore
   prompt, explicit cleanup) and the decisions behind them (中文).
 - [docs/plan-mcp-module.md](docs/plan-mcp-module.md) — architecture, JSON/form
-  conversion, credential and preserved-field rules, live sync and acceptance
-  criteria for the official-sync MCP tab (中文).
+  conversion, credential and preserved-field rules, live sync, the workspace
+  override layer, runtime visibility/call enforcement and the fallback
+  semantics for the official-sync MCP tab (中文).
+- [docs/upstream-mcp-visibility.md](docs/upstream-mcp-visibility.md) — upstream
+  capability requests for MCP tool provenance, PTC-root tool enumeration and
+  prefix-based restrictions (中文).
+- [scripts/smoke-mcp-workspace.mjs](scripts/smoke-mcp-workspace.mjs) — smoke
+  script that installs the current plugin into a temporary `DSH_HOME` and checks
+  the composed config; `--live` additionally runs a headless session that needs
+  model credentials.
 - [CHANGELOG.md](CHANGELOG.md) — per-version changes (中文).
 
 ## Agents
@@ -692,10 +768,14 @@ the card file; use "copy to my directory" when the link must be preserved.
   Existing rows cannot be renamed; new credential references must use the
   official derived names and be given a value; `enabled` is not part of a row
   config (use the list switch).
-- **MCP servers are global configuration** and are not layered per workspace;
-  `modules.mcp` only hides this plugin’s MCP tab and never affects the official
-  Connectors page or running servers. Connection tests are offered only on
-  enabled rows; restarts only on configured rows known to the official manager.
+- **The plugin may disagree with the official switch**: the logical global
+  switch lives in `mcp-global.json`, and the official Connectors row is kept
+  mounted whenever a globally disabled server is enabled in a workspace (the
+  official page may therefore show it as enabled while this plugin decides its
+  visibility). `modules.mcp` only hides this plugin’s MCP tab and never affects
+  the official Connectors page or running servers; saved workspace overrides
+  remain enforced. Connection tests are offered only on enabled rows; restarts
+  only on configured rows known to the official manager.
   OAuth credential-key uniqueness is checked by the official MCP manager when a
   server is enabled; this page does not pre-empt that check. The JSON view shows
   the official-form-equivalent config (for example trimmed args or a normalized

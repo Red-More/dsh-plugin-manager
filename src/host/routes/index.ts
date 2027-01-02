@@ -82,6 +82,8 @@ export interface RouteDeps {
   readonly skillsEnabled?: (() => boolean) | undefined
   /** Called after preferences were saved, so host modules can react. */
   readonly onSettingsChange?: ((settings: Settings) => void) | undefined
+  /** Called after workspace configuration was restored or cleaned up. */
+  readonly onMcpStateChanged?: (() => void) | undefined
   /**
    * Drop every skill cache and tell observers the catalog changed.
    *
@@ -223,6 +225,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
     await deps.storeReady
     await deps.settingsReady
     await deps.lifecycle.decide(path.resolve(rawRoot), decision)
+    deps.onMcpStateChanged?.()
     deps.invalidate()
     writeJson(response, 200, { root: path.resolve(rawRoot), restored: decision })
   })
@@ -244,6 +247,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
         throw new RouteError(400, "kind must be 'missing-roots' or 'stale-skills'")
       }
       const result = await deps.cleanup.remove(kind)
+      deps.onMcpStateChanged?.()
       deps.invalidate()
       writeJson(response, 200, result)
       return

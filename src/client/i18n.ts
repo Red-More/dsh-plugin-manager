@@ -360,6 +360,7 @@ export type MessageKey =
   | 'mcp.action.enableGlobal'
   | 'mcp.action.disableGlobal'
   | 'mcp.action.enableWorkspace'
+  | 'mcp.action.enableWorkspaceOnly'
   | 'mcp.action.disableWorkspace'
   | 'mcp.action.test'
   | 'mcp.action.reconnect'
@@ -580,6 +581,32 @@ export type MessageKey =
   | 'mcp.problem.syntax-duplicate-key'
   | 'mcp.problem.syntax-control-char'
   | 'mcp.problem.syntax-too-deep'
+  // MCP workspace layer
+  | 'mcp.workspace.hint'
+  | 'mcp.split.clearOverride'
+  | 'mcp.action.clearOverride'
+  | 'mcp.reason.globalDisabled'
+  | 'mcp.reason.enforcementUnavailable'
+  | 'mcp.reason.workspaceUnavailable'
+  | 'mcp.statusPill.effectiveEnabled'
+  | 'mcp.statusPill.effectiveDisabled'
+  | 'mcp.statusPill.overrideEnabled'
+  | 'mcp.statusPill.overrideDisabled'
+  | 'mcp.statusPill.overrideIneffective'
+  | 'mcp.override.ineffectiveHint'
+  | 'mcp.overrides.error'
+  | 'mcp.overrides.pausedBanner'
+  | 'mcp.overrides.orphans'
+  | 'mcp.overrides.clearOrphans'
+  | 'mcp.enforcement.unavailable'
+  | 'mcp.enforcement.degraded'
+  | 'mcp.workspace.infoLabel'
+  | 'mcp.row.heldForWorkspace'
+  | 'mcp.row.heldForWorkspaceHint'
+  | 'mcp.row.mountSyncing'
+  | 'mcp.row.mountError'
+  | 'mcp.row.mountNoticeReverted'
+  | 'mcp.row.mountNoticeAdopted'
   // the side-preview detail page
   | 'detail.back'
   | 'detail.backHint'
@@ -991,7 +1018,7 @@ export const zh: Dictionary = {
   'mcp.add': '新建 MCP',
   'mcp.addGlobal': '新建全局 MCP',
   'mcp.addWorkspace': '新建工作区 MCP',
-  'mcp.stats.line': 'MCP 总数 {total} · 已启用 {enabled} · 已禁用 {disabled}',
+  'mcp.stats.line': 'MCP 总数 {total} · 本工作区生效 {enabled} · 未生效 {disabled}',
   'mcp.scope.all': '全部',
   'mcp.scope.global': '全局',
   'mcp.scope.workspace': '工作区',
@@ -1015,7 +1042,8 @@ export const zh: Dictionary = {
   'mcp.statusPill.workspaceDisabled': '当前工作区禁用',
   'mcp.action.enableGlobal': '全局启用此 MCP 服务器',
   'mcp.action.disableGlobal': '全局禁用此 MCP 服务器',
-  'mcp.action.enableWorkspace': '仅在本工作区启用',
+  'mcp.action.enableWorkspace': '在本工作区启用（清除工作区禁用）',
+  'mcp.action.enableWorkspaceOnly': '仅在本工作区启用：插件会为该工作区保持服务器运行，其他工作区仍隐藏它',
   'mcp.action.disableWorkspace': '仅在本工作区禁用',
   'mcp.action.test': '测试连接',
   'mcp.action.reconnect': '重新连接',
@@ -1033,7 +1061,7 @@ export const zh: Dictionary = {
   'mcp.runtime.toolCount': '{count} 个工具',
   'mcp.timing.title': 'MCP 数据同步',
   'mcp.timing.live': '本插件的 MCP 标签页与官方 Connectors 共用同一份数据源和官方写入接口：在任一侧保存、启停或删除，都会立即同步到另一侧。',
-  'mcp.timing.scope': '自定义 MCP 服务器是 profile 级的全局配置，不按工作区分层；工作区选择器只作用于技能、规则和子智能体。',
+  'mcp.timing.scope': '自定义 MCP 服务器的定义与凭据仍由官方 Connectors 和 MCP 管理器拥有（profile 级）；本插件保存自己的逻辑全局开关（mcp-global.json）与工作区覆盖（overrides.json 的 mcp:<服务器名>）。全局禁用会对所有工作区隐藏；在某个工作区启用时，插件会让官方行保持运行，并只在启用的工作区对模型可见。因此官方 Connectors 页的开关可能显示为已启用，这是为了让工作区启用的服务器保持挂载。',
   'mcp.list.unavailable': '当前运行环境没有 MCP 客户端服务，下面的配置会被保存，但不会启动。',
   'mcp.list.empty': '还没有自定义 MCP 服务器',
   'mcp.list.emptyHint': '可以在官方连接器页添加，也可以点击上方“添加 MCP 服务器”；两边会实时同步。',
@@ -1106,7 +1134,32 @@ export const zh: Dictionary = {
   'mcp.delete.body': '确定删除「{name}」？将从配置中删除这个服务器，并删除为它保存的密钥和授权。',
   'mcp.delete.keepConfig': '工作区列表里的其他配置不受影响。',
   'mcp.delete.confirm': '删除',
-  'mcp.subtitle': '与官方连接器共用同一份 MCP 服务器配置，两处修改实时同步。',
+  'mcp.subtitle': '与官方连接器共用同一份服务器定义；全局启停与工作区覆盖由本插件合并，工作区启用的服务器会保持运行并只在对应工作区可见。',
+  'mcp.workspace.hint': '全局禁用会在所有工作区隐藏该服务器；为某个工作区启用时，插件会保持它运行（官方连接器可能显示为已启用），工具只在本工作区对模型可见。',
+  'mcp.split.clearOverride': '清除工作区覆盖',
+  'mcp.action.clearOverride': '清除本工作区的覆盖记录，恢复为跟随全局层',
+  'mcp.reason.globalDisabled': '全局已禁用；只有在工作区启用后该服务器才会运行并在对应工作区可见。',
+  'mcp.reason.enforcementUnavailable': '当前运行环境无法在会话中执行工作区覆盖（缺少工具或工作目录服务），工作区开关已停用。',
+  'mcp.reason.workspaceUnavailable': '当前没有可用工作区，无法写入工作区覆盖。',
+  'mcp.statusPill.effectiveEnabled': '本工作区生效：启用',
+  'mcp.statusPill.effectiveDisabled': '本工作区生效：禁用',
+  'mcp.statusPill.overrideEnabled': '工作区覆盖：启用',
+  'mcp.statusPill.overrideDisabled': '工作区覆盖：禁用',
+  'mcp.statusPill.overrideIneffective': '工作区覆盖未生效',
+  'mcp.override.ineffectiveHint': '工作区覆盖为启用，但服务器全局已停用、没有挂载实例，因此不会生效。',
+  'mcp.overrides.error': '读取工作区覆盖失败：{message}',
+  'mcp.overrides.pausedBanner': '该工作区的旧配置正在等待恢复确认；确认前 MCP 工作区覆盖暂停生效。',
+  'mcp.overrides.orphans': '发现已不存在服务器的孤立覆盖：{names}',
+  'mcp.overrides.clearOrphans': '清除孤立覆盖',
+  'mcp.enforcement.unavailable': '当前运行环境无法在会话中执行工作区覆盖（缺少工具或工作目录服务），工作区开关已停用；服务器仍由官方连接器与 MCP 管理器管理。',
+  'mcp.enforcement.degraded': '当前运行环境无法枚举已注册的 MCP 工具（可能是 PTC 根）：调用仍会被拦截，但工具可能仍出现在模型清单中。',
+  'mcp.workspace.infoLabel': 'MCP 工作区规则说明',
+  'mcp.row.heldForWorkspace': '为工作区保持运行',
+  'mcp.row.heldForWorkspaceHint': '全局已禁用，但以下工作区启用了它：{workspaces}',
+  'mcp.row.mountSyncing': '正在同步挂载状态…',
+  'mcp.row.mountError': '挂载状态同步失败：{message}',
+  'mcp.row.mountNoticeReverted': '官方开关已按插件规则重新对齐',
+  'mcp.row.mountNoticeAdopted': '已同步官方开关到全局状态',
   'mcp.addServer': '添加 MCP 服务器',
   'mcp.refresh': '刷新',
   'mcp.retry': '重试',
@@ -1738,7 +1791,7 @@ export const en: Dictionary = {
   'mcp.add': 'New MCP server',
   'mcp.addGlobal': 'New global MCP server',
   'mcp.addWorkspace': 'New workspace MCP server',
-  'mcp.stats.line': '{total} servers · {enabled} enabled · {disabled} disabled',
+  'mcp.stats.line': '{total} servers · {enabled} effective here · {disabled} inactive here',
   'mcp.scope.all': 'All',
   'mcp.scope.global': 'Global',
   'mcp.scope.workspace': 'Workspace',
@@ -1762,7 +1815,8 @@ export const en: Dictionary = {
   'mcp.statusPill.workspaceDisabled': 'Disabled in this workspace',
   'mcp.action.enableGlobal': 'Enable this MCP server globally',
   'mcp.action.disableGlobal': 'Disable this MCP server globally',
-  'mcp.action.enableWorkspace': 'Enable it in this workspace only',
+  'mcp.action.enableWorkspace': 'Enable it here (clears the workspace disable)',
+  'mcp.action.enableWorkspaceOnly': 'Enable it in this workspace only: the plugin keeps the server running for this workspace while other workspaces keep it hidden',
   'mcp.action.disableWorkspace': 'Disable it in this workspace only',
   'mcp.action.test': 'Test connection',
   'mcp.action.reconnect': 'Reconnect',
@@ -1780,7 +1834,7 @@ export const en: Dictionary = {
   'mcp.runtime.toolCount': '{count} tools',
   'mcp.timing.title': 'MCP data sync',
   'mcp.timing.live': 'This plugin’s MCP tab and the official Connectors page share the same data source and official write path: a save, switch or removal on either side syncs to the other immediately.',
-  'mcp.timing.scope': 'Custom MCP servers are profile-wide global configuration, not layered per workspace; the workspace picker only applies to skills, rules and subagents.',
+  'mcp.timing.scope': 'Server definitions and credentials still belong to the official Connectors and MCP manager (profile-wide). This plugin keeps its own logical global switch (mcp-global.json) and per-workspace overrides (`mcp:<serverName>` in overrides.json). A global disable hides the server from every workspace; enabling it in one workspace makes the plugin keep the official row running and show its tools only in that workspace. The official Connectors switch may therefore read as enabled while a workspace-enabled server needs to stay mounted.',
   'mcp.list.unavailable': 'This composition has no MCP client service. Configurations below are still saved, but nothing will start.',
   'mcp.list.empty': 'No custom MCP servers yet',
   'mcp.list.emptyHint': 'Add one on the official Connectors page, or click “Add MCP server” above; both pages stay in sync.',
@@ -1853,7 +1907,32 @@ export const en: Dictionary = {
   'mcp.delete.body': 'Delete “{name}”? This removes the server from the configuration and deletes the secrets and authorization saved for it.',
   'mcp.delete.keepConfig': 'Other configurations in the workspace list are unaffected.',
   'mcp.delete.confirm': 'Delete',
-  'mcp.subtitle': 'Shares the official Connectors MCP server configuration; changes on either page sync live.',
+  'mcp.subtitle': 'Shares server definitions with official Connectors; this plugin merges the global switch with workspace overrides, and a workspace-enabled server stays running while its tools are visible only in that workspace.',
+  'mcp.workspace.hint': 'A global disable hides the server from every workspace; enabling it in one workspace makes the plugin keep it running (official Connectors may show it as enabled) and exposes its tools only in that workspace.',
+  'mcp.split.clearOverride': 'Clear workspace override',
+  'mcp.action.clearOverride': 'Remove this workspace’s override record and follow the global layer again',
+  'mcp.reason.globalDisabled': 'Disabled globally; the server only runs and becomes visible in workspaces that enable it.',
+  'mcp.reason.enforcementUnavailable': 'This runtime cannot enforce workspace overrides in sessions (the tools or working-directory service is missing), so workspace switches are disabled.',
+  'mcp.reason.workspaceUnavailable': 'No workspace is available, so workspace overrides cannot be written.',
+  'mcp.statusPill.effectiveEnabled': 'Effective here: enabled',
+  'mcp.statusPill.effectiveDisabled': 'Effective here: disabled',
+  'mcp.statusPill.overrideEnabled': 'Workspace override: enable',
+  'mcp.statusPill.overrideDisabled': 'Workspace override: disable',
+  'mcp.statusPill.overrideIneffective': 'Workspace override has no effect',
+  'mcp.override.ineffectiveHint': 'The workspace override says enabled, but the server is disabled globally and has no mounted instance, so it has no effect.',
+  'mcp.overrides.error': 'Couldn’t read workspace overrides: {message}',
+  'mcp.overrides.pausedBanner': 'This workspace has an old configuration waiting for a restore decision; MCP workspace overrides are paused until you answer.',
+  'mcp.overrides.orphans': 'Orphan overrides for servers that no longer exist: {names}',
+  'mcp.overrides.clearOrphans': 'Clear orphan overrides',
+  'mcp.enforcement.unavailable': 'This runtime cannot enforce workspace overrides in sessions (the tools or working-directory service is missing), so workspace switches are disabled; servers stay managed by official Connectors and the MCP manager.',
+  'mcp.enforcement.degraded': 'This runtime cannot enumerate registered MCP tools (possibly a PTC root): calls are still blocked, but tools may remain visible in the model tool list.',
+  'mcp.workspace.infoLabel': 'How MCP workspace visibility works',
+  'mcp.row.heldForWorkspace': 'Kept running for workspace',
+  'mcp.row.heldForWorkspaceHint': 'Disabled globally, but enabled in these workspaces: {workspaces}',
+  'mcp.row.mountSyncing': 'Syncing mount state…',
+  'mcp.row.mountError': 'Mount sync failed: {message}',
+  'mcp.row.mountNoticeReverted': 'Official switch re-aligned by the plugin',
+  'mcp.row.mountNoticeAdopted': 'Official switch adopted as the global state',
   'mcp.addServer': 'Add MCP server',
   'mcp.refresh': 'Refresh',
   'mcp.retry': 'Retry',

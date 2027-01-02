@@ -92,6 +92,13 @@ export interface WorkspaceEnvironmentStoreLike {
 /** The workspace registry service (`ctx.workspaceRegistry`). */
 export interface WorkspaceRegistryService {
   list(): readonly WorkspaceRecordLike[]
+  /**
+   * The workspace a Session is attached to, when the registry tracks membership.
+   *
+   * Optional because a minimal composition need not expose the membership
+   * lookup; callers fall back to the Session's working directory.
+   */
+  resolveBySession?(sessionId: unknown): { readonly defaultEnvironmentId?: string | undefined } | undefined
   readonly environments?: WorkspaceEnvironmentStoreLike | undefined
 }
 
