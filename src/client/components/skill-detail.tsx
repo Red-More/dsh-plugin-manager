@@ -21,15 +21,23 @@
  * @module dsh-plugin-manager/client/components/skill-detail
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { SkillRow } from '../../shared/types.js'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { FrontmatterField, SkillRow } from '../../shared/types.js'
 import type { Api } from '../api.js'
 import type { PreviewLayering } from '../../shared/settings.js'
 import type { MessageKey } from '../i18n.js'
 import { usePopover, type Translate } from '../hooks.js'
-import { DETAIL_TABS, detailOf, hintFor, rowsOf, type DetailTab } from '../skill-detail.js'
+import {
+  DETAIL_TABS,
+  detailOf,
+  hintFor,
+  metaRowsOf,
+  rowsOf,
+  withFrontmatterFallbacks,
+  type DetailTab,
+} from '../skill-detail.js'
 import { AnchoredMenu } from './anchored-menu.js'
-import { SkillGlyph } from './icons.js'
+import { PencilGlyph, WhaleGlyph } from './icons.js'
 import { MarkdownView } from './markdown-view.js'
 
 /**
@@ -72,6 +80,8 @@ interface Body {
   readonly content: string
   readonly description: string
   readonly whenToUse: string | null
+  /** The file's YAML header, flattened by the host into ordered key/value rows. */
+  readonly frontmatter: readonly FrontmatterField[]
 }
 
 /**
@@ -140,6 +150,85 @@ function TickGlyph(): ReactNode {
   )
 }
 
+/** Props for {@link SkillMetaSection}. */
+export interface SkillMetaSectionProps {
+  /** Every front-matter key the host read from the file, in file order. */
+  readonly frontmatter?: readonly FrontmatterField[] | undefined
+  /** The file is still being read, so the empty state is not a real answer yet. */
+  readonly loading?: boolean | undefined
+  /** The file cannot be read at all, so it has no metadata to report. */
+  readonly unavailable?: boolean | undefined
+  readonly tt: Translate
+}
+
+/**
+ * Render the file-header metadata section.
+ *
+ * Every key the YAML header declares is shown under its own raw name; unknown
+ * keys pass through untouched and a key the file does not declare has no row.
+ * Long values wrap, start clamped to three lines, and can be expanded in place.
+ *
+ * @param props - the host's key/value list plus the loading and translate state.
+ */
+export function SkillMetaSection({
+  frontmatter,
+  loading = false,
+  unavailable = false,
+  tt,
+}: SkillMetaSectionProps): ReactNode {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  const rows = metaRowsOf(frontmatter)
+
+  const toggle = (key: string): void => {
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  return (
+    <section className="dsm-detailMeta" aria-label={tt('detail.meta.title')}>
+      <h3 className="dsm-detailMetaTitle">{tt('detail.meta.title')}</h3>
+      {loading ? (
+        <p className="dsm-detailMetaEmpty">{tt('detail.meta.loading')}</p>
+      ) : unavailable ? (
+        <p className="dsm-detailMetaEmpty">{tt('detail.meta.unavailable')}</p>
+      ) : rows.length === 0 ? (
+        <p className="dsm-detailMetaEmpty">{tt('detail.meta.empty')}</p>
+      ) : (
+        <dl className="dsm-detailMetaList">
+          {rows.map((row) => {
+            const open = !row.collapsible || expanded.has(row.key)
+            return (
+              <div key={row.key} className="dsm-detailMetaRow">
+                <dt className="dsm-detailMetaKey">{row.key}</dt>
+                <dd
+                  className="dsm-detailMetaValue"
+                  data-clamped={row.collapsible && !open ? 'true' : undefined}
+                >
+                  {row.value}
+                </dd>
+                {row.collapsible ? (
+                  <button
+                    type="button"
+                    className="dsm-metaToggle"
+                    aria-expanded={open}
+                    onClick={() => toggle(row.key)}
+                  >
+                    {tt(open ? 'detail.meta.collapse' : 'detail.meta.expand')}
+                  </button>
+                ) : null}
+              </div>
+            )
+          })}
+        </dl>
+      )}
+    </section>
+  )
+}
+
 /**
  * Render one skill's detail page.
  *
@@ -151,6 +240,10 @@ export function SkillDetailPanel(props: SkillDetailProps): ReactNode {
   // The menu hangs from its own trigger, which is the switch-view button.
   const modeMenu = usePopover()
   const modeTrigger = useRef<HTMLButtonElement | null>(null)
+  // The drawer is the scroll container; the offset is restored across the
+  // preview/editor swap so a height change cannot make the panel jump.
+  const scrollRef = useRef<HTMLElement | null>(null)
+  const pendingScrollRef = useRef<number | null>(null)
 
   const [tab, setTab] = useState<DetailTab>('description')
   const [body, setBody] = useState<Body | undefined>(undefined)
@@ -158,6 +251,7 @@ export function SkillDetailPanel(props: SkillDetailProps): ReactNode {
   const [draft, setDraft] = useState<string | undefined>(undefined)
   const [saveError, setSaveError] = useState<string | undefined>(undefined)
   const [saving, setSaving] = useState(false)
+  const editing = draft !== undefined
 
   const model = detailOf(skill, tt)
   const hint = hintFor(tab, tt)
@@ -187,7 +281,16 @@ export function SkillDetailPanel(props: SkillDetailProps): ReactNode {
       .read(skill.name, skillPath, workspace)
       .then((payload) => {
         if (!live) return
-        setBody({ content: payload.content, description: payload.description, whenToUse: payload.whenToUse })
+        setBody({
+          content: payload.content,
+          description: payload.description,
+          whenToUse: payload.whenToUse,
+          frontmatter: withFrontmatterFallbacks(payload.frontmatter, {
+            name: payload.name,
+            description: payload.description,
+            whenToUse: payload.whenToUse,
+          }),
+        })
       })
       .catch((caught: unknown) => {
         if (!live) return
@@ -198,17 +301,37 @@ export function SkillDetailPanel(props: SkillDetailProps): ReactNode {
     }
   }, [api, canRead, skill.name, skillPath, workspace])
 
+  /** Capture the drawer offset just before the content swaps. */
+  const rememberScroll = useCallback((): void => {
+    pendingScrollRef.current = scrollRef.current?.scrollTop ?? null
+  }, [])
+
+  // Apply the remembered offset before paint. The body keeps its own height in
+  // both modes, so this is normally a no-op; it only guards the edge cases
+  // where the shorter side of the swap would otherwise clamp the scroll top.
+  useLayoutEffect(() => {
+    const pending = pendingScrollRef.current
+    if (pending === null) return
+    pendingScrollRef.current = null
+    const section = scrollRef.current
+    if (section === null) return
+    const max = Math.max(0, section.scrollHeight - section.clientHeight)
+    section.scrollTop = Math.min(pending, max)
+  }, [editing])
+
   /** Start editing from the body as it is on screen, not from a stale draft. */
   const startEdit = useCallback((): void => {
     if (body === undefined) return
+    rememberScroll()
     setDraft(body.content)
     setSaveError(undefined)
-  }, [body])
+  }, [body, rememberScroll])
 
   const cancelEdit = useCallback((): void => {
+    rememberScroll()
     setDraft(undefined)
     setSaveError(undefined)
-  }, [])
+  }, [rememberScroll])
 
   /**
    * Save the draft back to the skill file.
@@ -233,6 +356,7 @@ export function SkillDetailPanel(props: SkillDetailProps): ReactNode {
       .then(() => {
         // The saved text is what the file now holds, so the preview shows the
         // draft immediately and does not depend on a second read.
+        rememberScroll()
         setBody({ ...body, content: draft })
         setDraft(undefined)
       })
@@ -240,17 +364,37 @@ export function SkillDetailPanel(props: SkillDetailProps): ReactNode {
         setSaveError(tt('detail.saveFailed', { error: caught instanceof Error ? caught.message : String(caught) }))
       })
       .finally(() => setSaving(false))
-  }, [api, body, draft, skill.name, skillPath, tt, workspace])
+  }, [api, body, draft, rememberScroll, skill.name, skillPath, tt, workspace])
 
-  const editing = draft !== undefined
   const blockedReason = model.canEdit ? undefined : model.readOnlyReason
+
+  // The edit entry is an icon action beside the body's own leading title, not a
+  // text button in a redundant "body" header. It still ships disabled from the
+  // first paint, so a click cannot open an editor over text nobody has read.
+  const editButton = (
+    <button
+      type="button"
+      className="dsm-iconBtn dsm-detailEditBtn"
+      aria-label={tt('detail.edit')}
+      title={blockedReason ?? tt('detail.editHint')}
+      disabled={!model.canEdit || body === undefined}
+      onClick={startEdit}
+    >
+      <PencilGlyph size={15} />
+    </button>
+  )
 
   return (
     <section
+      ref={scrollRef}
       className="dsm-detail"
       data-mode={mode}
       data-layering={layering}
       aria-label={skill.name}
+      // Keep an internal press from bubbling to any outside handler. The
+      // document capture listener for drawer dismissal also checks containment
+      // (see drawer-dismiss), because capture runs before this handler.
+      onPointerDown={(event) => event.stopPropagation()}
       // A modal is announced as one: assistive technology needs to know the
       // rest of the workspace is inert behind it, which is exactly what the
       // scrim means visually. The side and full views stay a plain region,
@@ -287,7 +431,7 @@ export function SkillDetailPanel(props: SkillDetailProps): ReactNode {
 
       <header className="dsm-detailHead">
         <span className="dsm-detailTile" aria-hidden="true">
-          <SkillGlyph size={16} />
+          <WhaleGlyph size={28} />
         </span>
         <div className="dsm-detailMain">
           {/* The tags sit at the top-right of the name, not under it: they
@@ -333,25 +477,35 @@ export function SkillDetailPanel(props: SkillDetailProps): ReactNode {
         ))}
       </div>
 
-      <dl className="dsm-detailProps">
-        {rows.map((row) => (
-          <div key={row.key} className="dsm-detailProp">
-            <dt className="dsm-detailPropLabel">{row.label}</dt>
-            <dd className="dsm-detailPropValue" data-mono={row.mono === true ? 'true' : undefined} title={row.title}>
-              {row.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {tab === 'metadata' ? (
+        <SkillMetaSection
+          key={`${skill.name}\u0000${skillPath ?? ''}`}
+          frontmatter={body?.frontmatter}
+          loading={canRead && body === undefined && readError === undefined}
+          unavailable={!canRead || readError !== undefined}
+          tt={tt}
+        />
+      ) : (
+        <>
+          <dl className="dsm-detailProps">
+            {rows.map((row) => (
+              <div key={row.key} className="dsm-detailProp">
+                <dt className="dsm-detailPropLabel">{row.label}</dt>
+                <dd className="dsm-detailPropValue" data-mono={row.mono === true ? 'true' : undefined} title={row.title}>
+                  {row.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
 
-      {hint === null ? null : <p className="dsm-detailHint">{hint}</p>}
+          {hint === null ? null : <p className="dsm-detailHint">{hint}</p>}
+        </>
+      )}
 
       <div className="dsm-detailBody">
-        <div className="dsm-detailBodyBar">
-          <h3 className="dsm-detailBodyTitle">{tt('detail.body')}</h3>
-          <span className="dsm-spacer" />
-          {editing ? (
-            <>
+        {editing ? (
+          <>
+            <div className="dsm-detailBodyBar dsm-detailBodyBarEnd">
               <button type="button" className="dsm-btn dsm-btnSm" disabled={saving} onClick={cancelEdit}>
                 {tt('common.cancel')}
               </button>
@@ -364,43 +518,41 @@ export function SkillDetailPanel(props: SkillDetailProps): ReactNode {
                 {saving ? <span className="dsm-spinner" /> : null}
                 {saving ? tt('detail.saving') : tt('detail.save')}
               </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="dsm-btn dsm-btnSm"
-              disabled={!model.canEdit || body === undefined}
-              title={blockedReason ?? tt('detail.editHint')}
-              onClick={startEdit}
-            >
-              {tt('detail.edit')}
-            </button>
-          )}
-        </div>
-
-        {saveError === undefined ? null : <p className="dsm-detailError">{saveError}</p>}
-
-        {editing ? (
-          <textarea
-            className="dsm-detailEditor"
-            value={draft}
-            spellCheck={false}
-            aria-label={tt('detail.body')}
-            onChange={(event) => setDraft(event.target.value)}
-          />
+            </div>
+            {saveError === undefined ? null : <p className="dsm-detailError">{saveError}</p>}
+            <textarea
+              className="dsm-detailEditor"
+              value={draft}
+              spellCheck={false}
+              aria-label={tt('detail.body')}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+          </>
         ) : readError !== undefined ? (
-          <div className="dsm-detailBodyState" data-tone="error">
-            {tt('detail.bodyFailed', { error: readError })}
-          </div>
+          <>
+            <div className="dsm-detailBodyBar dsm-detailBodyBarEnd">{editButton}</div>
+            <div className="dsm-detailBodyState" data-tone="error">
+              {tt('detail.bodyFailed', { error: readError })}
+            </div>
+          </>
         ) : !canRead ? (
-          <div className="dsm-detailBodyState">{model.readOnlyReason}</div>
+          <>
+            <div className="dsm-detailBodyBar dsm-detailBodyBarEnd">{editButton}</div>
+            <div className="dsm-detailBodyState">{model.readOnlyReason}</div>
+          </>
         ) : body === undefined ? (
-          <div className="dsm-detailBodyState">{tt('detail.bodyLoading')}</div>
+          <>
+            <div className="dsm-detailBodyBar dsm-detailBodyBarEnd">{editButton}</div>
+            <div className="dsm-detailBodyState">{tt('detail.bodyLoading')}</div>
+          </>
         ) : body.content.trim() === '' ? (
-          <div className="dsm-detailBodyState">{tt('detail.bodyEmpty')}</div>
+          <>
+            <div className="dsm-detailBodyBar dsm-detailBodyBarEnd">{editButton}</div>
+            <div className="dsm-detailBodyState">{tt('detail.bodyEmpty')}</div>
+          </>
         ) : (
           <div className="dsm-detailMarkdown">
-            <MarkdownView text={body.content} />
+            <MarkdownView text={body.content} leadAction={editButton} />
           </div>
         )}
       </div>

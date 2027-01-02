@@ -12,6 +12,13 @@
 
 /** The stylesheet text. */
 export const CSS = `
+/* The one accent source for the plugin. It is DSH's own semantic blue, so the
+   light theme lands on #4176E6 and the dark theme steps up to #7AAAFF instead
+   of freezing one hex value into both palettes. Every enabled/active surface
+   below reads --dsm-accent; no component names the palette colour directly. */
+.dsm-view,.dsm-modulePage{
+  --dsm-accent:var(--dsw-alias-state-business-primary,var(--dsw-static-deepseek-500,#4176e6));
+}
 .dsm-view{
   /* One control height for the top bar, and one smaller height for the controls
      that live inside a card row (about 0.75 of it). */
@@ -22,11 +29,23 @@ export const CSS = `
      l2 is the first token that stays visible on both light and dark themes. */
   --dsm-stroke:var(--dsw-alias-border-l2);
   --dsm-stroke-strong:var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));
-  /* The page sits one step below the card surface so cards float above it in
-     both themes: bg-base is white in light mode (nothing is brighter), so the
-     page is a token-mixed step darker and the card uses the raised layer. */
+  /* The page keeps the host's default surface token (white in the light
+     theme). Enabled cards sit on the same raised surface and carry a soft
+     shadow; disabled cards use a much lighter neutral step (~#f5f5f5 in the
+     light theme) so they stay below the navigation-sidebar weight instead of
+     turning the content area into a block of dark grey. */
   --dsm-page-bg:var(--dsw-alias-bg-base);
-  --dsm-page-bg:color-mix(in srgb,var(--dsw-alias-bg-base) 90%,var(--dsw-static-neutral-1000,#000));
+  --dsm-card-neutral-bg:color-mix(in srgb,var(--dsw-alias-bg-base) 96%,var(--dsw-static-neutral-1000,#000));
+  --dsm-card-enabled-bg:var(--dsw-alias-bg-base);
+  /* The selected card lifts a step toward white; it never turns into the state
+     colour. Enabled cards override this to the full content surface, while a
+     selected disabled card keeps enough neutral grey to stay distinct. */
+  --dsm-card-active-bg:color-mix(in srgb,var(--dsw-alias-bg-base) 60%,var(--dsm-card-neutral-bg));
+  --dsm-card-shadow-enabled:0 1px 2px color-mix(in srgb,var(--dsw-static-neutral-1000,#000) 8%,transparent),0 2px 8px color-mix(in srgb,var(--dsw-static-neutral-1000,#000) 6%,transparent);
+  /* The side drawer floats one surface above the list: a slightly brighter
+     layer, a soft shadow and a left-edge fade instead of a 1px divider. */
+  --dsm-drawer-radius:12px;
+  --dsm-drawer-surface:color-mix(in srgb,var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base)) 86%,var(--dsw-static-neutral-0,#fff));
   height:100%;min-height:0;display:flex;overflow:hidden;
   color:var(--dsw-alias-label-primary);background:var(--dsm-page-bg);
   font-family:var(--dsw-font-family);font-size:13px;line-height:1.45}
@@ -100,7 +119,7 @@ export const CSS = `
 .dsm-banner{flex:none;display:flex;align-items:flex-start;gap:8px;padding:7px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
 .dsm-banner[data-tone="warn"]{border-color:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-state-warn-primary)}
 .dsm-banner[data-tone="error"]{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
-.dsm-banner[data-tone="ok"]{border-color:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-state-success-primary)}
+.dsm-banner[data-tone="ok"]{border-color:var(--dsm-accent);color:var(--dsm-accent)}
 .dsm-bannerActions{margin-left:auto;display:flex;gap:4px;flex:none;align-items:center}
 .dsm-empty{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:32px 16px;text-align:center;color:var(--dsw-alias-label-tertiary);font-size:12.5px}
 .dsm-emptyPanel{margin-top:8px}
@@ -124,15 +143,16 @@ export const CSS = `
 .dsm-card{position:relative;display:flex;flex-direction:column;align-items:stretch;height:100%;gap:12px;padding:10px 16px 6px;border-radius:10px;border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);cursor:default;transition:border-color .12s}
 .dsm-card:hover{border-color:var(--dsm-stroke-strong)}
 .dsm-card[data-shadowed="true"]{opacity:.6}
-.dsm-card[data-enabled="true"] .dsm-tile{color:var(--dsw-alias-state-success-primary)}
+.dsm-card[data-enabled="true"] .dsm-tile{color:var(--dsm-accent)}
 .dsm-cardHead{display:flex;align-items:center;gap:10px;min-width:0}
-/* The mark is a label on the row, not a picture: the chip and its glyph are
-   kept small so the name wins the first glance. */
-.dsm-tile{flex:none;display:flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:4px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-secondary);background:transparent}
+/* The mark is the official DSH whale silhouette, carried directly on the card
+   header instead of inside a square chip. It stays compact so the name wins
+   the first glance, while its colour carries the same state rules as before. */
+.dsm-tile{flex:none;display:flex;align-items:center;justify-content:center;width:22px;height:18px;border:0;border-radius:0;color:var(--dsw-alias-label-secondary);background:transparent}
 .dsm-name{flex:1;min-width:0;font-weight:600;font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsm-tags{flex:none;display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:nowrap}
 .dsm-tag{flex:none;font-size:10.5px;line-height:16px;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-tertiary);white-space:nowrap}
-.dsm-tag[data-tone="ok"]{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-primary)}
+.dsm-tag[data-tone="ok"]{color:var(--dsm-accent);border-color:var(--dsm-accent)}
 .dsm-tag[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 .dsm-tag[data-tone="muted"]{color:var(--dsw-alias-label-tertiary)}
 
@@ -148,7 +168,7 @@ export const CSS = `
    text when the row runs out of room. */
 .dsm-statusPill{flex:none;display:inline-block;position:relative;height:20px;padding:0 9px 0 19px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:18px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
 .dsm-statusPill::before{content:"";position:absolute;left:8px;top:50%;width:4px;height:4px;margin-top:-2px;border-radius:50%;background:currentColor;opacity:.55}
-.dsm-statusPill[data-on="true"]{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-primary)}
+.dsm-statusPill[data-on="true"]{color:var(--dsm-accent);border-color:var(--dsm-accent)}
 .dsm-statusPill[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 .dsm-statusPill[data-on="true"]::before{opacity:1}
 .dsm-statusPill[data-scoped="true"]{background:var(--dsw-alias-interactive-bg-hover)}
@@ -158,63 +178,84 @@ export const CSS = `
 .dsm-callChip{flex:none;padding:0 7px;border-radius:999px;border:1px solid var(--dsm-stroke);background:transparent;font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;box-sizing:border-box}
 .dsm-callChip[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 
-/* ---- Skill card: state layering, readability and press/selection feedback ---
+/* ---- Skill card: one state machine for default / hover / active / pressed ---
    Scoped to .dsm-skillCard so the agent, rule and MCP cards keep their own
-   tone. An enabled card carries the status colour across background, border,
-   tile, title and pill, plus two non-colour signals: the filled tile and the
-   left accent edge (and the state label keeps its own words). A disabled card
-   drops its fill to the page background and greys out its icon, title and
-   description, so the active rows clearly win the first glance. */
+   tone. Every interaction state writes the same two variables, --dsm-card-bw
+   and --dsm-card-bg, plus the border colour, and no rule overrides a single
+   edge. Pressed and rebound therefore keep four equal borders, with nothing
+   left over on the left side.
+
+   The state colour (accent blue / warning) paints only the label text (including
+   the status pill's text) and the icon tile, plus the focus-visible ring for
+   accessibility. The surface, border and any accent edge stay neutral, so a
+   grid of enabled cards never turns into a block of colour, and the disabled
+   default keeps the grey treatment it had before. */
 .dsm-skillCard{
-  /* Disabled / neutral state: a readable grey that still drives the selection
-     ring. The enabled and warning states override it below. */
   --dsm-state:var(--dsw-alias-label-secondary);
-  --dsm-card-surface:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base));
-  --dsm-card-border:var(--dsw-alias-border-l4,var(--dsw-alias-border-l3,var(--dsm-stroke-strong)));
-  --dsm-pressed-bg:color-mix(in srgb,var(--dsm-card-surface) 82%,var(--dsw-static-neutral-1000,#000));
-  background:var(--dsm-page-bg,var(--dsw-alias-bg-base));
+  /* The border's rest value never changes, so --dsm-card-border-hover can mix
+     from it without the two variables ever referencing each other (a cycle
+     would make both guaranteed-invalid). States only move --dsm-card-border. */
+  --dsm-card-border-rest:var(--dsw-alias-border-l4,var(--dsw-alias-border-l3,var(--dsm-stroke-strong)));
+  --dsm-card-border:var(--dsm-card-border-rest);
+  --dsm-card-border-hover:color-mix(in srgb,var(--dsm-card-border-rest) 55%,var(--dsw-alias-label-primary));
+  --dsm-card-bg-default:var(--dsm-card-neutral-bg,var(--dsw-alias-bg-base));
+  --dsm-card-bg-active:var(--dsm-card-active-bg,var(--dsw-alias-bg-base));
+  --dsm-card-bg-pressed:color-mix(in srgb,var(--dsm-card-bg-default) 88%,var(--dsw-static-neutral-1000,#000));
+  --dsm-card-bg:var(--dsm-card-bg-default);
+  --dsm-card-shadow:none;
+  --dsm-card-bw:1px;
+  --dsm-card-pad-y:10px;
+  --dsm-card-pad-x:16px;
+  --dsm-card-pad-b:6px}
+.dsm-card.dsm-skillCard{
+  box-sizing:border-box;
+  /* The border grows a pixel on hover / selection / press; the padding gives
+     that pixel back so the content never moves while the border grows. */
+  padding:calc(var(--dsm-card-pad-y) - (var(--dsm-card-bw) - 1px)) calc(var(--dsm-card-pad-x) - (var(--dsm-card-bw) - 1px)) calc(var(--dsm-card-pad-b) - (var(--dsm-card-bw) - 1px));
+  border-width:var(--dsm-card-bw);
+  border-style:solid;
   border-color:var(--dsm-card-border);
+  background:var(--dsm-card-bg);
+  box-shadow:var(--dsm-card-shadow);
   cursor:pointer;
-  /* Transform, paint and shadow only: no property here can reflow the grid. */
+  /* Transform, paint and shadow only: no animated property can reflow the grid. */
   transition:transform 150ms ease-out,background-color 140ms ease-out,border-color 140ms ease-out,box-shadow 140ms ease-out}
 .dsm-skillCard:focus-visible{outline:2px solid var(--dsm-state);outline-offset:2px}
-/* The left accent edge: present on active cards, absent on disabled ones. */
-.dsm-skillCard::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--dsm-state);opacity:0;pointer-events:none;transition:opacity 140ms ease-out}
-.dsm-skillCard[data-enabled="true"]{
-  --dsm-state:var(--dsw-alias-state-success-primary);
-  background:color-mix(in srgb,var(--dsm-state) 7%,var(--dsm-card-surface));
-  border-color:color-mix(in srgb,var(--dsm-state) 70%,var(--dsw-alias-label-primary))}
-.dsm-skillCard[data-tone="warn"]{
-  --dsm-state:var(--dsw-alias-state-warn-primary);
-  background:color-mix(in srgb,var(--dsm-state) 6%,var(--dsm-page-bg,var(--dsw-alias-bg-base)));
-  border-color:color-mix(in srgb,var(--dsm-state) 62%,var(--dsw-alias-label-primary))}
-.dsm-skillCard[data-enabled="true"]::before,.dsm-skillCard[data-tone="warn"]::before{opacity:1}
-/* Hover strengthens the stroke instead of lightening the fill, so a disabled
-   card never starts to look active when the pointer crosses it. */
-.dsm-skillCard:hover{border-color:color-mix(in srgb,var(--dsm-state) 55%,var(--dsw-alias-label-secondary))}
-.dsm-skillCard[data-enabled="true"]:hover,.dsm-skillCard[data-tone="warn"]:hover{border-color:color-mix(in srgb,var(--dsm-state) 84%,var(--dsw-alias-label-primary))}
-/* Tile: solid state fill on an active card, greyscale outline on a disabled one. */
-.dsm-skillCard .dsm-tile{transition:background-color 140ms ease-out,color 140ms ease-out,border-color 140ms ease-out}
-.dsm-skillCard[data-enabled="true"] .dsm-tile,.dsm-skillCard[data-tone="warn"] .dsm-tile{background:var(--dsm-state);border-color:var(--dsm-state);color:var(--dsw-alias-label-on-color,var(--dsw-alias-label-primary-foreground,#fff))}
-.dsm-skillCard[data-state="disabled"] .dsm-tile{background:transparent;border-color:var(--dsm-card-border);color:var(--dsw-alias-label-tertiary);filter:grayscale(1);opacity:.7}
+/* The state colour: only the label text, the status pill and the icon tile
+   read it (plus the accessibility ring above). */
+.dsm-skillCard[data-enabled="true"]{--dsm-state:var(--dsm-accent);--dsm-card-bg-default:var(--dsm-card-enabled-bg,var(--dsw-alias-bg-base));--dsm-card-bg-active:var(--dsm-card-enabled-bg,var(--dsw-alias-bg-base));--dsm-card-shadow:var(--dsm-card-shadow-enabled,none)}
+.dsm-skillCard[data-tone="warn"]{--dsm-state:var(--dsw-alias-state-warn-primary)}
+/* Hover: strengthens the stroke and raises it to the selected card's weight.
+   The fill stays the default neutral, so a disabled card never starts to look
+   enabled when the pointer crosses it. The state selector is qualified with
+   .dsm-card so this border-color beats the generic .dsm-card:hover rule. */
+.dsm-card.dsm-skillCard:hover{--dsm-card-bw:2px;--dsm-card-border:var(--dsm-card-border-hover);border-color:var(--dsm-card-border)}
+/* Active (selected): the surface lifts one step towards white and the stroke
+   keeps the same four-sided weight as hover. No accent fill, no accent border
+   and no selection ring: the state colour lives only in the text and icon.
+   The same qualification beats the generic .dsm-card[data-open="true"] rule
+   that sits later in this stylesheet. */
+.dsm-card.dsm-skillCard[data-open="true"]{--dsm-card-bw:2px;--dsm-card-bg:var(--dsm-card-bg-active);--dsm-card-border:var(--dsm-card-border-hover);border-color:var(--dsm-card-border)}
+/* Whale mark: the enabled / warning state paints the silhouette itself; the
+   disabled one steps down to the muted label colour and 70% opacity. No square
+   fill or border is involved any more. */
+.dsm-skillCard .dsm-tile{transition:color 140ms ease-out,opacity 140ms ease-out}
+.dsm-skillCard[data-enabled="true"] .dsm-tile,.dsm-skillCard[data-tone="warn"] .dsm-tile{background:transparent;color:var(--dsm-state)}
+.dsm-skillCard[data-state="disabled"] .dsm-tile{background:transparent;color:var(--dsw-alias-label-tertiary);filter:grayscale(1);opacity:.7}
 /* Text: descriptions move one step brighter; enabled titles carry the state
-   hue mixed with the primary label so contrast stays comfortable, while a
-   disabled title and description step down instead. */
+   colour itself, while a disabled title and description step down instead. */
 .dsm-skillCard .dsm-desc{color:var(--dsw-alias-label-secondary)}
-.dsm-skillCard[data-enabled="true"] .dsm-name{color:color-mix(in srgb,var(--dsm-state) 46%,var(--dsw-alias-label-primary))}
-.dsm-skillCard[data-tone="warn"] .dsm-name{color:color-mix(in srgb,var(--dsm-state) 42%,var(--dsw-alias-label-primary))}
+.dsm-skillCard[data-enabled="true"] .dsm-name,.dsm-skillCard[data-tone="warn"] .dsm-name{color:var(--dsm-state)}
 .dsm-skillCard[data-state="disabled"] .dsm-name{color:var(--dsw-alias-label-secondary)}
 .dsm-skillCard[data-state="disabled"] .dsm-desc{color:var(--dsw-alias-label-tertiary)}
-/* The status pill follows the card: state-coloured with a tinted fill when
-   active, neutral grey with the raised border when disabled. */
+/* The status pill is a text label, so it may carry the state colour; its
+   border and fill stay semantic tokens as well. */
 .dsm-skillCard .dsm-statusPill{border-color:var(--dsm-card-border);color:var(--dsw-alias-label-secondary)}
-.dsm-skillCard[data-enabled="true"] .dsm-statusPill[data-on="true"],.dsm-skillCard[data-tone="warn"] .dsm-statusPill[data-tone="warn"]{color:color-mix(in srgb,var(--dsm-state) 58%,var(--dsw-alias-label-primary));border-color:var(--dsm-state);background:color-mix(in srgb,var(--dsm-state) 14%,transparent)}
+.dsm-skillCard[data-enabled="true"] .dsm-statusPill[data-on="true"],.dsm-skillCard[data-tone="warn"] .dsm-statusPill[data-tone="warn"]{color:var(--dsm-state);border-color:var(--dsm-state);background:color-mix(in srgb,var(--dsm-state) 12%,transparent)}
 /* Press: the card shrinks and darkens instantly; releasing lets the base
-   transition carry it back (150ms ease-out rebound). */
-/* Selected: the ring arrives after the rebound has finished, and the base
-   transition makes an old ring fade out without waiting when selection moves. */
-.dsm-card.dsm-skillCard[data-open="true"]{border-color:var(--dsm-state);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsm-state) 40%,transparent);transition:transform 150ms ease-out,background-color 140ms ease-out,border-color 140ms ease-out,box-shadow 150ms ease-out 150ms}
-.dsm-card.dsm-skillCard[data-pressed="true"]{transform:scale(.975);background-color:var(--dsm-pressed-bg);transition-duration:0ms;transition-delay:0ms}
+   transition carry it back (150ms ease-out rebound). The same --dsm-card-bw
+   variable keeps all four edges in step through both phases. */
+.dsm-card.dsm-skillCard[data-pressed="true"]{--dsm-card-bw:2px;--dsm-card-bg:var(--dsm-card-bg-pressed);--dsm-card-border:var(--dsm-card-border-hover);border-color:var(--dsm-card-border);transform:scale(.975);transition-duration:0ms;transition-delay:0ms}
 
 /* split button: fixed width, so a long pill or note can never squeeze it */
 .dsm-split{flex:none;display:inline-flex;align-items:stretch;height:var(--dsm-tool-h);border:1px solid var(--dsm-stroke);border-radius:var(--dsm-tool-radius);overflow:hidden;box-sizing:border-box;background:var(--dsw-alias-bg-base)}
@@ -412,7 +453,7 @@ export const CSS = `
 .dsm-mcpEditorFoot{flex:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1)}
 .dsm-mcpProbeText{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
 .dsm-mcpProbeText[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}
-.dsm-mcpProbeText[data-tone="ok"]{color:var(--dsw-alias-state-success-primary)}
+.dsm-mcpProbeText[data-tone="ok"]{color:var(--dsm-accent)}
 .dsm-mcpPreserved{margin:0}
 .dsm-statusPill[data-tone="error"]{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
 .dsm-tag[data-tone="error"]{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
@@ -434,27 +475,40 @@ export const CSS = `
 .dsm-tag[data-tone="scoped"]{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-interactive-bg-hover)}
 .dsm-card[data-open="true"]{border-color:var(--dsw-alias-label-tertiary)}
 .dsm-body[data-detail-mode]{position:relative}
-.dsm-detail{display:flex;flex-direction:column;gap:14px;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 20px 24px;box-sizing:border-box;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
+.dsm-detail{--dsm-detail-surface:var(--dsw-alias-bg-base);display:flex;flex-direction:column;gap:14px;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 20px 24px;box-sizing:border-box;background:var(--dsm-detail-surface);color:var(--dsw-alias-label-primary)}
+/* The side drawer is a sibling surface, not a mode that dims the list: the
+   list keeps the same white page surface as its collapsed state. A hairline
+   edge, the left-edge fade and a short soft shadow carry the elevation. */
+.dsm-body[data-detail-mode="side"] .dsm-detail{--dsm-detail-surface:var(--dsm-drawer-surface);position:relative;z-index:2;border-left:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsm-drawer-radius) var(--dsm-drawer-radius) 0 0;background:linear-gradient(to right,color-mix(in srgb,var(--dsw-alias-label-tertiary) 14%,transparent),transparent 16px),var(--dsm-detail-surface);box-shadow:-8px 0 24px color-mix(in srgb,var(--dsw-static-neutral-1000,#000) 9%,transparent)}
 /* side, squeezed: a flex sibling of the list column */
-.dsm-body[data-detail-mode="side"][data-detail-layering="squeeze"] .dsm-detail{flex:none;width:clamp(320px,52%,640px);border-left:1px solid var(--dsw-alias-border-l1)}
+.dsm-body[data-detail-mode="side"][data-detail-layering="squeeze"] .dsm-detail{flex:none;width:clamp(320px,52%,640px)}
 /* side, covering: the list keeps its width and the preview floats over it.
    The min() against 100% matters here in a way it does not for the squeezed
    sibling: an absolute box is out of flow, so a fixed width would simply run
    past the right edge of a narrow body instead of being capped by the layout. */
-.dsm-body[data-detail-mode="side"][data-detail-layering="overlay"] .dsm-detail{position:absolute;top:0;right:0;bottom:0;z-index:2;width:min(100%,clamp(320px,52%,640px));border-left:1px solid var(--dsm-stroke-strong);box-shadow:var(--dsw-alias-shadow-lv2,-9px 0 28px rgba(0,0,0,.12))}
+.dsm-body[data-detail-mode="side"][data-detail-layering="overlay"] .dsm-detail{position:absolute;top:0;right:0;bottom:0;width:min(100%,clamp(320px,52%,640px))}
 /* modal: centred, with a scrim that covers the workspace body only */
 .dsm-body[data-detail-mode="modal"] .dsm-detail{position:absolute;z-index:3;top:50%;left:50%;transform:translate(-50%,-50%);width:min(760px,calc(100% - 48px));max-height:calc(100% - 48px);border:1px solid var(--dsm-stroke-strong);border-radius:12px;box-shadow:var(--dsw-alias-shadow-lv2,0 18px 48px rgba(0,0,0,.28))}
 .dsm-detailScrim{position:absolute;inset:0;z-index:2;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.32))}
+/* Only the modal scrim dims the workspace. The side drawer renders no scrim at
+   all, so the list behind it stays exactly as bright as when it was closed. */
 /* full: the preview replaces the list rather than squeezing it */
 .dsm-body[data-detail-mode="full"] .dsm-main{display:none}
 .dsm-body[data-detail-mode="full"] .dsm-detail{flex:1;width:auto;border:0}
 /* The bar stays put while the body scrolls under it, which is what keeps the
    three view controls reachable at any scroll offset. Sticky, not fixed: it
    scrolls out of the way with its own column instead of floating over the app. */
-.dsm-detailBar{position:sticky;top:-12px;z-index:1;flex:none;display:flex;align-items:center;gap:4px;margin:-12px -20px 0;padding:8px 20px;background:var(--dsw-alias-bg-base)}
+.dsm-detailBar{position:sticky;top:-12px;z-index:2;flex:none;display:flex;align-items:center;gap:4px;margin:-12px -20px 0;padding:8px 20px;background:var(--dsm-detail-surface)}
+/* The sticky bar repeats the drawer's left-edge fade so the soft transition
+   does not disappear behind the bar at the top of the panel. */
+.dsm-body[data-detail-mode="side"] .dsm-detailBar{background:linear-gradient(to right,color-mix(in srgb,var(--dsw-alias-label-tertiary) 14%,transparent),transparent 16px),var(--dsm-detail-surface)}
 .dsm-detailBar .dsm-iconBtn{width:28px;height:28px;border-radius:7px}
-.dsm-detailHead{flex:none;display:flex;align-items:flex-start;gap:12px;min-width:0;padding-top:2px}
-.dsm-detailTile{flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;border:1px solid var(--dsm-stroke);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-interactive-bg-hover)}
+/* The identity row follows the view-control bar as a sticky header: scrolling a
+   long body keeps the skill name and tags anchored under the bar. The 32px top
+   offset is the bar's visible height (44px tall, stuck at top:-12px). */
+.dsm-detailHead{position:sticky;top:32px;z-index:1;flex:none;display:flex;align-items:flex-start;gap:12px;min-width:0;margin:0 -20px;padding:10px 20px 8px;background:var(--dsm-detail-surface);border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsm-body[data-detail-mode="side"] .dsm-detailHead{background:linear-gradient(to right,color-mix(in srgb,var(--dsw-alias-label-tertiary) 14%,transparent),transparent 16px),var(--dsm-detail-surface)}
+.dsm-detailTile{flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border:0;border-radius:0;color:var(--dsw-alias-label-secondary);background:transparent}
 .dsm-detailMain{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
 .dsm-detailNameRow{display:flex;align-items:flex-start;gap:10px;min-width:0}
 .dsm-detailName{flex:0 1 auto;min-width:0;margin:0;font-size:20px;font-weight:700;line-height:26px;letter-spacing:-.01em;overflow-wrap:anywhere}
@@ -464,8 +518,9 @@ export const CSS = `
 .dsm-detailTags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
 .dsm-detailTags .dsm-tag{font-size:11px;line-height:18px;padding:0 9px}
 /* tabs */
-.dsm-detailTabs{flex:none;display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--dsw-alias-border-l1)}
-.dsm-detailTab{appearance:none;position:relative;font:inherit;font-size:13px;padding:8px 12px;border:0;border-radius:7px 7px 0 0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap}
+.dsm-detailTabs{flex:none;display:flex;align-items:center;gap:2px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsm-detailTabs::-webkit-scrollbar{display:none}
+.dsm-detailTab{appearance:none;position:relative;flex:none;font:inherit;font-size:13px;padding:8px 10px;border:0;border-radius:7px 7px 0 0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap}
 .dsm-detailTab:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
 .dsm-detailTab[data-active="true"]{color:var(--dsw-alias-label-primary);font-weight:600}
 .dsm-detailTab[data-active="true"]::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;border-radius:2px;background:var(--dsw-alias-label-primary)}
@@ -478,11 +533,33 @@ export const CSS = `
 .dsm-detailPropValue{margin:0;font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;user-select:text}
 .dsm-detailPropValue[data-mono="true"]{font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11.5px;color:var(--dsw-alias-label-secondary)}
 .dsm-detailHint{flex:none;margin:0;padding:9px 11px;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover);font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
-/* body region: heading bar plus either rendered Markdown or the editor */
-.dsm-detailBody{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+/* Metadata tab: every YAML front-matter key as a peer section beside the other
+   tabs; long values wrap and clamp behind an expand control. */
+.dsm-detailMeta{flex:none;display:flex;flex-direction:column;gap:8px;min-width:0}
+.dsm-detailMetaTitle{margin:0;font-size:13.5px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary)}
+.dsm-detailMetaEmpty{margin:0;font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-tertiary)}
+.dsm-detailMetaList{display:flex;flex-direction:column;margin:0;min-width:0}
+.dsm-detailMetaRow{display:grid;grid-template-columns:minmax(88px,132px) minmax(0,1fr);gap:4px 16px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--dsw-alias-border-l1);min-width:0}
+.dsm-detailMetaRow:last-child{border-bottom:0}
+.dsm-detailMetaKey{margin:0;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;user-select:text}
+.dsm-detailMetaValue{margin:0;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11.5px;line-height:1.6;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.dsm-detailMetaValue[data-clamped="true"]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.dsm-metaToggle{grid-column:2;justify-self:start;appearance:none;border:0;background:transparent;padding:0;font:inherit;font-size:11px;color:var(--dsw-alias-label-tertiary);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.dsm-metaToggle:hover{color:var(--dsw-alias-label-primary)}
+/* body region: the leading Markdown H1 is the section title, and the edit
+   action sits on that title row. The redundant "body" label is gone; the top
+   rule alone separates the section from the tabs above. */
+.dsm-detailBody{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;margin-top:4px;padding-top:16px;border-top:1px solid var(--dsw-alias-border-l1)}
+/* Inside the preview drawer the body owns its content height: it must never
+   collapse to the leftover flex space while its Markdown or editor overflows,
+   or the scroll range (and the editable viewport) silently shrinks. */
+.dsm-detail > .dsm-detailBody{flex:1 0 auto}
 .dsm-detailBodyBar{flex:none;display:flex;align-items:center;gap:8px;min-width:0}
+.dsm-detailBodyBarEnd{justify-content:flex-end;min-height:32px}
+/* Rule previews still group their two blocks with a section title. */
 .dsm-detailBodyTitle{margin:0;font-size:13.5px;font-weight:600;color:var(--dsw-alias-label-primary)}
-.dsm-detailBodyState{padding:16px 0;font-size:12.5px;color:var(--dsw-alias-label-tertiary)}
+.dsm-detailEditBtn{width:32px;height:32px;border-radius:8px;color:var(--dsw-alias-label-secondary)}
+.dsm-detailBodyState{padding:2px 0 8px;font-size:12.5px;color:var(--dsw-alias-label-tertiary)}
 .dsm-detailBodyState[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}
 .dsm-detailMarkdown{flex:none;min-width:0}
 .dsm-rulePath{display:block;min-width:0;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -501,7 +578,7 @@ export const CSS = `
 .dsm-ruleWarnings{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px}
 .dsm-ruleBody{min-height:220px}
 .dsm-ruleFrontmatter{min-height:96px;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px}
-.dsm-detailEditor{font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.7;min-height:320px;resize:vertical;width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);outline:none;box-sizing:border-box;tab-size:2}
+.dsm-detailEditor{flex:1 0 auto;font-family:var(--ds-font-family-code,var(--dsw-font-family));font-size:12px;line-height:1.7;min-height:clamp(320px,62vh,720px);resize:vertical;width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);outline:none;box-sizing:border-box;tab-size:2}
 .dsm-detailEditor:focus{border-color:var(--dsw-alias-label-secondary)}
 .dsm-detailError{margin:0;font-size:11.5px;color:var(--dsw-alias-state-error-primary)}
 
@@ -522,10 +599,18 @@ export const CSS = `
 .dsm-md > :first-child{margin-top:0}
 .dsm-md > :last-child{margin-bottom:0}
 .dsm-mdH1,.dsm-mdH2,.dsm-mdH3,.dsm-mdH4,.dsm-mdH5,.dsm-mdH6{margin:6px 0 0;font-weight:650;line-height:1.35;letter-spacing:-.005em}
-.dsm-mdH1{font-size:20px}
-.dsm-mdH2{font-size:17px}
-.dsm-mdH3{font-size:15px}
+.dsm-mdH1{font-size:18px;line-height:24px}
+.dsm-mdH2{font-size:15.5px;line-height:22px}
+.dsm-mdH3{font-size:14px;line-height:20px}
 .dsm-mdH4{font-size:13.5px}
+/* The leading H1 shares its row with the edit action instead of sitting under
+   a smaller section label. The heading keeps its own full width so a wrapped
+   title never drifts under the icon button. */
+.dsm-mdHead{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.dsm-mdHead > .dsm-mdH1{flex:1;min-width:0;margin-top:0}
+.dsm-mdAction{flex:none;display:flex;align-items:center}
+.dsm-mdAction .dsm-detailEditBtn{margin-top:-4px}
+.dsm-mdActionRow{display:flex;justify-content:flex-end;min-width:0}
 .dsm-mdH5{font-size:13px}
 .dsm-mdH6{font-size:12.5px;color:var(--dsw-alias-label-secondary)}
 .dsm-mdP{margin:0}
@@ -575,7 +660,7 @@ export const CSS = `
 .dsm-moduleTitleBlock{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 220px}
 .dsm-moduleRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dsm-switch{appearance:none;position:relative;width:38px;height:22px;padding:0;border-radius:11px;border:1px solid var(--dsm-stroke);background:var(--dsw-alias-bg-base);cursor:pointer;flex:none;box-sizing:border-box}
-.dsm-switch[data-on="true"]{background:var(--dsw-alias-state-success-primary);border-color:transparent}
+.dsm-switch[data-on="true"]{background:var(--dsm-accent);border-color:transparent}
 .dsm-switch:disabled{opacity:.5;cursor:default}
 .dsm-switchKnob{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary));transition:transform .12s ease}
 .dsm-switch[data-on="true"] .dsm-switchKnob{transform:translateX(16px)}

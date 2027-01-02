@@ -43,6 +43,7 @@ import { dictionaryFor, format } from '../src/client/hooks.js'
 import { zh, en } from '../src/client/i18n.js'
 import { CSS } from '../src/client/styles.js'
 import { DEFAULT_VIEW, normalizeInitialScope } from '../src/client/view-state.js'
+import { dismissesDrawer } from '../src/client/drawer-dismiss.js'
 
 const tt = (key, values) => format(key, values, dictionaryFor('zh'))
 
@@ -65,6 +66,7 @@ async function withDom(run) {
     document: globalThis.document,
     window: globalThis.window,
     Node: globalThis.Node,
+    Element: globalThis.Element,
     actEnvironment: globalThis.IS_REACT_ACT_ENVIRONMENT,
   }
   const registry = new Map()
@@ -105,6 +107,7 @@ async function withDom(run) {
     },
   }
   globalThis.Node = class FakeNode {}
+  globalThis.Element = globalThis.Node
   globalThis.document = documentStub
   globalThis.window = windowStub
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -122,6 +125,7 @@ async function withDom(run) {
       ['document', previous.document],
       ['window', previous.window],
       ['Node', previous.Node],
+      ['Element', previous.Element],
       ['IS_REACT_ACT_ENVIRONMENT', previous.actEnvironment],
     ]) {
       if (value === undefined) delete globalThis[key]
@@ -261,7 +265,7 @@ test('the panel renders without violating hook rules', () => {
   assert.ok(html.includes('dsm-root'))
   assert.ok(html.includes('dsm-segments'))
   assert.ok(html.includes('dsm-titleRow'))
-  assert.ok(html.includes('Skills'))
+  assert.ok(html.includes('dsm-title">技能<'))
   assert.ok(html.includes('刷新'))
 })
 
@@ -818,8 +822,9 @@ test('the action bar is the card\'s last row, half as far from the border', () =
   assert.ok(html.includes('-webkit-line-clamp:2'))
   // The retired hint row must not come back through the stylesheet.
   assert.ok(!html.includes('.dsm-cardHint{'))
-  // The icon chip is scaled to about 70% of its first size.
-  assert.ok(html.includes('width:17px;height:17px'))
+  // The whale mark is carried directly on the row, sized to the header line
+  // instead of inside the retired square icon chip.
+  assert.ok(html.includes('width:22px;height:18px;border:0;border-radius:0'))
 })
 
 test('the action bar keeps the controls fixed and truncates the left side', () => {
@@ -942,19 +947,24 @@ test('a single click or Enter/Space requests the preview, and press state is tra
   })
 })
 
-test('skill cards expose state layers and non-colour signals', () => {
+test('skill cards expose state layers and the official whale mark', () => {
   const on = renderToStaticMarkup(createElement(SkillCard, cardProps({})))
   assert.ok(on.includes('data-state="enabled"'))
   assert.ok(on.includes('data-enabled="true"'))
-  // The filled glyph is the non-colour cue beside the accent edge and label.
-  assert.ok(on.includes('fill-opacity="0.32"'))
+  // The official whale silhouette replaced the old square document mark.
+  assert.ok(on.includes('dsm-whaleGlyph'))
+  assert.ok(on.includes('M22.9168 1.43018'))
+  assert.equal(on.includes('fill-opacity="0.32"'), false)
+  assert.equal(on.includes('M4 2.6'), false)
 
   const off = renderToStaticMarkup(
     createElement(SkillCard, cardProps({ globalModelInvocable: false, effectiveEnabled: false })),
   )
   assert.ok(off.includes('data-state="disabled"'))
   assert.equal(off.includes('data-enabled="true"'), false)
-  assert.equal(off.includes('fill-opacity'), false)
+  // The disabled card keeps the same whale, dimmed by CSS instead of swapping
+  // in a different glyph.
+  assert.ok(off.includes('dsm-whaleGlyph'))
   // The state wording is unchanged.
   assert.ok(off.includes('全局禁用'))
 
@@ -962,22 +972,324 @@ test('skill cards expose state layers and non-colour signals', () => {
     createElement(SkillCard, cardProps({ orphaned: true, effectiveEnabled: false })),
   )
   assert.ok(orphan.includes('data-state="warn"'))
+  assert.ok(orphan.includes('dsm-whaleGlyph'))
   // The warning layer is addressed by `data-tone`, like the sibling cards, so
-  // the orphaned row receives the warning edge, border and title colour.
+  // the orphaned row receives the warning label and icon colour.
   assert.match(orphan, /class="dsm-card dsm-skillCard"[^>]*data-tone="warn"/)
 })
 
-test('the skill card stylesheet layers states and keeps motion short', () => {
-  assert.match(CSS, /\.dsm-skillCard\[data-enabled="true"\]\{/)
-  assert.match(CSS, /\.dsm-skillCard\[data-tone="warn"\]\{/)
-  assert.match(CSS, /\.dsm-skillCard\[data-state="disabled"\] \.dsm-tile\{/)
-  assert.match(CSS, /\.dsm-skillCard\[data-state="disabled"\] \.dsm-name\{/)
-  assert.match(CSS, /\.dsm-skillCard::before\{[^}]*width:3px/)
-  assert.match(CSS, /\.dsm-card\.dsm-skillCard\[data-pressed="true"\]\{transform:scale\(\.975\)/)
-  assert.match(CSS, /\.dsm-card\.dsm-skillCard\[data-open="true"\]\{[^}]*box-shadow:0 0 0 3px/)
-  // 120-180ms ease-out, and a delayed ring that arrives after the rebound.
-  assert.match(CSS, /border-color 140ms ease-out,box-shadow 150ms ease-out 150ms/)
-  assert.match(CSS, /--dsm-page-bg:color-mix/)
+test('the skill card keeps one state machine and keeps motion short', () => {
+  // The page uses the host's default surface token, never a token-mixed grey
+  // block; the cards carry their own neutral step instead.
+  assert.match(CSS, /\.dsm-view\{[^}]*--dsm-page-bg:var\(--dsw-alias-bg-base\)/)
+  assert.equal(/--dsm-page-bg:color-mix/.test(CSS), false)
+
+  // Default, hover, active(selected) and pressed all write the same pair of
+  // variables: one border width for all four edges and one background source.
+  assert.match(CSS, /--dsm-card-bw:1px/)
+  assert.match(
+    CSS,
+    /\.dsm-card\.dsm-skillCard:hover\{--dsm-card-bw:2px;--dsm-card-border:var\(--dsm-card-border-hover\);border-color:var\(--dsm-card-border\)\}/,
+  )
+  // The rest border and the hover mix never reference each other: a cycle
+  // would make both variables guaranteed-invalid on hover / selected cards.
+  assert.match(CSS, /--dsm-card-border-rest:var\(--dsw-alias-border-l4/)
+  assert.match(CSS, /--dsm-card-border:var\(--dsm-card-border-rest\)/)
+  assert.match(CSS, /--dsm-card-border-hover:color-mix\(in srgb,var\(--dsm-card-border-rest\) 55%/)
+  assert.equal(/--dsm-card-border-hover:[^;]*var\(--dsm-card-border\)/.test(CSS), false)
+  // The state rules declare border-color at the .dsm-card.dsm-skillCard[state]
+  // specificity, so the generic .dsm-card:hover / .dsm-card[data-open] rules
+  // (same or lower specificity, earlier or later in the sheet) cannot win.
+  assert.match(CSS, /\.dsm-card\.dsm-skillCard\{[^}]*border-color:var\(--dsm-card-border\)/)
+  assert.match(
+    CSS,
+    /\.dsm-card\.dsm-skillCard\[data-open="true"\]\{--dsm-card-bw:2px;--dsm-card-bg:var\(--dsm-card-bg-active\);--dsm-card-border:var\(--dsm-card-border-hover\);border-color:var\(--dsm-card-border\)\}/,
+  )
+  assert.match(
+    CSS,
+    /\.dsm-card\.dsm-skillCard\[data-pressed="true"\]\{--dsm-card-bw:2px;--dsm-card-bg:var\(--dsm-card-bg-pressed\);--dsm-card-border:var\(--dsm-card-border-hover\);border-color:var\(--dsm-card-border\)/,
+  )
+  assert.match(CSS, /\.dsm-card\.dsm-skillCard\[data-pressed="true"\]\{[^}]*transform:scale\(\.975\)/)
+
+  // Enabled cards sit on the plain content surface with a soft shadow;
+  // disabled cards keep a much lighter neutral step (~#f5f5f5 in light mode),
+  // so the card layer stays lighter than the navigation sidebar.
+  assert.match(
+    CSS,
+    /--dsm-card-neutral-bg:color-mix\(in srgb,var\(--dsw-alias-bg-base\) 96%,var\(--dsw-static-neutral-1000,#000\)\)/,
+  )
+  assert.match(CSS, /--dsm-card-enabled-bg:var\(--dsw-alias-bg-base\)/)
+  assert.match(
+    CSS,
+    /--dsm-card-active-bg:color-mix\(in srgb,var\(--dsw-alias-bg-base\) 60%,var\(--dsm-card-neutral-bg\)\)/,
+  )
+  assert.match(
+    CSS,
+    /--dsm-card-shadow-enabled:0 1px 2px color-mix\(in srgb,var\(--dsw-static-neutral-1000,#000\) 8%,transparent\),0 2px 8px color-mix\(in srgb,var\(--dsw-static-neutral-1000,#000\) 6%,transparent\)/,
+  )
+  assert.match(CSS, /\.dsm-skillCard\{[^}]*--dsm-card-shadow:none/)
+  assert.match(CSS, /\.dsm-card\.dsm-skillCard\{[^}]*box-shadow:var\(--dsm-card-shadow\)/)
+  assert.match(
+    CSS,
+    /\.dsm-skillCard\[data-enabled="true"\]\{--dsm-state:var\(--dsm-accent\);--dsm-card-bg-default:var\(--dsm-card-enabled-bg,var\(--dsw-alias-bg-base\)\);--dsm-card-bg-active:var\(--dsm-card-enabled-bg,var\(--dsw-alias-bg-base\)\);--dsm-card-shadow:var\(--dsm-card-shadow-enabled,none\)\}/,
+  )
+  // Press darkens the card by 12%, a gentler step now that enabled cards are white.
+  assert.match(CSS, /--dsm-card-bg-pressed:color-mix\(in srgb,var\(--dsm-card-bg-default\) 88%,var\(--dsw-static-neutral-1000,#000\)\)/)
+  assert.match(CSS, /\.dsm-skillCard\[data-tone="warn"\]\{--dsm-state:var\(--dsw-alias-state-warn-primary\)\}/)
+  // Only the label text and the icon tile consume the state colour.
+  assert.match(
+    CSS,
+    /\.dsm-skillCard\[data-enabled="true"\] \.dsm-name,\.dsm-skillCard\[data-tone="warn"\] \.dsm-name\{color:var\(--dsm-state\)\}/,
+  )
+  assert.match(
+    CSS,
+    /\.dsm-skillCard\[data-enabled="true"\] \.dsm-tile,\.dsm-skillCard\[data-tone="warn"\] \.dsm-tile\{background:transparent;color:var\(--dsm-state\)\}/,
+  )
+
+  // The old accent bar, fill/border replacements and selection ring are gone:
+  // no single-edge rule can survive the rebound.
+  assert.equal(/\.dsm-skillCard::before\{/.test(CSS), false)
+  assert.equal(/\.dsm-card\.dsm-skillCard\[data-open="true"\]\{[^}]*box-shadow/.test(CSS), false)
+  assert.equal(/\.dsm-skillCard\[data-enabled="true"\]\{[^}]*background:/.test(CSS), false)
+  assert.equal(/\.dsm-skillCard\[data-tone="warn"\]\{[^}]*background:/.test(CSS), false)
+  assert.equal(/\.dsm-skillCard[^\n]*border-left/.test(CSS), false)
+
+  // The disabled default keeps the grey treatment and greyed title.
+  assert.match(
+    CSS,
+    /\.dsm-skillCard\[data-state="disabled"\] \.dsm-tile\{background:transparent;color:var\(--dsw-alias-label-tertiary\);filter:grayscale\(1\);opacity:\.7\}/,
+  )
+  assert.match(CSS, /\.dsm-skillCard\[data-state="disabled"\] \.dsm-name\{color:var\(--dsw-alias-label-secondary\)\}/)
+
+  // 120-180ms ease-out, no delayed ring left over from the old selection style.
+  assert.match(CSS, /transition:transform 150ms ease-out,background-color 140ms ease-out,border-color 140ms ease-out,box-shadow 140ms ease-out/)
+})
+
+test('the card and preview marks are standalone whales, not square chips', () => {
+  assert.match(
+    CSS,
+    /\.dsm-tile\{flex:none;display:flex;align-items:center;justify-content:center;width:22px;height:18px;border:0;border-radius:0;color:var\(--dsw-alias-label-secondary\);background:transparent\}/,
+  )
+  assert.match(
+    CSS,
+    /\.dsm-detailTile\{flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border:0;border-radius:0;color:var\(--dsw-alias-label-secondary\);background:transparent\}/,
+  )
+  // No square fill or outline survives on the mark; state colour is carried by
+  // the whale silhouette itself, while the enabled accent stays the one blue.
+  assert.equal(/\.dsm-skillCard\[data-enabled="true"\] \.dsm-tile[^}]*background:var\(--dsm-state\)/.test(CSS), false)
+  assert.equal(/\.dsm-tile\{[^}]*border:1px solid/.test(CSS), false)
+  assert.equal(/\.dsm-detailTile\{[^}]*border:1px solid/.test(CSS), false)
+  // The generic enabled rule still paints non-skill cards with the single accent.
+  assert.match(CSS, /\.dsm-card\[data-enabled="true"\] \.dsm-tile\{color:var\(--dsm-accent\)\}/)
+})
+
+test('the side drawer closes only outside its panel, other cards and dialogs', () => {
+  const el = (matches) => ({
+    closest: (selector) => (matches[selector] === true ? {} : null),
+  })
+  assert.equal(dismissesDrawer(null), false)
+  assert.equal(dismissesDrawer(el({ '.dsm-detail': true })), false)
+  assert.equal(dismissesDrawer(el({ '.dsm-cardWrap': true })), false)
+  assert.equal(dismissesDrawer(el({ '.dsm-backdrop': true })), false)
+  assert.equal(dismissesDrawer(el({})), true)
+})
+
+test('the side drawer floats with a hairline edge and soft shadow, never a scrim', () => {
+  assert.match(CSS, /--dsm-drawer-radius:12px/)
+  assert.match(
+    CSS,
+    /--dsm-drawer-surface:color-mix\(in srgb,var\(--dsw-alias-bg-layer-1,var\(--dsw-alias-bg-base\)\) 86%,var\(--dsw-static-neutral-0,#fff\)\)/,
+  )
+  assert.match(CSS, /\.dsm-body\[data-detail-mode="side"\] \.dsm-detail\{[^}]*position:relative;z-index:2/)
+  assert.match(
+    CSS,
+    /\.dsm-body\[data-detail-mode="side"\] \.dsm-detail\{[^}]*border-left:1px solid var\(--dsw-alias-border-l2\)/,
+  )
+  assert.match(
+    CSS,
+    /\.dsm-body\[data-detail-mode="side"\] \.dsm-detail\{[^}]*border-radius:var\(--dsm-drawer-radius\) var\(--dsm-drawer-radius\) 0 0/,
+  )
+  assert.match(
+    CSS,
+    /\.dsm-body\[data-detail-mode="side"\] \.dsm-detail\{[^}]*background:linear-gradient\(to right,color-mix\(in srgb,var\(--dsw-alias-label-tertiary\) 14%,transparent\),transparent 16px\),var\(--dsm-detail-surface\)/,
+  )
+  assert.match(
+    CSS,
+    /\.dsm-body\[data-detail-mode="side"\] \.dsm-detail\{[^}]*box-shadow:-8px 0 24px color-mix\(in srgb,var\(--dsw-static-neutral-1000,#000\) 9%,transparent\)/,
+  )
+  // The side drawer never dims the list: the only scrim rule is the modal's
+  // generic background, so opening the preview leaves the page at its base white.
+  assert.equal(/\.dsm-body\[data-detail-mode="side"\][^{]*\.dsm-detailScrim/.test(CSS), false)
+  assert.equal(/\.dsm-body\[data-detail-mode="side"\] \.dsm-detailScrim/.test(CSS), false)
+  // The sticky bar follows the drawer surface instead of flashing the list background.
+  assert.match(CSS, /\.dsm-detailBar\{[^}]*background:var\(--dsm-detail-surface\)\}/)
+  assert.match(
+    CSS,
+    /\.dsm-body\[data-detail-mode="side"\] \.dsm-detailBar\{background:linear-gradient\(to right,color-mix\(in srgb,var\(--dsw-alias-label-tertiary\) 14%,transparent\),transparent 16px\),var\(--dsm-detail-surface\)\}/,
+  )
+})
+
+test('every enabled state reads one DSH semantic blue, not the old green token', () => {
+  // One local token points at DSH's native business blue (light #4176E6, dark
+  // #7AAAFF). It is declared once and consumed by every state surface below.
+  assert.match(
+    CSS,
+    /\.dsm-view,\.dsm-modulePage\{\s*--dsm-accent:var\(--dsw-alias-state-business-primary,var\(--dsw-static-deepseek-500,#4176e6\)\);\s*\}/,
+  )
+  assert.equal((CSS.match(/--dsm-accent:/g) ?? []).length, 1)
+  assert.equal(CSS.includes('state-success-primary'), false)
+  assert.equal(/#0f9d58/i.test(CSS), false)
+  assert.equal(/#22c55e/i.test(CSS), false)
+  const consumers = [
+    /\.dsm-banner\[data-tone="ok"\]\{border-color:var\(--dsm-accent\);color:var\(--dsm-accent\)\}/,
+    /\.dsm-card\[data-enabled="true"\] \.dsm-tile\{color:var\(--dsm-accent\)\}/,
+    /\.dsm-tag\[data-tone="ok"\]\{color:var\(--dsm-accent\);border-color:var\(--dsm-accent\)\}/,
+    /\.dsm-statusPill\[data-on="true"\]\{color:var\(--dsm-accent\);border-color:var\(--dsm-accent\)\}/,
+    /\.dsm-mcpProbeText\[data-tone="ok"\]\{color:var\(--dsm-accent\)\}/,
+    /\.dsm-switch\[data-on="true"\]\{background:var\(--dsm-accent\);border-color:transparent\}/,
+  ]
+  for (const pattern of consumers) assert.match(CSS, pattern)
+})
+
+test('the detail header sticks under the bar and the body has its own divider', () => {
+  assert.match(CSS, /\.dsm-detailBar\{[^}]*z-index:2/)
+  assert.match(
+    CSS,
+    /\.dsm-detailHead\{position:sticky;top:32px;z-index:1;[^}]*margin:0 -20px;padding:10px 20px 8px;background:var\(--dsm-detail-surface\);border-bottom:1px solid var\(--dsw-alias-border-l1\)\}/,
+  )
+  assert.match(
+    CSS,
+    /\.dsm-body\[data-detail-mode="side"\] \.dsm-detailHead\{background:linear-gradient\(to right,color-mix\(in srgb,var\(--dsw-alias-label-tertiary\) 14%,transparent\),transparent 16px\),var\(--dsm-detail-surface\)\}/,
+  )
+  assert.match(CSS, /\.dsm-detailBody\{[^}]*border-top:1px solid var\(--dsw-alias-border-l1\)/)
+  // Four tabs must still fit a narrow drawer: the strip scrolls instead of overflowing.
+  assert.match(CSS, /\.dsm-detailTabs\{[^}]*overflow-x:auto;scrollbar-width:none/)
+  assert.match(CSS, /\.dsm-detailTab\{[^}]*padding:8px 10px/)
+  // Metadata is a tab now, so it no longer needs the old rule under the property list.
+  assert.equal(/\.dsm-detailMeta\{[^}]*border-top/.test(CSS), false)
+})
+
+test('only the preview title bars stick; edit mode keeps the body content-sized', () => {
+  assert.match(CSS, /\.dsm-detailBar\{position:sticky;top:-12px;z-index:2;/)
+  assert.match(CSS, /\.dsm-detailHead\{position:sticky;top:32px;z-index:1;/)
+  // Tabs, property fields and the body must scroll with the content; unlocking
+  // edit mode must never turn them into sticky or fixed blocks.
+  for (const name of ['dsm-detailTabs', 'dsm-detailProps', 'dsm-detailHint', 'dsm-detailBody', 'dsm-detailMarkdown', 'dsm-detailEditor']) {
+    const rule = CSS.match(new RegExp(`\\.${name}\\{[^}]*\\}`))?.[0] ?? ''
+    assert.equal(/position:(?:sticky|fixed)/.test(rule), false, `${name} must scroll with the content`)
+  }
+  // The drawer body owns its content height instead of collapsing to the
+  // leftover flex space, so Markdown and the editor both keep a real scroll range.
+  assert.match(CSS, /\.dsm-detail > \.dsm-detailBody\{flex:1 0 auto\}/)
+  // Entering and leaving edit mode keeps the same 32px title-row height.
+  assert.match(CSS, /\.dsm-detailBodyBarEnd\{justify-content:flex-end;min-height:32px\}/)
+  assert.match(
+    CSS,
+    /\.dsm-detailEditor\{flex:1 0 auto;[^}]*min-height:clamp\(320px,62vh,720px\)/,
+  )
+})
+
+test('a side preview closes on an outside press, not inside the panel, on another card or in a dialog', async () => {
+  const previousLocalStorage = globalThis.localStorage
+  const memory = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => memory.get(key) ?? null,
+    setItem: (key, value) => memory.set(key, String(value)),
+    removeItem: (key) => memory.delete(key),
+  }
+  try {
+    await withDom(async ({ document, fire }) => {
+      const base = payload()
+      const catalog = {
+        ...base,
+        stats: { total: 2, enabled: 2, disabled: 0 },
+        groups: [
+          {
+            ...base.groups[0],
+            skills: [skill(), skill({ name: 'beta', description: 'Beta skill' })],
+          },
+        ],
+      }
+      const api = { ...stubApi(), list: async () => catalog }
+      let renderer
+      await TestRenderer.act(async () => {
+        renderer = TestRenderer.create(
+          createElement(SkillManagerPanel, {
+            api,
+            locale: 'zh-CN',
+            revision: 0,
+            onOpenDialog: () => {},
+            onPayload: () => {},
+            noticeEnabled: false,
+            previewLayering: 'overlay',
+            onSilenceNotice: () => {},
+            onRestore: () => {},
+          }),
+        )
+      })
+      await TestRenderer.act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      const cards = () =>
+        renderer.root.findAll(
+          (node) =>
+            node.type === 'div' &&
+            typeof node.props.className === 'string' &&
+            node.props.className.includes('dsm-skillCard'),
+        )
+      assert.equal(cards().length, 2)
+      await TestRenderer.act(async () => {
+        cards()[0].props.onClick({ target: null })
+      })
+      const drawers = () =>
+        renderer.root.findAll((node) => node.type === 'section' && node.props.className === 'dsm-detail')
+      const scrims = () =>
+        renderer.root.findAll((node) => node.type === 'div' && node.props.className === 'dsm-detailScrim')
+      assert.equal(drawers().length, 1)
+      // The side drawer renders no scrim, so the list keeps its collapsed-state white.
+      assert.equal(scrims().length, 0)
+      assert.equal(drawers()[0].props['aria-label'], 'alpha')
+
+      const target = (matches) => {
+        const node = new globalThis.Node()
+        node.closest = (selector) => (matches[selector] === true ? node : null)
+        return node
+      }
+      // A press inside the panel belongs to the panel.
+      await TestRenderer.act(async () => {
+        fire(document, 'pointerdown', { target: target({ '.dsm-detail': true }) })
+      })
+      assert.equal(drawers().length, 1)
+      // A press on another skill card is a content switch, so it keeps the drawer open.
+      await TestRenderer.act(async () => {
+        fire(document, 'pointerdown', { target: target({ '.dsm-cardWrap': true }) })
+      })
+      assert.equal(drawers().length, 1)
+      // The other card's click swaps the preview content and the drawer stays open.
+      await TestRenderer.act(async () => {
+        cards()[1].props.onClick({ target: null })
+      })
+      assert.equal(drawers().length, 1)
+      assert.equal(drawers()[0].props['aria-label'], 'beta')
+      // A press inside a dialog owns its own dismissal path.
+      await TestRenderer.act(async () => {
+        fire(document, 'pointerdown', { target: target({ '.dsm-backdrop': true }) })
+      })
+      assert.equal(drawers().length, 1)
+      // A press outside all three closes the drawer.
+      await TestRenderer.act(async () => {
+        fire(document, 'pointerdown', { target: target({}) })
+      })
+      assert.equal(drawers().length, 0)
+      assert.equal(scrims().length, 0)
+      await TestRenderer.act(async () => {
+        renderer.unmount()
+      })
+    })
+  } finally {
+    if (previousLocalStorage === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = previousLocalStorage
+  }
 })
 
 test('closed menus render nothing inside a card', () => {

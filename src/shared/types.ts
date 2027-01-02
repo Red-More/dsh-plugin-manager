@@ -224,6 +224,13 @@ export interface CleanupResult {
   readonly removed: number
 }
 
+/** One YAML front-matter key/value pair, in file order. */
+export interface FrontmatterField {
+  readonly key: string
+  /** The value as text; a nested block keeps one `key: value` line per child. */
+  readonly value: string
+}
+
 /** `GET /read` response. */
 export interface ReadPayload {
   readonly name: SkillName
@@ -231,6 +238,8 @@ export interface ReadPayload {
   readonly description: string
   readonly whenToUse: string | null
   readonly content: string
+  /** Every key the file's YAML header declares, unknown keys included. */
+  readonly frontmatter: readonly FrontmatterField[]
   readonly fileWritable: boolean
   readonly overrideWritable: boolean
 }

@@ -57,7 +57,17 @@ export function filterGroups(groups: readonly SkillGroup[], filter: CatalogFilte
     }
     if (scored.length === 0) continue
 
-    scored.sort((a, b) => a.rank - b.rank || a.skill.name.localeCompare(b.skill.name))
+    // In the unfiltered ("all") view the display order is enabled first,
+    // disabled last, then the original relevance/name order inside each group.
+    // This is presentation only: the catalog groups themselves are untouched.
+    const byStatus = filter.status === 'all'
+    scored.sort((a, b) => {
+      if (byStatus) {
+        const enabledFirst = Number(b.skill.effectiveEnabled) - Number(a.skill.effectiveEnabled)
+        if (enabledFirst !== 0) return enabledFirst
+      }
+      return a.rank - b.rank || a.skill.name.localeCompare(b.skill.name)
+    })
     result.push({ ...group, skills: scored.map((entry) => entry.skill) })
   }
   return result

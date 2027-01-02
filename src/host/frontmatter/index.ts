@@ -12,6 +12,8 @@ export {
   type NestedBlock,
 } from './parse.js'
 
+export { frontmatterFields, frontmatterValueText } from './fields.js'
+
 export {
   MODEL_INVOCATION_KEY,
   USER_INVOCATION_KEY,

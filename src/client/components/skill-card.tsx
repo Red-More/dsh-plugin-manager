@@ -39,7 +39,7 @@ import type { SkillRow } from '../../shared/types.js'
 import { usePopover, type Translate } from '../hooks.js'
 import { AnchoredMenu } from './anchored-menu.js'
 import { EnablementSplit, disabledReason, invocationCapability, rowActions, type RowCommand } from './split-button.js'
-import { SkillGlyph } from './icons.js'
+import { WhaleGlyph } from './icons.js'
 
 /** Props for {@link SkillCard}. */
 export interface SkillCardProps {
@@ -194,7 +194,7 @@ export function SkillCard(props: SkillCardProps): ReactNode {
       >
         <div className="dsm-cardHead">
           <span className="dsm-tile" aria-hidden="true">
-            <SkillGlyph size={8} filled={skill.effectiveEnabled && !skill.orphaned} />
+            <WhaleGlyph size={22} />
           </span>
           <span className="dsm-name" title={skill.name}>
             {skill.name}

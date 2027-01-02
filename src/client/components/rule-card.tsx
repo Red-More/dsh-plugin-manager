@@ -29,7 +29,7 @@ import {
   type RuleAction,
 } from '../rules-view.js'
 import { AnchoredMenu } from './anchored-menu.js'
-import { SkillGlyph } from './icons.js'
+import { WhaleGlyph } from './icons.js'
 import { EnablementSplit } from './split-button.js'
 
 /** Props for {@link RuleRowCard}. */
@@ -83,7 +83,7 @@ export function RuleRowCard(props: RuleRowCardProps): ReactNode {
       >
         <div className="dsm-cardHead">
           <span className="dsm-tile" aria-hidden="true">
-            <SkillGlyph size={8} />
+            <WhaleGlyph size={22} />
           </span>
           <span className="dsm-name" title={mention}>
             {row.name}

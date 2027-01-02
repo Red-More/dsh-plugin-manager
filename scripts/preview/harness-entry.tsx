@@ -5,7 +5,7 @@
  * structure but never the interaction. This entry mounts the real
  * `SkillManagerPage` in a plain document with `fetch` stubbed to answer the
  * plugin's own routes, which lets a browser exercise the actual path: the list
- * loads, a card is double-clicked, the preview reads its body, a tab is chosen
+ * loads, a card is clicked, the preview reads its body, a tab is chosen
  * and the editor opens. Nothing here ships in the bundle.
  */
 
@@ -48,32 +48,41 @@ function row(overrides) {
 }
 
 /** The Markdown body the preview will show. */
-const BODY = `# Delegating to a subagent
+const BODY = `# Generate Taro MiniApp
 
-A subagent starts with **no** of your context, so the prompt has to carry
-everything the task needs.
+Create a Taro MiniApp from the bundled template and verify it renders on the
+target platform before handing it back.
 
 ## What to include
 
-- the outcome, not the steps
-- the files it may read, and the one it may write
+- the target platform, such as WeChat or H5
+- the page list the template should generate
 - the acceptance check you will run afterwards
 
-> A prompt that says "fix the bug" delegates a mystery, not a task.
+> A generated project is only done once the dev build runs.
 
 | Field | Required |
 | :-- | --: |
-| outcome | yes |
-| files | yes |
+| platform | yes |
+| pages | yes |
 
 \`\`\`ts
-const prompt = brief(outcome, files)
+const app = generateTaroMiniApp({ platform, pages })
 \`\`\`
 
-See [the field reference](https://example.com/fields) or run \`/agent-delegation\`.
+See [the platform reference](https://example.com/platforms) or run \`/playwright-cli\`.
+
+${Array.from({ length: 36 }, (_, index) => `## Section ${index + 1}\n\nParagraph ${index + 1}: the generated project keeps the template defaults until this section says otherwise, and every check below should be run before the preview closes.`).join('\n\n')}
 `
 
 const skills = [
+  row({
+    name: 'playwright-cli',
+    description:
+      'Automate browser interactions and test web pages with a real browser session.',
+    whenToUse: 'Load before driving a browser through a UI check.',
+    provider: 'filesystem',
+  }),
   row({
     name: 'agent-delegation',
     description:
@@ -119,6 +128,158 @@ const listPayload = {
   restorable: null,
 }
 
+/** One agent card, complete enough for the agents tab. */
+function agentCard(overrides = {}) {
+  return {
+    name: 'reviewer',
+    description: '审查代码改动，指出风险、遗漏与可复现的问题。',
+    whenToUse: '合并前自检',
+    model: null,
+    tools: [],
+    disallowedTools: [],
+    mcpServers: [],
+    members: [],
+    team: false,
+    disabled: false,
+    globalEnabled: true,
+    override: 'default',
+    effectiveEnabled: true,
+    path: '/home/.dsh/agents/reviewer.md',
+    dir: '/home/.dsh/agents',
+    source: 'global-dsh',
+    category: 'global',
+    rank: 400,
+    workspaceRoot: null,
+    shadowedBy: null,
+    bodyWritable: true,
+    bodyBytes: 1240,
+    ...overrides,
+  }
+}
+
+const agentsPayload = {
+  workspace: '/work/app',
+  cards: [
+    agentCard({
+      name: 'researcher',
+      description: '检索资料并归纳结论，附上可核对的来源。',
+      whenToUse: '在实现不熟悉的 API 之前',
+      source: 'workspace-dsh',
+      category: 'workspace',
+      rank: 100,
+      path: '/work/app/.dsh/agents/researcher.md',
+      dir: '/work/app/.dsh/agents',
+      workspaceRoot: '/work/app',
+      bodyBytes: 860,
+    }),
+    agentCard({
+      name: 'reviewer',
+      description: '审查代码改动，指出风险、遗漏与可复现的问题。',
+      whenToUse: '合并前自检',
+      model: { provider: 'workbuddy', model: 'deepseek-v4-pro' },
+      tools: ['Read', 'Grep'],
+      bodyBytes: 1240,
+    }),
+    agentCard({
+      name: 'release-notes',
+      description: 'Draft release notes from the commits since the last tag.',
+      whenToUse: 'When cutting a release.',
+      source: 'global-agents',
+      rank: 500,
+      path: '/home/.agents/agents/release-notes.md',
+      dir: '/home/.agents/agents',
+      bodyBytes: 640,
+    }),
+    agentCard({
+      name: 'legacy-auditor',
+      description: 'Old audit checklist kept for reference.',
+      whenToUse: null,
+      disabled: true,
+      globalEnabled: false,
+      effectiveEnabled: false,
+      bodyBytes: 420,
+    }),
+  ],
+  warnings: [],
+  shadowedCount: 0,
+  restorable: null,
+  delegationReady: true,
+  delegationNotes: [],
+}
+
+/** One rule row, complete enough for the rules tab. */
+function ruleRow(overrides = {}) {
+  return {
+    name: 'style',
+    duplicate: false,
+    shadowedBy: null,
+    mode: 'always',
+    invalid: false,
+    problem: null,
+    description: 'House style',
+    origin: 'project',
+    activation: 'chain',
+    scopeDir: '/work/app',
+    projectRoot: '/work/app',
+    path: '/work/app/.dsh/rules/style.md',
+    displayPath: '.dsh/rules/style.md',
+    bytes: 1800,
+    writable: true,
+    linked: false,
+    globalEnabled: true,
+    override: 'default',
+    effectiveEnabled: true,
+    ...overrides,
+  }
+}
+
+const rulesPayload = {
+  workspace: '/work/app',
+  rules: [
+    ruleRow({
+      name: 'style',
+      description: '项目代码风格与提交信息约定。',
+      bytes: 1800,
+    }),
+    ruleRow({
+      name: 'review',
+      mode: 'smart',
+      description: '审查清单：合并前逐项核对。',
+      path: '/work/app/.dsh/rules/review.md',
+      displayPath: '.dsh/rules/review.md',
+      bytes: 4200,
+    }),
+    ruleRow({
+      name: 'release',
+      mode: 'manual',
+      description: '',
+      path: '/work/app/.dsh/rules/release.md',
+      displayPath: '.dsh/rules/release.md',
+      bytes: 900,
+    }),
+    ruleRow({
+      name: 'global-writing',
+      origin: 'global',
+      scopeDir: '/home/.dsh/rules',
+      projectRoot: null,
+      path: '/home/.dsh/rules/global-writing.md',
+      displayPath: '~/.dsh/rules/global-writing.md',
+      description: '全局写作约定。',
+      bytes: 1500,
+    }),
+  ],
+  warnings: [],
+  globalDir: '/home/.dsh/rules',
+  projectRoot: '/work/app',
+  totalBytes: 8400,
+  budgetBytes: 32768,
+  injectionReady: true,
+  injectionNotes: [],
+  loaderReady: true,
+  loaderNotes: [],
+  restorable: null,
+}
+
 /**
  * The settings document the stub serves.
  *
@@ -131,6 +292,8 @@ const settingsDocument = {
   workspaceRule: 'registry-first',
   notices: { workspaceDisable: true },
   retention: { enabled: true, days: 7 },
+  modules: { mcp: true, agents: true, skills: true, rules: true },
+  agents: { catalogPrompt: '', delegationPrompt: '' },
   install: {
     global: { home: 'dsh', mode: 'copy' },
     workspace: { home: 'agents', mode: 'link' },
@@ -164,10 +327,12 @@ function answer(url, init) {
     return { workspace: listPayload.workspace, workspaces: listPayload.workspaces }
   }
   if (path.startsWith('/list')) return listPayload
+  if (path.startsWith('/agents')) return agentsPayload
+  if (path.startsWith('/rules')) return rulesPayload
   if (path.startsWith('/read')) {
     return {
-      name: 'agent-delegation',
-      path: '/s/agent-delegation/SKILL.md',
+      name: 'playwright-cli',
+      path: '/s/playwright-cli/SKILL.md',
       description: skills[0].description,
       whenToUse: skills[0].whenToUse,
       content: BODY,

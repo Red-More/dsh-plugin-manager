@@ -233,6 +233,24 @@ test('the renderer emits the class names the stylesheet owns', () => {
   assert.ok(html.includes('data-lang="js"'))
 })
 
+test('a leading H1 can share its row with a lead action', () => {
+  const action = createElement('button', { 'aria-label': 'edit' }, 'E')
+  const html = renderToStaticMarkup(createElement(MarkdownView, { text: '# Generate Taro MiniApp\n\nBody', leadAction: action }))
+  assert.ok(html.includes('dsm-mdHead'))
+  assert.ok(html.indexOf('dsm-mdH1') < html.indexOf('dsm-mdAction'))
+  assert.ok(html.includes('aria-label="edit"'))
+  // The H1 is rendered once, not duplicated as a separate header.
+  assert.equal((html.match(/dsm-mdH1/g) ?? []).length, 1)
+})
+
+test('without a leading H1 the lead action gets its own row before the content', () => {
+  const action = createElement('button', { 'aria-label': 'edit' }, 'E')
+  const html = renderToStaticMarkup(createElement(MarkdownView, { text: 'Intro\n\n## Section', leadAction: action }))
+  assert.equal(html.includes('dsm-mdHead'), false)
+  assert.ok(html.includes('dsm-mdActionRow'))
+  assert.ok(html.indexOf('dsm-mdActionRow') < html.indexOf('dsm-mdP'))
+})
+
 test('empty and whitespace-only input render an empty body', () => {
   assert.deepEqual(parseMarkdown(''), [])
   assert.deepEqual(parseMarkdown('   \n\n\t\n'), [])

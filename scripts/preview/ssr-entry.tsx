@@ -169,19 +169,20 @@ const filters = renderToStaticMarkup(
 
 const tokens = `
 :root{
- --dsw-alias-bg-base:#ffffff; --dsw-alias-border-l1:#e7e7e9; --dsw-alias-border-l2:#d4d4d8; --dsw-alias-border-l3:#b8b8bf;
+ --dsw-alias-bg-base:#ffffff; --dsw-alias-bg-layer-1:#ffffff; --dsw-alias-border-l1:#e7e7e9; --dsw-alias-border-l2:#d4d4d8; --dsw-alias-border-l3:#b8b8bf; --dsw-alias-border-l4:rgba(0,0,0,.16);
  --dsw-alias-label-primary:#18181b; --dsw-alias-label-secondary:#52525b; --dsw-alias-label-tertiary:#8b8b93;
- --dsw-alias-label-primary-foreground:#ffffff; --dsw-alias-interactive-bg-hover:#f4f4f5;
- --dsw-alias-state-success-primary:#0f9d58; --dsw-alias-state-warn-primary:#b45309;
+ --dsw-alias-label-primary-foreground:#ffffff; --dsw-alias-label-on-color:#ffffff; --dsw-alias-interactive-bg-hover:#f4f4f5;
+ --dsw-alias-state-business-primary:#4176e6; --dsw-alias-state-warn-primary:#b45309;
  --dsw-alias-state-error-primary:#dc2626; --dsw-alias-button-primary-fill:#18181b;
  --dsw-alias-button-primary-hover:#27272a; --dsw-font-family:system-ui,-apple-system,'Segoe UI',sans-serif;
  --ds-font-family-code:ui-monospace,Consolas,monospace;
+ --dsw-static-neutral-0:#fff; --dsw-static-neutral-1000:#000;
 }
 html,body{margin:0;height:100%;background:var(--dsw-alias-bg-base)}
 `
 
 const html = `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>Skill manager</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Agent config manager</title>
 <style>${tokens}${CSS}</style></head>
 <body>
 <div class="dsm-view" style="height:100vh">

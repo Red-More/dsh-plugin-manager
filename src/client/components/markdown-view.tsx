@@ -21,6 +21,12 @@ import { parseMarkdown, safeHref, type MdAlign, type MdBlock, type MdInline } fr
 export interface MarkdownViewProps {
   /** The Markdown source. */
   readonly text: string
+  /**
+   * An optional action rendered at the right of the leading H1. When the body
+   * has no leading H1 the action gets a compact right-aligned row of its own,
+   * so it is never positioned over the first paragraph.
+   */
+  readonly leadAction?: ReactNode
 }
 
 /**
@@ -201,6 +207,27 @@ function renderBlock(node: MdBlock, index: number): ReactElement {
  *
  * @param props - the source.
  */
-export function MarkdownView({ text }: MarkdownViewProps): ReactNode {
-  return <div className="dsm-md">{parseMarkdown(text).map(renderBlock)}</div>
+export function MarkdownView({ text, leadAction }: MarkdownViewProps): ReactNode {
+  const blocks = parseMarkdown(text)
+  const lead = blocks[0]
+  // A skill body usually opens with its own H1. Letting that heading share a
+  // row with the edit action makes the content title the section header and
+  // retires the redundant "body" label above it.
+  if (lead !== undefined && lead.kind === 'heading' && lead.level === 1) {
+    return (
+      <div className="dsm-md">
+        <div className="dsm-mdHead">
+          {renderBlock(lead, 0)}
+          {leadAction === undefined ? null : <div className="dsm-mdAction">{leadAction}</div>}
+        </div>
+        {blocks.slice(1).map((node, index) => renderBlock(node, index + 1))}
+      </div>
+    )
+  }
+  return (
+    <div className="dsm-md">
+      {leadAction === undefined ? null : <div className="dsm-mdActionRow">{leadAction}</div>}
+      {blocks.map(renderBlock)}
+    </div>
+  )
 }

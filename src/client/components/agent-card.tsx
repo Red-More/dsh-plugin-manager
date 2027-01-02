@@ -19,7 +19,7 @@ import type { AgentCard } from '../../shared/agent-types.js'
 import { agentEnabledOf, agentRowActions, type AgentAction } from '../agent-view.js'
 import { usePopover, type Translate } from '../hooks.js'
 import { AnchoredMenu } from './anchored-menu.js'
-import { SkillGlyph } from './icons.js'
+import { WhaleGlyph } from './icons.js'
 import { EnablementSplit } from './split-button.js'
 
 /** Props for {@link AgentRow}. */
@@ -83,7 +83,7 @@ export function AgentRow(props: AgentRowProps): ReactNode {
       >
         <div className="dsm-cardHead">
           <span className="dsm-tile" aria-hidden="true">
-            <SkillGlyph size={8} />
+            <WhaleGlyph size={22} />
           </span>
           <span className="dsm-name" title={card.name}>
             {card.name}

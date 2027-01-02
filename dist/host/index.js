@@ -4,7 +4,7 @@ import path24 from "node:path";
 
 // src/shared/constants.ts
 var API_PREFIX = "/api/dsh-plugin-manager";
-var VERSION = "0.8.0";
+var VERSION = "0.9.0";
 var ROUTES = {
   list: `${API_PREFIX}/list`,
   read: `${API_PREFIX}/read`,
@@ -217,6 +217,31 @@ function parseFrontmatter(text) {
   }
   const body = lines.slice(range.end + 1).join(eol);
   return { data, body, hasFrontmatter: true };
+}
+
+// src/host/frontmatter/fields.ts
+function frontmatterValueText(value) {
+  if (value === null || value === void 0) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") return String(value);
+  if (isNestedBlock(value)) {
+    return value._block.map(([key, child]) => `${key}: ${child}`).join("\n");
+  }
+  if (Array.isArray(value)) return value.map((entry) => frontmatterValueText(entry)).join("\n");
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value) ?? "";
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value);
+}
+function frontmatterFields(data) {
+  return Object.entries(data).map(([key, value]) => ({
+    key,
+    value: frontmatterValueText(value)
+  }));
 }
 
 // src/host/frontmatter/serialize.ts
@@ -3922,6 +3947,7 @@ function createRoutes(deps) {
       description: skill.description,
       whenToUse: skill.whenToUse,
       content: parsed.body,
+      frontmatter: frontmatterFields(parsed.data),
       fileWritable: skill.fileWritable,
       overrideWritable: skill.overrideWritable
     };

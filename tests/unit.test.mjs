@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { parseFrontmatter } from '../src/host/frontmatter/parse.js'
+import { frontmatterFields } from '../src/host/frontmatter/index.js'
 import { invocationOf, parseBoolean, serializeFrontmatter, withModelInvocation } from '../src/host/frontmatter/serialize.js'
 import { mergeRows } from '../src/host/scan/merge.js'
 import { resolveRoots } from '../src/host/scan/roots.js'
@@ -66,6 +67,42 @@ test('frontmatter parses nested blocks and keeps unknown keys', () => {
   assert.equal(parsed.data['disable-model-invocation'], 'true')
   assert.ok(parsed.body.includes('# Body'))
   assert.equal(invocationOf(parsed.data).modelInvocable, false)
+})
+
+test('frontmatterFields exposes every parsed key as ordered text pairs', () => {
+  const text = [
+    '---',
+    'name: vercel-react',
+    'description: "React performance guidelines."',
+    'license: MIT',
+    'disable-model-invocation: true',
+    'x-vendor: keep me',
+    'metadata:',
+    '  author: vercel',
+    '  version: "1.0.0"',
+    '---',
+    '',
+    '# Body',
+    '',
+  ].join('\n')
+  const parsed = parseFrontmatter(text)
+  assert.deepEqual(frontmatterFields(parsed.data), [
+    { key: 'name', value: 'vercel-react' },
+    { key: 'description', value: 'React performance guidelines.' },
+    { key: 'license', value: 'MIT' },
+    { key: 'disable-model-invocation', value: 'true' },
+    { key: 'x-vendor', value: 'keep me' },
+    { key: 'metadata', value: 'author: vercel\nversion: 1.0.0' },
+  ])
+  // A file with no YAML header yields no rows, not placeholder fields.
+  assert.deepEqual(frontmatterFields(parseFrontmatter('# Body').data), [])
+  // A key present with an empty value stays present with an empty value.
+  assert.deepEqual(frontmatterFields({ empty: '', count: 2, flag: false, nested: { a: 1 } }), [
+    { key: 'empty', value: '' },
+    { key: 'count', value: '2' },
+    { key: 'flag', value: 'false' },
+    { key: 'nested', value: '{"a":1}' },
+  ])
 })
 
 test('toggling one switch leaves every other byte alone', () => {
@@ -274,6 +311,57 @@ test('name hits outrank description hits', () => {
   const filtered = filterGroups(groups, { query: 'alpha', scope: 'all', status: 'all' })
   assert.equal(countRows(filtered), 2)
   assert.equal(filtered[0].skills[0].name, 'alpha')
+})
+
+test('the unfiltered view lists enabled skills first inside each group', () => {
+  const skill = (name, enabled, description = `${name} skill`) => ({
+    ...row({ name, description }),
+    globalModelInvocable: enabled,
+    globalUserInvocable: true,
+    override: 'default',
+    effectiveEnabled: enabled,
+    userOnly: !enabled,
+    fileWritable: true,
+    overrideWritable: true,
+    reason: null,
+  })
+  const source = [
+    skill('zeta', false),
+    skill('alpha', false),
+    skill('gamma', true),
+    skill('beta', true),
+  ]
+  const groups = [
+    {
+      source: 'global-dsh',
+      category: 'global',
+      rank: 400,
+      root: '/s',
+      label: { zh: 'g', en: 'g' },
+      skills: source,
+    },
+  ]
+  const filtered = filterGroups(groups, { query: '', scope: 'all', status: 'all' })
+  // Enabled rows float to the top, disabled rows sink to the bottom, and each
+  // half keeps the original alphabetical order.
+  assert.deepEqual(filtered[0].skills.map((entry) => entry.name), ['beta', 'gamma', 'alpha', 'zeta'])
+  // Display sorting must not reorder the underlying groups.
+  assert.deepEqual(groups[0].skills.map((entry) => entry.name), ['zeta', 'alpha', 'gamma', 'beta'])
+  // With an explicit status filter the status ordering is not applied again.
+  const enabledOnly = filterGroups(groups, { query: '', scope: 'all', status: 'enabled' })
+  assert.deepEqual(enabledOnly[0].skills.map((entry) => entry.name), ['beta', 'gamma'])
+  const disabledOnly = filterGroups(groups, { query: '', scope: 'all', status: 'disabled' })
+  assert.deepEqual(disabledOnly[0].skills.map((entry) => entry.name), ['alpha', 'zeta'])
+  // A search still keeps enabled hits above disabled hits in the "all" view;
+  // relevance order applies inside each status half.
+  const searchGroups = [
+    {
+      ...groups[0],
+      skills: [skill('alpha', false), skill('other', true, 'mentions alpha')],
+    },
+  ]
+  const matched = filterGroups(searchGroups, { query: 'alpha', scope: 'all', status: 'all' })
+  assert.deepEqual(matched[0].skills.map((entry) => entry.name), ['other', 'alpha'])
 })
 
 test('placeholder substitution', () => {
@@ -925,6 +1013,116 @@ test('the settings route reads and writes preferences', async () => {
   const refused = await call('POST', { retention: { days: 0 } })
   assert.equal(refused.status, 400)
   assert.ok(String(refused.body.error).includes('retention.days'))
+})
+
+test('the read route returns every front-matter key as an ordered key/value list', async () => {
+  const { mkdtemp, writeFile } = await import('node:fs/promises')
+  const os = await import('node:os')
+  const { createRoutes } = await import('../src/host/routes/index.js')
+  const { ROUTES } = await import('../src/shared/constants.js')
+  const { Readable } = await import('node:stream')
+
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsm-read-'))
+  const file = path.join(dir, 'SKILL.md')
+  await writeFile(
+    file,
+    [
+      '---',
+      'name: alpha',
+      'description: Alpha skill',
+      'x-vendor: keep me',
+      'metadata:',
+      '  owner: team',
+      '  version: 2',
+      '---',
+      '',
+      '# Body',
+      '',
+    ].join('\n'),
+    'utf8',
+  )
+  const skill = {
+    name: 'alpha',
+    path: file,
+    description: 'Alpha skill',
+    whenToUse: null,
+    fileWritable: true,
+    overrideWritable: true,
+  }
+  const routes = createRoutes({
+    catalog: { find: async () => skill },
+    store: {},
+    storeReady: Promise.resolve(),
+    settingsStore: {},
+    settingsReady: Promise.resolve(),
+    lifecycle: {},
+    cleanup: {},
+    dshHome: '/nonexistent-dsh',
+    agentsHome: '/nonexistent-agents',
+    defaultWorkspace: () => '/work/app',
+    invalidate: () => {},
+    warn: () => {},
+  })
+  const route = routes.find((entry) => entry.path === ROUTES.read)
+  assert.ok(route, 'the read route is registered')
+
+  const url = `${ROUTES.read}?name=alpha&path=${encodeURIComponent(file)}`
+  const request = Object.assign(Readable.from([]), {
+    method: 'GET',
+    url,
+    headers: { host: '127.0.0.1:9617' },
+    socket: { remoteAddress: '127.0.0.1' },
+  })
+  const response = {
+    status: 0,
+    payload: '',
+    writeHead(status) {
+      this.status = status
+    },
+    end(text) {
+      this.payload = text ?? ''
+    },
+  }
+  await route.handler(request, response)
+  assert.equal(response.status, 200)
+  const body = JSON.parse(response.payload)
+  // The parser keeps the blank line that follows the closing fence.
+  assert.equal(body.content, '\n# Body\n')
+  assert.deepEqual(body.frontmatter, [
+    { key: 'name', value: 'alpha' },
+    { key: 'description', value: 'Alpha skill' },
+    { key: 'x-vendor', value: 'keep me' },
+    { key: 'metadata', value: 'owner: team\nversion: 2' },
+  ])
+
+  // /read parses the file on every call: a header edit is visible immediately.
+  await writeFile(
+    file,
+    ['---', 'name: alpha', 'x-added: later', '---', '', '# Body', ''].join('\n'),
+    'utf8',
+  )
+  const secondRequest = Object.assign(Readable.from([]), {
+    method: 'GET',
+    url,
+    headers: { host: '127.0.0.1:9617' },
+    socket: { remoteAddress: '127.0.0.1' },
+  })
+  const secondResponse = {
+    status: 0,
+    payload: '',
+    writeHead(status) {
+      this.status = status
+    },
+    end(text) {
+      this.payload = text ?? ''
+    },
+  }
+  await route.handler(secondRequest, secondResponse)
+  assert.equal(secondResponse.status, 200)
+  assert.deepEqual(JSON.parse(secondResponse.payload).frontmatter, [
+    { key: 'name', value: 'alpha' },
+    { key: 'x-added', value: 'later' },
+  ])
 })
 
 test('userOnly follows the effective layer, not the frontmatter alone', async () => {

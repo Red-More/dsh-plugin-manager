@@ -1,7 +1,7 @@
 {
-  "name": "dsh-plugin-manager",
-  "version": "0.8.0",
-  "description": "Skill, agent, rule and MCP manager for DeepSeek Harness: browse every skill by source, install from GitHub, a local folder, or a ZIP archive, override skill enablement per workspace, manage preset subagents and project rules, and manage custom MCP servers through the official Connectors service with JSON/form editing and two-way live sync.",
+  "name": "dsh-agent-config-manager",
+  "version": "0.9.0",
+  "description": "Agent configuration manager for DeepSeek Harness: browse, install, preview and edit skills; manage preset subagents and rules; edit MCP servers through the official Connectors service; override enablement per workspace.",
   "type": "module",
   "license": "MIT",
   "author": "Red-More",
@@ -17,6 +17,7 @@
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
+    "dsh-bundle",
     "skills",
     "skill-manager",
     "mcp",
@@ -24,8 +25,12 @@
     "cordis",
     "agents",
     "subagents",
-    "agent-manager"
+    "agent-manager",
+    "rules"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
     "dsh": "^0.4.0-rc.1"
@@ -45,6 +50,7 @@
     "README.md",
     "README.en.md",
     "CHANGELOG.md",
+    "screenshots.json",
     "locale/*.json",
     "icon.svg"
   ],

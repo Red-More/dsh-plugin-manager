@@ -23,6 +23,7 @@ import { SkillGroupSection, rowKey } from './components/skill-group.js'
 import { applyCommand, writesOf, type RowCommand } from './components/split-button.js'
 import { TabPlaceholder, TopNav } from './components/top-nav.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
+import { dismissesDrawer, elementOf } from './drawer-dismiss.js'
 import { loadViewState, normalizeInitialScope, saveViewState, type ViewState } from './view-state.js'
 import { consumePanelTab, subscribePanelTab } from './panel-nav.js'
 import { nextSelection } from './workspace-sync.js'
@@ -537,6 +538,25 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
     return () => document.removeEventListener('keydown', onKey)
   }, [previewKey, previewMode])
 
+  /**
+   * Close the side drawer on a pointer-down outside it.
+   *
+   * The listener is only armed for the side mode: modal and full views already
+   * have their own escape paths. `dismissesDrawer` keeps presses inside the
+   * panel, on another skill card (a content switch that must keep the drawer
+   * open), and inside a dialog from taking the drawer down. Capture phase makes
+   * the rule independent of React's synthetic bubbling.
+   */
+  useEffect(() => {
+    if (previewKey === null || previewMode !== 'side' || typeof document === 'undefined') return undefined
+    const onPointerDown = (event: PointerEvent): void => {
+      if (!dismissesDrawer(elementOf(event.target))) return
+      setPreviewKey(null)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [previewKey, previewMode])
+
   const toggleGroup = useCallback((source: string): void => {
     setCollapsed((current) => ({ ...current, [source]: current[source] !== true }))
   }, [])
@@ -705,8 +725,11 @@ export function SkillManagerPanel(props: SkillManagerPanelProps): ReactNode {
 
         {previewSkill === undefined ? null : (
           <>
-            {/* A modal floats, so it needs something behind it to say so: the
-                backdrop only covers the workspace, never the shell's header. */}
+            {/* Only the modal floats a scrim. The side drawer sits beside the
+                list without dimming it, so opening and closing the preview
+                keeps the same page background; its shadow and edge carry the
+                separation instead. The backdrop covers only the workspace,
+                never the shell's header. */}
             {previewMode === 'modal' ? (
               <div
                 className="dsm-detailScrim"

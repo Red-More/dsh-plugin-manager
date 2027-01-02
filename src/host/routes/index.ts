@@ -37,7 +37,7 @@ import {
   type InstallDefault,
   type Settings,
 } from '../../shared/settings.js'
-import { parseFrontmatter, serializeFrontmatter, withModelInvocation } from '../frontmatter/index.js'
+import { frontmatterFields, parseFrontmatter, serializeFrontmatter, withModelInvocation } from '../frontmatter/index.js'
 import {
   type PreparedBundle,
   destinationRoot,
@@ -271,6 +271,7 @@ export function createRoutes(deps: RouteDeps): Route[] {
       description: skill.description,
       whenToUse: skill.whenToUse,
       content: parsed.body,
+      frontmatter: frontmatterFields(parsed.data),
       fileWritable: skill.fileWritable,
       overrideWritable: skill.overrideWritable,
     }

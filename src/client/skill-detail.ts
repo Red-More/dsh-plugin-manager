@@ -20,16 +20,17 @@
  * @module dsh-plugin-manager/client/skill-detail
  */
 
-import type { SkillCategory, SkillRow } from '../shared/types.js'
+import type { FrontmatterField, SkillCategory, SkillRow } from '../shared/types.js'
 import type { MessageKey } from './i18n.js'
 import type { Translate } from './hooks.js'
 
-/** The three sections the preview offers. */
-export type DetailTab = 'description' | 'model' | 'extension'
+/** The four sections the preview offers. */
+export type DetailTab = 'description' | 'metadata' | 'model' | 'extension'
 
-/** The three sections in display order. */
+/** The four sections in display order. */
 export const DETAIL_TABS: readonly { readonly id: DetailTab; readonly labelKey: MessageKey }[] = [
   { id: 'description', labelKey: 'detail.tab.description' },
+  { id: 'metadata', labelKey: 'detail.tab.metadata' },
   { id: 'model', labelKey: 'detail.tab.model' },
   { id: 'extension', labelKey: 'detail.tab.extension' },
 ]
@@ -80,6 +81,78 @@ export interface SkillDetailModel {
 
 /** The placeholder every field the harness does not model yet shows. */
 export const PLACEHOLDER = '—'
+
+/** Values longer than this start collapsed in the metadata section. */
+export const META_COLLAPSE_CHARS = 96
+
+/** Max explicit lines before a metadata value starts collapsed. */
+export const META_COLLAPSE_LINES = 3
+
+/** One front-matter row as the metadata section renders it. */
+export interface SkillMetaRow {
+  /** The raw YAML key, never translated. */
+  readonly key: string
+  /** The value text, with nested blocks already flattened to lines. */
+  readonly value: string
+  /** Whether the value starts clamped behind an expand control. */
+  readonly collapsible: boolean
+}
+
+/**
+ * Turn the host's front-matter fields into rows for the metadata section.
+ *
+ * Every field the host sent is kept in order and unknown keys pass through
+ * verbatim. Fields the file does not declare never appear: the host sends one
+ * entry per present key, so the section has no placeholder rows to fill.
+ *
+ * @param fields - the host's ordered key/value list, or undefined before load.
+ * @returns the rows to render.
+ */
+export function metaRowsOf(fields: readonly FrontmatterField[] | undefined): readonly SkillMetaRow[] {
+  if (fields === undefined) return []
+  return fields.map((field) => ({
+    key: field.key,
+    value: field.value,
+    collapsible:
+      field.value.length > META_COLLAPSE_CHARS || field.value.split('\n').length > META_COLLAPSE_LINES,
+  }))
+}
+
+/** The canonical fields a read payload carries even when it has no frontmatter list. */
+export interface FrontmatterFallback {
+  readonly name?: string | undefined
+  readonly description?: string | undefined
+  readonly whenToUse?: string | null | undefined
+}
+
+/**
+ * Keep the metadata tab consistent with the description tab.
+ *
+ * The host usually returns the parsed YAML keys, but an older host may omit the
+ * list entirely and a provider-backed row may have a description that did not
+ * come from the file header. Those known fields are appended only when the
+ * parsed list does not already declare them: the metadata tab can therefore
+ * never claim "no fields" while the description tab shows a description.
+ *
+ * @param fields - the host's parsed front-matter fields, when it sent any.
+ * @param fallbacks - canonical fields from the read payload.
+ * @returns the merged fields, preserving the host order and unknown keys.
+ */
+export function withFrontmatterFallbacks(
+  fields: readonly FrontmatterField[] | undefined,
+  fallbacks: FrontmatterFallback,
+): readonly FrontmatterField[] {
+  const merged: FrontmatterField[] = Array.isArray(fields) ? [...fields] : []
+  const has = (key: string): boolean => merged.some((field) => field.key === key)
+  const append = (key: string, value: string | null | undefined): void => {
+    if (value === undefined || value === null || value === '' || has(key)) return
+    merged.push({ key, value })
+  }
+  append('name', fallbacks.name)
+  append('description', fallbacks.description)
+  append('whenToUse', fallbacks.whenToUse)
+  return merged
+}
 
 /** The copy key naming one source category. */
 function categoryKey(category: SkillCategory): MessageKey {
@@ -211,6 +284,7 @@ export function rowsOf(
   tt: Translate,
   tab: DetailTab,
 ): readonly SkillDetailRow[] {
+  if (tab === 'metadata') return []
   if (tab === 'model') {
     // Neither binding exists in this version: a skill is called by whichever
     // model the session chose. The rows stay so the section has its final shape.

@@ -1,9 +1,9 @@
 {
   "meta": {
-    "title": "Skill and agent manager",
-    "description": "Browse every harness skill by source, install from GitHub, a local folder or a ZIP archive, manage custom MCP servers, and manage preset subagents whose prompts are injected only on delegation."
+    "title": "Agent config manager",
+    "description": "Manage DeepSeek Harness skills, preset subagents, rules and MCP servers in one panel: browse, install, preview and edit skills by source; manage subagent cards and rules; edit MCP servers through the official Connectors service; override enablement per workspace."
   },
   "entry": {
-    "label": "Skill manager"
+    "label": "Agent config"
   }
 }

@@ -1,58 +1,132 @@
 [中文](README.md) | English
 
-# Skill manager for DeepSeek Harness
+# Agent config manager for DeepSeek Harness
 
-One place to see every skill the harness can load, install new ones, manage
-subagents and rules, and manage custom MCP servers through the official
-Connectors service; the workspace picker applies only to skills, subagents and
-rules.
+One panel for the configuration that shapes a DeepSeek Harness agent: **skills**,
+**preset subagents**, **rules** and **MCP servers**. The workspace picker applies
+to skills, subagents and rules; MCP servers are profile-wide and are read and
+written through the official Connectors service.
 
 DeepSeek Harness discovers skills from several places at once — the project you
 are in, your home directory, the harness itself, and any plugin that ships its
 own. This plugin puts all of that in one panel, and lets a single workspace
 disagree with the global configuration without touching anyone else's.
 
-![The skills panel](docs/screenshot.png)
+## What you get
+
+| Module | What it does |
+| --- | --- |
+| **Skills** | Lists every skill by source; installs from GitHub, a local folder or a ZIP archive; overrides enablement per workspace; opens a side preview with the rendered and editable `SKILL.md` body. |
+| **Subagents** | Manages preset subagent cards. The main model sees only each card's name, description, when-to-use and recommended model; the body is injected into the subagent's session only when delegated through `delegate_agent`. |
+| **Rules** | Manages global and directory-level rules with three activation modes (always, model-decided, manual). Rules are injected as a `<system-reminder>` frame, with the `rules_load` tool and `@rule:<name>` mentions. |
+| **MCP** | Reads, edits, enables, disables, tests and restarts custom MCP servers through the official Connectors and MCP manager services, with JSON (default) and form views in live sync with the official Connectors page. |
+| **Module settings** | Settings → Module management lets you turn off the skills, subagents, rules or MCP entry of this plugin independently. |
+
+> This plugin does not manage plugins (bundles) themselves. Install, enable and
+> remove plugins with the built-in plugin manager of DSH; this plugin manages the
+> skills, subagents, rules and MCP servers an agent uses.
+
+### Screenshots
+
+![Skills tab](docs/screenshot.png)
 
 > The skills tab: every skill by source, installs from GitHub / a local folder / a ZIP archive, and per-workspace enablement overrides.
 
-![The MCP panel](docs/screenshot-mcp.png)
+![Subagents tab](docs/screenshot-agents.png)
+
+> The subagents tab: preset subagent cards with source and state filters, enablement controls, preview and editing.
+
+![Rules tab](docs/screenshot-rules.png)
+
+> The rules tab: global and directory-level rules grouped by their directory layer, with search, source/state/activation filters and two-layer enablement.
+
+![MCP tab](docs/screenshot-mcp.png)
 
 > The MCP tab: custom MCP servers through the official Connectors and MCP manager services, with JSON as the default view, a form view, and two-way live sync with the official Connectors page.
 
-**Double-click any skill card** to open the side preview: the same workspace
-keeps the list on the left and shows that skill's detail on the right — two tags
-for its source and enablement state, three sections (description, model,
-extension bundle), and the rendered body.
-
-![The skill preview](docs/skill-preview.png)
-
-![The view-mode popover](docs/skill-preview-menu.png)
-
 ## Install
 
-The plugin is a DSH bundle, so it is installed into your profile rather than
-copied by hand. Point the plugin manager at this repository, or install it from
-a local checkout:
+The plugin is a DSH bundle installed into a DSH profile rather than copied by
+hand.
 
-```
-plugin_manager install_bundle <path-to-this-repo>
+Install from GitHub (the built artifacts `dist/host/index.js` and `client.js` are
+committed, so no build step is needed):
+
+```bash
+dsh plugin --profile web add github:Red-More/dsh-plugin-manager
 ```
 
-The built artifacts (`dist/host/index.js` and `client.js`) are committed, so
-installing from a git URL does not require a build step. It requires DeepSeek
-Harness 0.4.0-rc.1 or a later compatible 0.4.x release
-(`engines.dsh: ^0.4.0-rc.1`). Reload the profile after installing; the
-**技能管理** row appears in the sidebar.
+Install from a local checkout:
+
+```bash
+dsh plugin --profile web add /absolute/path/to/dsh-plugin-manager
+```
+
+Install from npm (available once the package `dsh-agent-config-manager` is
+published):
+
+```bash
+dsh plugin --profile web add dsh-agent-config-manager
+```
+
+It requires DeepSeek Harness 0.4.0-rc.1 or a later compatible 0.4.x release
+(`engines.dsh: ^0.4.0-rc.1`). Reload the profile (or restart DSH) after
+installing; the **Agent config** row appears in the sidebar, and Settings →
+Plugins shows the plugin as **Agent config manager**.
+
+> Naming: the repository keeps the name `dsh-plugin-manager`, while the npm
+> package is `dsh-agent-config-manager`. The npm name `dsh-plugin-manager` is
+> already taken by another project, so this package uses a new name; both point
+> to this repository. The plugin's internal state directory
+> (`~/.dsh/dsh-plugin-manager/`) and API prefix stay unchanged, so existing
+> configuration needs no migration.
+
+## Quick start
+
+1. Open **Agent config** in the sidebar and switch between the 拓展 / MCP / 技能 /
+   智能体 / 规则 tabs at the top.
+2. **Install a skill**: on the Skills tab choose Upload, then paste a GitHub URL,
+   pick a local folder or choose a ZIP archive. The dialog detects every skill in
+   the source; tick the ones to install, choose where they go (global or the
+   current workspace's `.dsh/skills` or `.agents/skills`) and whether to copy or
+   link them. Existing skills with the same name are skipped, never overwritten.
+3. **Control a skill per workspace**: the main button on a card acts on the global
+   layer, and the dropdown next to it offers the current-workspace override.
+   Overrides live in `~/.dsh/dsh-plugin-manager/overrides.json` and never rewrite
+   another workspace or the skill file.
+4. **Preview and edit a skill**: click a card (not its buttons) to open the side
+   preview with the rendered body. A writable `SKILL.md` can be edited and saved
+   from the pencil button; the preview offers side, dialog and full-screen view
+   modes.
+5. **Manage subagents**: create cards (Markdown with front matter) on the Agents
+   tab. The main model only sees each card's name, description, when-to-use and
+   recommended model in its catalog; when needed it calls `delegate_agent`, and
+   the plugin injects the card body as the subagent's first instruction in its own
+   session.
+6. **Manage rules**: create or edit global rules (`~/.dsh/rules/*.md`) and
+   directory-level rules (`.dsh/rules/**/*.md`, `RULES.md`, `.dshrules`) on the
+   Rules tab. Type `@` in the composer and pick `@rule:<name>` to bring a rule
+   into context; the model can also load model-decided rules on demand with
+   `rules_load`.
+7. **Manage MCP servers**: edit custom servers on the MCP tab in JSON (default) or
+   with the form. Save, enable, disable and delete go through the official
+   Connectors service and stay in live sync with the official Connectors page.
+   This needs the official Connectors and MCP manager enabled in the current
+   profile; when they are unavailable the tab shows an unavailable notice.
+8. **Module switches**: Settings → Module management turns the skills, subagents,
+   rules or MCP entry of this plugin off independently. Turning a module off does
+   not delete skills, cards, rule files or MCP configuration.
 
 ## What it does
 
-The **Skill manager** row sits in the sidebar. Selecting it opens a page in the
+The **Agent config** row sits in the sidebar. Selecting it opens a page in the
 center column:
 
 - **Tabs across the top** separate 拓展 (extensions), MCP, 技能 (skills),
   智能体 (agents) and 规则 (rules). 技能, MCP, 智能体 and 规则 are
-  implemented; 拓展 is a placeholder that says so instead of doing nothing.
+  implemented; 拓展 is a placeholder that says so instead of doing nothing. This
+  plugin does not manage plugins (bundles) themselves; use the built-in plugin
+  manager of DSH for installing, enabling and removing plugins.
 - **A workspace picker** on the right scopes the page to exactly one workspace.
   There is no "all workspaces" entry: an override belongs to one workspace, and
   a scope that nothing is stored against would silently show another
@@ -79,14 +153,17 @@ query, and restoring it would hide rows for no visible reason.
 If the remembered source filter is 工作区 while the current workspace has no
 workspace-scoped skills (for example a view left over from an older version),
 the first payload load normalizes it back to 全部 so an empty filter cannot hide
-the global catalog; the MCP and Agents tabs apply the same rule.
+the global catalog; the MCP, Agents and Rules tabs apply the same rule.
 
 ## The skill preview
 
-**Double-click a card** — its blank surface, its name or its description; the
+**Click a card** — its blank surface, its name or its description; the
 controls on it do not count — and the panel keeps the list on the left while the
-right of the same workspace shows that skill. It never covers the shell's global
+right of the same workspace shows that skill. Cards and preview titles use the
+official DSH whale mark. It never covers the shell's global
 header, so navigation stays visible and clickable.
+
+![Skill side preview](docs/skill-preview.png)
 
 Two controls sit at the preview's top left: **back** (close the preview) and
 **switch view**, which opens a popover below the button with three mutually
@@ -98,11 +175,18 @@ exclusive choices, the current one ticked:
 | **Dialog** | Floats over the workspace with the background dimmed; Escape or the backdrop closes it |
 | **Full screen** | Takes the whole workspace and hides the list |
 
+![Switch view menu](docs/skill-preview-menu.png)
+
 **The layering is a setting, not a per-panel toggle**: Settings → “Skill preview”
 offers **Squeeze** (the default: the preview and the list share the width, and
 the list stays usable) and **Cover** (the preview floats over the list, which
 keeps its full width). The preference is stored in `settings.json` and survives
 a plugin reload.
+
+The side preview never dims the list: the list keeps the same page surface whether
+the preview is open or closed. A hairline edge, a soft leftward shadow and the
+slightly raised drawer surface carry the hierarchy; only the dialog dims the
+workspace behind its backdrop.
 
 The preview always sits inside the workspace, so none of the four combinations
 (side, dialog, full screen, cover) can cover the shell's global header: it has no
@@ -128,11 +212,18 @@ Three sections:
 Below the properties is the **body**: the skill file's Markdown, rendered
 (headings, lists, task lists, tables, quotes, fenced and inline code, links). It
 uses host theme tokens only, so light and dark both work without a per-theme
-rule. **Edit** is enabled by the body's own writability: a provider-backed skill,
-a link, and a leftover record whose file is gone each report their own reason
-instead of offering a button that would fail. Saving writes the body back to
+rule. The body has no separate "body" label: a leading H1 (such as
+`# Generate Taro MiniApp`) is the section title, and the edit entry is a pencil
+icon button on that title row with a hover fill and tooltip (or a compact
+right-aligned row when the body starts without an H1). **Edit** is enabled by
+the body's own writability: a provider-backed skill, a link, and a leftover
+record whose file is gone each report their own reason instead of offering a
+button that would fail. Saving writes the body back to
 `SKILL.md` and keeps the description and when-to-use the file already had; the
-preview then shows the new text without a second read.
+preview then shows the new text without a second read. In edit mode the
+description and metadata fields keep scrolling normally, the editor opens to
+about `62vh`, and entering, cancelling or saving keeps the current scroll
+offset; only the top controls and title row stay pinned.
 
 Raw HTML in a body always appears as text (it is never parsed into elements), and
 a link is only followed for `http:`, `https:`, `mailto:` and in-page `#anchors`;
@@ -458,16 +549,42 @@ Two build-time guarantees are worth knowing about:
 `scripts/preview/build-preview.mjs` renders the real components to a static page
 for visual checks — the preview is generated from the shipped components, so it
 cannot drift from what users see.
-`docs/screenshot.png` is that page captured with Playwright.
+`docs/screenshot*.png` and `docs/skill-preview*.png` are captured with Playwright
+from the preview pages.
 `scripts/preview/build-mcp-preview.mjs` renders the MCP tab the same way, with
 a ready-snapshot stub controller feeding the real components; both previews
 share the stylesheet, so a visual divergence is immediately visible.
 
 `scripts/preview/build-harness.mjs` does the same for the interactive half: it
 bundles the real page with a stubbed `fetch` into `.preview/harness.html`, which
-a browser can drive through the actual path (load, double-click a card, read the
+a browser can drive through the actual path (load, click a card, read the
 body, switch tabs, edit and save). A server render proves structure, never
 effects, so this is what checks the interaction.
+
+## Releasing
+
+Publishing to npm needs two things first:
+
+1. A first publish by an npm account that owns the name
+   `dsh-agent-config-manager` (the first publish needs a token with publish
+   rights, or the package must be created on the npm website first).
+2. Add the GitHub repository `Red-More/dsh-plugin-manager` and the workflow
+   `publish.yml` (empty environment) under the package's Settings → Trusted
+   publishing; after that, tag pushes publish with OIDC and no stored token.
+
+Steps:
+
+```bash
+npm run verify
+npm pack --dry-run          # inspect the tarball: dist, client.js, cordis.patch.yml, locale, icon, README, LICENSE
+npm version minor           # bump the version and create a v* tag
+git push --follow-tags
+```
+
+On a `v*` tag push, `publish.yml` runs the typecheck, build and tests again and
+publishes with `npm publish --provenance --access public`. The `repository`,
+`homepage` and `bugs` fields in `package.json` all point at this repository, so
+the npm package page links back to GitHub.
 
 ## Design notes
 
@@ -550,8 +667,8 @@ the card file; use "copy to my directory" when the link must be preserved.
 
 ## Limitations
 
-- 技能, MCP, 智能体 and 规则 tabs are functional; 拓展 is a visible entry slot
-  with no behavior yet.
+- The Skills, MCP, Agents and Rules tabs are functional; the Extensions (拓展)
+  tab is a visible entry slot with no behavior yet.
 - The preview's **Model** and **Extension** sections show an em dash placeholder:
   a skill is not bound to a model and no third-party bundle can ship skills yet.
   The sections keep their final shape so binding one later is a data change.
@@ -600,8 +717,8 @@ the card file; use "copy to my directory" when the link must be preserved.
   offered session-only directories, which is how two workspaces on the left became
   three in the picker).
 - The panel **does not poll**. Every "read the truth" entry point triggers a full
-  refresh: opening or re-entering the skill manager, switching pages inside the
-  panel (拓展 / MCP / 技能 / 智能体), switching the source filter (全部 / 全局 /
+  refresh: opening or re-entering the agent config panel, switching pages inside the
+  panel (拓展 / MCP / 技能 / 智能体 / 规则), switching the source filter (全部 / 全局 /
   工作区 / 拓展 / 内置), changing the workspace, pressing refresh, and any
   mutation's read-back. If the selected workspace no longer exists, that read
   switches to one that does. The scroll offset resets only on a workspace change;

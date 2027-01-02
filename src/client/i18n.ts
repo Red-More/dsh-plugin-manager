@@ -598,6 +598,7 @@ export type MessageKey =
   | 'detail.openHint'
   | 'detail.tabsLabel'
   | 'detail.tab.description'
+  | 'detail.tab.metadata'
   | 'detail.tab.model'
   | 'detail.tab.extension'
   | 'detail.row.description'
@@ -624,6 +625,12 @@ export type MessageKey =
   | 'detail.invocation.none'
   | 'detail.modelHint'
   | 'detail.extensionHint'
+  | 'detail.meta.title'
+  | 'detail.meta.empty'
+  | 'detail.meta.loading'
+  | 'detail.meta.unavailable'
+  | 'detail.meta.expand'
+  | 'detail.meta.collapse'
   | 'detail.body'
   | 'detail.edit'
   | 'detail.editHint'
@@ -751,8 +758,8 @@ export type Dictionary = { readonly [K in MessageKey]: string }
 
 /** Chinese copy. */
 export const zh: Dictionary = {
-  'entry.label': '技能管理',
-  title: 'Skills',
+  'entry.label': '智能体配置',
+  title: '技能',
   'stats.line': '技能总数 {total} · 已启用 {enabled} · 已禁用 {disabled}',
   refresh: '刷新',
   refreshing: '刷新中',
@@ -825,7 +832,7 @@ export const zh: Dictionary = {
   'settings.cleanup.done': '已清理 {count} 条记录。',
   'settings.timing': '配置何时生效',
   'settings.timing.live': '在这里切换启用状态会立即写入，面板随即读到新状态，新的对话从一开始就使用它。已经存在的对话不会中途改变：需要等该 agent 结束，或你打断并重新输入指令，才会使用新配置；DSH 重启后同样生效。',
-  'settings.timing.file': '如果技能文件是在面板之外被修改或删除的，点刷新、切换页面或重新进入技能管理即可重新扫描；扫描结果不依赖旧缓存。',
+  'settings.timing.file': '如果技能文件是在面板之外被修改或删除的，点刷新、切换页面或重新进入智能体配置即可重新扫描；扫描结果不依赖旧缓存。',
 
   'settings.install': '导入默认值',
   'settings.installHint': '上传技能时对话框会按这里选的目录和方式预填；也可以在对话框里单次改动。',
@@ -1245,6 +1252,7 @@ export const zh: Dictionary = {
   'detail.openHint': '单击打开预览',
   'detail.tabsLabel': '预览分区',
   'detail.tab.description': '描述',
+  'detail.tab.metadata': '元数据',
   'detail.tab.model': '所属模型',
   'detail.tab.extension': '所属拓展包',
   'detail.row.description': '描述',
@@ -1271,6 +1279,12 @@ export const zh: Dictionary = {
   'detail.invocation.none': '模型与 /技能名 都不可用',
   'detail.modelHint': '当前版本尚未按技能绑定模型，全部技能都由会话选择的模型调用。',
   'detail.extensionHint': '当前版本尚未支持第三方插件包自带技能，绑定拓展包后此处会显示包名与版本。',
+  'detail.meta.title': '元数据（front-matter）',
+  'detail.meta.empty': '该 Skill 文件的 YAML 头部没有声明任何字段。',
+  'detail.meta.loading': '正在读取元信息…',
+  'detail.meta.unavailable': '无法读取该文件的 front-matter 元信息。',
+  'detail.meta.expand': '展开全部',
+  'detail.meta.collapse': '收起',
   'detail.body': '正文',
   'detail.edit': '编辑',
   'detail.editHint': '编辑这条技能的正文并保存到 SKILL.md',
@@ -1491,7 +1505,7 @@ export const zh: Dictionary = {
 
 /** English copy. */
 export const en: Dictionary = {
-  'entry.label': 'Skill manager',
+  'entry.label': 'Agent config',
   title: 'Skills',
   'stats.line': '{total} skills · {enabled} enabled · {disabled} disabled',
   refresh: 'Refresh',
@@ -1565,7 +1579,7 @@ export const en: Dictionary = {
   'settings.cleanup.done': 'Removed {count} records.',
   'settings.timing': 'When changes take effect',
   'settings.timing.live': 'A toggle here is written immediately and the panel sees it at once; new conversations start from it. An existing conversation does not change mid-flight: the new configuration applies once that agent finishes, or when you interrupt and send a new instruction; a harness restart also applies it.',
-  'settings.timing.file': 'If a skill file was changed or deleted outside this panel, press refresh, switch page, or re-enter the skill manager to rescan; the result never comes from a stale cache.',
+  'settings.timing.file': 'If a skill file was changed or deleted outside this panel, press refresh, switch page, or re-enter the agent config panel to rescan; the result never comes from a stale cache.',
 
   'settings.install': 'Install defaults',
   'settings.installHint': 'The upload dialog prefills these; each upload can still change them for that one install.',
@@ -1985,6 +1999,7 @@ export const en: Dictionary = {
   'detail.openHint': 'Click to preview',
   'detail.tabsLabel': 'Preview sections',
   'detail.tab.description': 'Description',
+  'detail.tab.metadata': 'Metadata',
   'detail.tab.model': 'Model',
   'detail.tab.extension': 'Extension',
   'detail.row.description': 'Description',
@@ -2011,6 +2026,12 @@ export const en: Dictionary = {
   'detail.invocation.none': 'Neither the model nor /name can use it',
   'detail.modelHint': 'This version does not bind a skill to a model yet: every skill is invoked by the model the session chose.',
   'detail.extensionHint': 'Third-party plugin bundles cannot ship skills yet. Once one can, this tab names the bundle and its version.',
+  'detail.meta.title': 'Metadata (front-matter)',
+  'detail.meta.empty': 'This skill file\u2019s YAML header declares no fields.',
+  'detail.meta.loading': 'Reading metadata\u2026',
+  'detail.meta.unavailable': 'This file\u2019s front-matter metadata cannot be read.',
+  'detail.meta.expand': 'Show all',
+  'detail.meta.collapse': 'Collapse',
   'detail.body': 'Body',
   'detail.edit': 'Edit',
   'detail.editHint': 'Edit this skill body and save it to SKILL.md',
