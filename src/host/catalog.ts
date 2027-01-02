@@ -183,6 +183,10 @@ export function createCatalog(deps: CatalogDeps): Catalog {
     const present = new Set<string>()
     for (const bucket of grouped.values()) for (const skill of bucket) present.add(skill.name)
     for (const record of paused ? [] : deps.store.recordsFor(scope)) {
+      // The shared store also holds `agent:`, `rule:` and `mcp:` records. None
+      // of them is a skill, and rebuilding one here would show a dead skill row
+      // (and with an invalid name) for a working module override.
+      if (record.name.includes(':')) continue
       if (present.has(record.name)) continue
       const skillPath = typeof record.path === 'string' ? record.path : null
       // A provider-backed record has no file to check; it stays a normal

@@ -17,13 +17,18 @@
  */
 
 import type {
+  McpEnforcementStatus,
   McpCustomServerView,
   McpCustomServersList,
   McpManagedServerView,
+  McpOverridesPayload,
   McpProbeResult,
+  McpPruneOverridesResult,
   McpProbeState,
+  McpServerVisibilityState,
   McpServerDraft,
 } from '../shared/mcp-types.js'
+import type { OverrideValue, RestorableInfo } from '../shared/types.js'
 
 /** The shape of an official Remote result. */
 export type McpRemoteResult<T> =
@@ -60,6 +65,23 @@ export interface McpSyncState {
   readonly managerAttached: boolean
   /** The last list stream error. */
   readonly streamError: string | undefined
+  /** The workspace the MCP layer is currently scoped to; empty before the picker settles. */
+  readonly workspace: string
+  /** The `mcp:<serverName>` overrides of that workspace. */
+  readonly overrides: Readonly<Record<string, 'enabled' | 'disabled'>>
+  /** Host-computed logical global state, mount need and visible workspaces per server. */
+  readonly serverStates: Readonly<Record<string, McpServerVisibilityState>>
+  /** Overrides in this workspace for servers that no longer exist officially. */
+  readonly orphans: readonly string[]
+  readonly overridesStatus: 'idle' | 'loading' | 'ready' | 'error'
+  readonly overridesError: string | undefined
+  /** A retired configuration is waiting for a restore decision. */
+  readonly overridesPaused: boolean
+  readonly restorable: RestorableInfo | null
+  /** Whether the host can enforce the workspace layer in live sessions. */
+  readonly enforcement: McpEnforcementStatus
+  /** A workspace-override write is in flight. */
+  readonly overridesBusy: boolean
 }
 
 /** The `connectors` Remote methods this controller uses. */
@@ -75,6 +97,20 @@ export interface McpManagerFace {
   readonly probe: (name: string, signal: AbortSignal) => Promise<McpRemoteResult<McpProbeResult>>
   readonly restart: (name: string) => Promise<McpRemoteResult<void>>
   readonly watch: (signal: AbortSignal) => AsyncIterable<readonly McpManagedServerView[]>
+}
+
+/**
+ * The plugin's own routes for the MCP workspace layer.
+ *
+ * Kept separate from the official faces: the rows and their global switches
+ * still come from the official Remotes, while these calls only read and write
+ * the `mcp:<serverName>` records in the shared override store.
+ */
+export interface McpOverridesFace {
+  readonly list: (workspace: string) => Promise<McpOverridesPayload>
+  readonly set: (name: string, override: OverrideValue, workspace: string) => Promise<unknown>
+  readonly setGlobal: (name: string, enabled: boolean) => Promise<unknown>
+  readonly prune: (keep: readonly string[]) => Promise<McpPruneOverridesResult>
 }
 
 /** One item of a remote stream, matching the gateway's `RemoteStream`. */
@@ -119,6 +155,16 @@ export const EMPTY_MCP_SYNC_STATE: McpSyncState = {
   connectorsAttached: false,
   managerAttached: false,
   streamError: undefined,
+  workspace: '',
+  overrides: {},
+  serverStates: {},
+  orphans: [],
+  overridesStatus: 'idle',
+  overridesError: undefined,
+  overridesPaused: false,
+  restorable: null,
+  enforcement: { available: false, reason: 'not-loaded' },
+  overridesBusy: false,
 }
 
 function messageOf(error: unknown): string {
@@ -214,6 +260,8 @@ export class McpSyncController {
   private runtimeStream: McpRemoteStream<readonly McpManagedServerView[]> | undefined
   private connectorsEpoch = 0
   private runtimeEpoch = 0
+  private overridesEpoch = 0
+  private overridesFace: McpOverridesFace | undefined
   private wanted = false
   private disposed = false
   private readonly probing = new Map<string, AbortController>()
@@ -268,6 +316,207 @@ export class McpSyncController {
   }
 
   /**
+   * Bind this plugin's own workspace-override routes.
+   *
+   * The official Connectors Remotes never carry workspace state; the layer is
+   * read from and written through these host routes. Attaching after a list is
+   * already ready still prunes overrides for servers that vanished while the
+   * page was closed.
+   *
+   * @returns a disposer that unbinds only this attachment.
+   */
+  attachOverrides(face: McpOverridesFace): () => void {
+    if (this.disposed) return () => undefined
+    this.overridesFace = face
+    if (this.snapshot.workspace !== '') void this.loadOverrides()
+    return () => {
+      if (this.overridesFace !== face) return
+      this.overridesFace = undefined
+      this.overridesEpoch++
+      this.patch({
+        overrides: {},
+        serverStates: {},
+        orphans: [],
+        overridesStatus: 'idle',
+        overridesError: undefined,
+        overridesPaused: false,
+        restorable: null,
+        enforcement: { available: false, reason: 'not-loaded' },
+      })
+    }
+  }
+
+  /**
+   * Scope the workspace layer to the workspace the top picker is on.
+   *
+   * Switching workspace drops the previous workspace's overrides in the same
+   * commit and reads the new workspace's records asynchronously.
+   */
+  setWorkspace(workspace: string): void {
+    if (this.disposed) return
+    if (this.snapshot.workspace === workspace) {
+      if (workspace !== '' && (this.snapshot.overridesStatus === 'idle' || this.snapshot.overridesStatus === 'error')) {
+        void this.loadOverrides()
+      }
+      return
+    }
+    this.overridesEpoch++
+    this.patch({
+      workspace,
+      overrides: {},
+      overridesStatus: workspace === '' ? 'idle' : 'loading',
+      overridesError: undefined,
+      overridesPaused: false,
+      restorable: null,
+      orphans: [],
+    })
+    if (workspace !== '') void this.loadOverrides()
+  }
+
+  /** Re-read the current workspace's overrides on demand. */
+  async reloadOverrides(): Promise<void> {
+    return this.loadOverrides()
+  }
+
+  private async loadOverrides(): Promise<void> {
+    const workspace = this.snapshot.workspace
+    if (workspace === '' || this.disposed) return
+    const face = this.overridesFace
+    if (face === undefined) {
+      this.patch({ overridesStatus: 'error', overridesError: 'The workspace override service is unavailable.' })
+      return
+    }
+    const epoch = ++this.overridesEpoch
+    this.patch({ overridesStatus: 'loading', overridesError: undefined })
+    try {
+      const payload = await face.list(workspace)
+      if (this.disposed || epoch !== this.overridesEpoch || this.snapshot.workspace !== workspace) return
+      this.patch({
+        overridesStatus: 'ready',
+        overrides: { ...payload.overrides },
+        serverStates: { ...(payload.states ?? {}) },
+        orphans: [...(payload.orphans ?? [])],
+        overridesPaused: payload.paused === true,
+        restorable: payload.restorable ?? null,
+        enforcement: payload.enforcement ?? { available: false, reason: 'unsupported' },
+        overridesError: undefined,
+      })
+    } catch (error) {
+      if (this.disposed || epoch !== this.overridesEpoch || this.snapshot.workspace !== workspace) return
+      this.patch({ overridesStatus: 'error', overridesError: messageOf(error) })
+    }
+  }
+
+  /**
+   * Write or clear one `mcp:<serverName>` override for the current workspace.
+   *
+   * The server's global switch still goes through `setEnabled`; this call only
+   * changes the workspace layer. The snapshot is patched optimistically and
+   * then re-read so paused/enforcement state stays authoritative.
+   */
+  async setOverride(
+    name: string,
+    override: OverrideValue,
+    workspace: string = this.snapshot.workspace,
+  ): Promise<McpActionResult> {
+    const face = this.overridesFace
+    if (face === undefined || workspace === '') {
+      const result: McpActionResult = {
+        ok: false,
+        kind: 'unavailable',
+        message: 'Workspace overrides are unavailable for this workspace.',
+      }
+      this.patch({ failure: { kind: 'error', message: result.message } })
+      return result
+    }
+    this.patch({ overridesBusy: true, failure: undefined })
+    try {
+      await face.set(name, override, workspace)
+      if (!this.disposed && this.snapshot.workspace === workspace) {
+        const overrides = { ...this.snapshot.overrides }
+        if (override === 'default') delete overrides[name]
+        else overrides[name] = override
+        this.patch({ overrides })
+        void this.loadOverrides()
+      }
+      return { ok: true }
+    } catch (error) {
+      const message = messageOf(error)
+      if (!this.disposed) this.patch({ failure: { kind: 'refused', message } })
+      return { ok: false, kind: 'refused', message }
+    } finally {
+      if (!this.disposed) this.patch({ overridesBusy: false })
+    }
+  }
+
+  /**
+   * Set the logical global switch of one server.
+   *
+   * The Host stores the switch and adjusts the official row's mount bit so the
+   * server stays mounted whenever the logical global state or a workspace
+   * enable needs an instance. The snapshot reloads the resulting per-server
+   * state afterwards.
+   */
+  async setGlobal(name: string, enabled: boolean): Promise<McpActionResult> {
+    const face = this.overridesFace
+    if (face === undefined) {
+      const result: McpActionResult = {
+        ok: false,
+        kind: 'unavailable',
+        message: 'The workspace override service is unavailable.',
+      }
+      this.patch({ failure: { kind: 'error', message: result.message } })
+      return result
+    }
+    this.patch({ overridesBusy: true, failure: undefined })
+    try {
+      await face.setGlobal(name, enabled)
+      if (!this.disposed) {
+        const current = this.snapshot.serverStates[name]
+        if (current !== undefined) {
+          this.patch({
+            serverStates: { ...this.snapshot.serverStates, [name]: { ...current, globalEnabled: enabled } },
+          })
+        }
+        void this.loadOverrides()
+      }
+      return { ok: true }
+    } catch (error) {
+      const message = messageOf(error)
+      if (!this.disposed) this.patch({ failure: { kind: 'refused', message } })
+      return { ok: false, kind: 'refused', message }
+    } finally {
+      if (!this.disposed) this.patch({ overridesBusy: false })
+    }
+  }
+
+  /** Remove orphan overrides for the servers named in `keep`. */
+  async pruneOrphans(keep: readonly string[]): Promise<McpActionResult> {
+    const face = this.overridesFace
+    if (face === undefined) {
+      const result: McpActionResult = {
+        ok: false,
+        kind: 'unavailable',
+        message: 'The workspace override service is unavailable.',
+      }
+      this.patch({ failure: { kind: 'error', message: result.message } })
+      return result
+    }
+    this.patch({ overridesBusy: true, failure: undefined })
+    try {
+      await face.prune(keep)
+      if (!this.disposed) await this.loadOverrides()
+      return { ok: true }
+    } catch (error) {
+      const message = messageOf(error)
+      if (!this.disposed) this.patch({ failure: { kind: 'refused', message } })
+      return { ok: false, kind: 'refused', message }
+    } finally {
+      if (!this.disposed) this.patch({ overridesBusy: false })
+    }
+  }
+
+  /**
    * Start following the official stream the first time the panel asks; a
    * controller with no attached connectors reports `unavailable`.
    */
@@ -275,15 +524,22 @@ export class McpSyncController {
     this.wanted = true
     if (!this.connectors) {
       this.patch({ status: 'unavailable', streamError: undefined })
-      return
-    }
-    if (this.snapshot.status === 'idle') this.followConnectors()
-    if (this.manager) {
-      if (this.snapshot.runtimeStatus === 'idle' || this.snapshot.runtimeStatus === 'unavailable') {
-        this.followRuntime()
+    } else {
+      if (this.snapshot.status === 'idle') this.followConnectors()
+      if (this.manager) {
+        if (this.snapshot.runtimeStatus === 'idle' || this.snapshot.runtimeStatus === 'unavailable') {
+          this.followRuntime()
+        }
+      } else if (this.snapshot.runtimeStatus !== 'unavailable') {
+        this.patch({ runtimeStatus: 'unavailable', runtimeError: undefined })
       }
-    } else if (this.snapshot.runtimeStatus !== 'unavailable') {
-      this.patch({ runtimeStatus: 'unavailable', runtimeError: undefined })
+    }
+    if (
+      this.overridesFace !== undefined
+      && this.snapshot.workspace !== ''
+      && this.snapshot.overridesStatus !== 'loading'
+    ) {
+      void this.loadOverrides()
     }
   }
 
@@ -303,6 +559,7 @@ export class McpSyncController {
    */
   refresh(): void {
     this.patch({ failure: undefined })
+    if (this.overridesFace !== undefined && this.snapshot.workspace !== '') void this.loadOverrides()
     if (!this.connectors) return
     if (this.snapshot.status === 'error' || this.snapshot.status === 'idle') {
       this.followConnectors()

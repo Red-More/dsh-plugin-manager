@@ -101,6 +101,14 @@ function safeEffect(ctx: ClientContext, body: () => () => void, label: string): 
 export function apply(ctx: ClientContext): void {
   const api = createApi()
   const mcpController = new McpSyncController()
+  // The official Remotes own the server rows; this plugin's own routes own the
+  // `mcp:<serverName>` workspace layer the controller reads beside them.
+  mcpController.attachOverrides({
+    list: (workspace) => api.mcpOverrides(workspace),
+    set: (name, override, workspace) => api.mcpSetOverride(name, override, workspace),
+    setGlobal: (name, enabled) => api.mcpSetGlobal(name, enabled),
+    prune: (keep) => api.mcpPruneOverrides(keep),
+  })
   const rulesApi = createRulesApi()
 
   safeEffect(

@@ -17,6 +17,7 @@ import { McpDeleteDialog, McpRiskDialog } from '../src/client/components/mcp-dia
 import { EMPTY_MCP_SYNC_STATE } from '../src/client/mcp-controller.js'
 import { preservedFieldNames } from '../src/client/mcp-view.js'
 import { dictionaryFor, format } from '../src/client/hooks.js'
+import { entriesFromMcp } from '../src/client/components/module-settings.js'
 
 const tt = (key, values) => format(key, values, dictionaryFor('zh'))
 const { act } = TestRenderer
@@ -73,18 +74,27 @@ function buttonByText(root, label) {
 }
 
 function fakeController(snapshot, overrides = {}) {
-  const calls = { save: [], remove: [], setEnabled: [], probe: [], restart: [] }
+  const calls = { save: [], remove: [], setEnabled: [], setGlobal: [], probe: [], restart: [], setOverride: [], setWorkspace: [], pruneOrphans: [] }
   const controller = {
     calls,
     ensure() {},
     refresh() {},
     retry() {},
     dismissFailure() {},
+    setWorkspace(workspace) { calls.setWorkspace.push(workspace) },
+    reloadOverrides: async () => {},
+    attachOverrides() { return () => {} },
     subscribe() { return () => {} },
     getSnapshot() { return snapshot },
     save: async (draft, id) => { calls.save.push({ draft, id }); return { ok: true } },
     remove: async (id) => { calls.remove.push(id); return { ok: true } },
     setEnabled: async (id, enabled) => { calls.setEnabled.push({ id, enabled }); return { ok: true } },
+    setGlobal: async (name, enabled) => { calls.setGlobal.push({ name, enabled }); return { ok: true } },
+    pruneOrphans: async (keep) => { calls.pruneOrphans.push([...keep]); return { ok: true } },
+    setOverride: async (name, override, workspace) => {
+      calls.setOverride.push({ name, override, workspace })
+      return { ok: true }
+    },
     probe: async (name) => { calls.probe.push(name) },
     restart: async (name) => { calls.restart.push(name); return { ok: true } },
     ...overrides,
@@ -173,7 +183,7 @@ test('the MCP panel lists official rows with targets, states, runtime status and
   assert.ok(html.includes('data-mcp-server="api"'))
   assert.ok(html.includes('data-mcp-server="broken"'))
   assert.ok(html.includes('data-mcp-server="unreadable"'))
-  assert.ok(html.includes('MCP 总数 4 · 已启用 3 · 已禁用 1'))
+  assert.ok(html.includes('MCP 总数 4 · 本工作区生效 3 · 未生效 1'))
   assert.ok(html.includes('npx -y demo-mcp'))
   assert.ok(html.includes('https://mcp.example.com/mcp'))
   assert.ok(html.includes('继承行'))
@@ -184,7 +194,9 @@ test('the MCP panel lists official rows with targets, states, runtime status and
   assert.ok(html.includes('连接失败'))
   assert.ok(html.includes('connect refused'))
   assert.ok(html.includes('等待凭据'))
-  assert.ok((html.match(/data-mcp-toggle/g) ?? []).length === 4)
+  assert.ok((html.match(/data-mcp-actions/g) ?? []).length === 4)
+  assert.ok(html.includes('data-mcp-pill="global"'))
+  assert.ok(html.includes('data-mcp-pill="effective"'))
 })
 
 test('the empty list points at both entry points and stays in sync', () => {
@@ -665,12 +677,12 @@ test('enabling a stopped local command from the list asks for acknowledgement fi
     const controller = fakeController(snapshot)
     const rendered = await mount(createElement(McpPanel, { controller, tt }))
     const root = rendered.root
-    const toggle = root.findByProps({ role: 'switch' })
+    const toggle = buttonByText(root, '启用')
     await act(async () => {
       toggle.props.onClick()
       await flush()
     })
-    assert.equal(controller.calls.setEnabled.length, 0)
+    assert.equal(controller.calls.setGlobal.length, 0)
     const confirm = buttonByText(root, '启用并运行')
     assert.ok(confirm)
     assert.equal(confirm.props.disabled, true)
@@ -683,7 +695,284 @@ test('enabling a stopped local command from the list asks for acknowledgement fi
       buttonByText(root, '启用并运行').props.onClick()
       await flush()
     })
-    assert.deepEqual(controller.calls.setEnabled, [{ id: 'mcp-server-demo', enabled: true }])
+    assert.deepEqual(controller.calls.setGlobal, [{ name: 'demo', enabled: true }])
+    assert.deepEqual(controller.calls.setEnabled, [])
     await act(async () => { rendered.unmount() })
   })
+})
+
+test('the MCP panel shows global state, workspace override and effective state on each row', () => {
+  const snapshot = readyState({
+    workspace: '/work/one',
+    servers: [
+      server({ id: 'mcp-server-demo', name: 'demo' }),
+      server({
+        id: 'mcp-server-api',
+        name: 'api',
+        raw: { serverName: 'api', transport: 'streamable-http', url: 'https://mcp.example.com/mcp' },
+      }),
+    ],
+    overrides: { demo: 'disabled' },
+    enforcement: { available: true, reason: null },
+  })
+  const html = renderToStaticMarkup(createElement(McpPanel, {
+    controller: fakeController(snapshot),
+    workspace: '/work/one',
+    tt,
+  }))
+  const demoRow = html.match(/<li[^>]*data-mcp-server="demo"[^>]*>/)?.[0] ?? ''
+  assert.match(demoRow, /data-mcp-global="on"/)
+  assert.match(demoRow, /data-mcp-override="disabled"/)
+  assert.match(demoRow, /data-mcp-effective="off"/)
+  const apiRow = html.match(/<li[^>]*data-mcp-server="api"[^>]*>/)?.[0] ?? ''
+  assert.match(apiRow, /data-mcp-override="default"/)
+  assert.match(apiRow, /data-mcp-effective="on"/)
+  assert.ok(html.includes('全局启用'))
+  assert.ok(html.includes('工作区覆盖：禁用'))
+  assert.ok(html.includes('本工作区生效：禁用'))
+  assert.ok(html.includes('本工作区生效：启用'))
+  assert.ok(html.includes('MCP 总数 2 · 本工作区生效 1 · 未生效 1'))
+  assert.ok(html.includes('aria-label="MCP 工作区规则说明"'))
+})
+
+test('a paused workspace ignores its MCP override in the list and explains why', () => {
+  const snapshot = readyState({
+    workspace: '/work/one',
+    servers: [server()],
+    overrides: { demo: 'disabled' },
+    overridesPaused: true,
+    enforcement: { available: true, reason: null },
+  })
+  const html = renderToStaticMarkup(createElement(McpPanel, {
+    controller: fakeController(snapshot),
+    workspace: '/work/one',
+    tt,
+  }))
+  const row = html.match(/<li[^>]*data-mcp-server="demo"[^>]*>/)?.[0] ?? ''
+  // Overrides are paused, so the row shows the global layer as if no override existed.
+  assert.match(row, /data-mcp-override="default"/)
+  assert.match(row, /data-mcp-effective="on"/)
+  assert.ok(html.includes('该工作区的旧配置正在等待恢复确认'))
+})
+
+test('an unavailable enforcement seam is reported honestly', () => {
+  const unavailable = readyState({
+    workspace: '/work/one',
+    servers: [server()],
+    overridesStatus: 'ready',
+    enforcement: { available: false, reason: 'no-tools' },
+  })
+  const html = renderToStaticMarkup(createElement(McpPanel, {
+    controller: fakeController(unavailable),
+    workspace: '/work/one',
+    tt,
+  }))
+  assert.ok(html.includes('当前运行环境无法在会话中执行工作区覆盖'))
+})
+
+test('a globally disabled server enabled in this workspace shows as effective here', () => {
+  const legacy = readyState({
+    workspace: '/work/one',
+    servers: [server({ state: 'off' })],
+    overrides: { demo: 'enabled' },
+    serverStates: {
+      demo: {
+        name: 'demo',
+        globalEnabled: false,
+        mountDesired: true,
+        enabledWorkspaces: ['/work/one'],
+        visibleWorkspaces: ['/work/one'],
+      },
+    },
+    enforcement: { available: true, reason: null },
+  })
+  const legacyHtml = renderToStaticMarkup(createElement(McpPanel, {
+    controller: fakeController(legacy),
+    workspace: '/work/one',
+    tt,
+  }))
+  const row = legacyHtml.match(/<li[^>]*data-mcp-server="demo"[^>]*>/)?.[0] ?? ''
+  assert.match(row, /data-mcp-global="off"/)
+  assert.match(row, /data-mcp-override="enabled"/)
+  assert.match(row, /data-mcp-effective="on"/)
+  assert.ok(legacyHtml.includes('全局禁用'))
+  assert.ok(legacyHtml.includes('工作区覆盖：启用'))
+  assert.ok(legacyHtml.includes('本工作区生效：启用'))
+  assert.equal(legacyHtml.includes('工作区覆盖未生效'), false)
+})
+
+test('degraded enforcement, held-for-workspace and mount status tags are visible', () => {
+  const snapshot = readyState({
+    workspace: '/work/one',
+    servers: [server({ state: 'off' })],
+    overrides: { demo: 'enabled' },
+    enforcement: { available: true, reason: null, visibilityDegraded: true },
+    serverStates: {
+      demo: {
+        name: 'demo',
+        globalEnabled: false,
+        mountDesired: true,
+        enabledWorkspaces: ['/work/one'],
+        visibleWorkspaces: ['/work/one'],
+        mountPending: true,
+        mountError: 'the row did not start',
+        mountNotice: 'official-toggle-reverted',
+      },
+    },
+  })
+  const html = renderToStaticMarkup(createElement(McpPanel, {
+    controller: fakeController(snapshot),
+    workspace: '/work/one',
+    tt,
+  }))
+  assert.ok(html.includes('调用仍会被拦截，但工具可能仍出现在模型清单中'))
+  assert.ok(html.includes('data-mcp-held="true"'))
+  assert.ok(html.includes('为工作区保持运行'))
+  assert.ok(html.includes('正在同步挂载状态'))
+  assert.ok(html.includes('挂载状态同步失败：the row did not start'))
+  assert.ok(html.includes('官方开关已按插件规则重新对齐'))
+  assert.ok(html.includes('data-mcp-mount-error'))
+})
+
+test('orphan overrides are listed and can be cleared explicitly', async () => {
+  await withDom(async () => {
+    const snapshot = readyState({
+      workspace: '/work/one',
+      servers: [server()],
+      orphans: ['ghost'],
+      enforcement: { available: true, reason: null },
+    })
+    const controller = fakeController(snapshot)
+    const rendered = await mount(createElement(McpPanel, {
+      controller,
+      workspace: '/work/one',
+      tt,
+    }))
+    const root = rendered.root
+    assert.ok(textOf(rendered.toJSON()).includes('发现已不存在服务器的孤立覆盖：ghost'))
+    const clear = buttonByText(root, '清除孤立覆盖')
+    assert.ok(clear)
+    await act(async () => {
+      clear.props.onClick()
+      await flush()
+    })
+    assert.deepEqual(controller.calls.pruneOrphans, [['demo']])
+    await act(async () => { rendered.unmount() })
+  })
+})
+
+test('restoring a workspace-disabled row clears only the workspace override', async () => {
+  await withDom(async () => {
+    const snapshot = readyState({
+      workspace: '/work/one',
+      servers: [server()],
+      overrides: { demo: 'disabled' },
+      enforcement: { available: true, reason: null },
+    })
+    const controller = fakeController(snapshot)
+    const rendered = await mount(createElement(McpPanel, {
+      controller,
+      workspace: '/work/one',
+      tt,
+    }))
+    const root = rendered.root
+    assert.deepEqual(controller.calls.setWorkspace, ['/work/one'])
+    const main = buttonByText(root, '启用')
+    assert.ok(main)
+    await act(async () => {
+      main.props.onClick()
+      await flush()
+    })
+    assert.deepEqual(controller.calls.setOverride, [{ name: 'demo', override: 'default', workspace: '/work/one' }])
+    assert.deepEqual(controller.calls.setEnabled, [])
+    assert.equal(buttonByText(root, '启用并运行'), undefined)
+    await act(async () => { rendered.unmount() })
+  })
+})
+
+test('the caret disables a globally enabled server only in the current workspace', async () => {
+  await withDom(async () => {
+    const snapshot = readyState({
+      workspace: '/work/one',
+      servers: [server()],
+      enforcement: { available: true, reason: null },
+    })
+    const controller = fakeController(snapshot)
+    const rendered = await mount(createElement(McpPanel, {
+      controller,
+      workspace: '/work/one',
+      tt,
+    }))
+    const root = rendered.root
+    const caret = root.findAllByType('button').find((button) => button.props['aria-label'] === tt('switch.submenu'))
+    assert.ok(caret)
+    await act(async () => {
+      caret.props.onClick()
+      await flush()
+    })
+    const choice = buttonByText(root, '禁用（工作区）')
+    assert.ok(choice)
+    await act(async () => {
+      choice.props.onClick()
+      await flush()
+    })
+    assert.deepEqual(controller.calls.setOverride, [{ name: 'demo', override: 'disabled', workspace: '/work/one' }])
+    assert.deepEqual(controller.calls.setEnabled, [])
+    await act(async () => { rendered.unmount() })
+  })
+})
+
+test('the caret enables a globally disabled HTTP server only in the current workspace', async () => {
+  await withDom(async () => {
+    const row = server({
+      state: 'off',
+      raw: { serverName: 'demo', transport: 'streamable-http', url: 'https://mcp.example.com/mcp' },
+    })
+    const snapshot = readyState({
+      workspace: '/work/one',
+      servers: [row],
+      enforcement: { available: true, reason: null },
+      serverStates: {
+        demo: { name: 'demo', globalEnabled: false, mountDesired: false, enabledWorkspaces: [], visibleWorkspaces: [] },
+      },
+    })
+    const controller = fakeController(snapshot)
+    const rendered = await mount(createElement(McpPanel, {
+      controller,
+      workspace: '/work/one',
+      tt,
+    }))
+    const root = rendered.root
+    assert.ok(textOf(rendered.toJSON()).includes('全局禁用'))
+    const caret = root.findAllByType('button').find((button) => button.props['aria-label'] === tt('switch.submenu'))
+    assert.ok(caret)
+    await act(async () => {
+      caret.props.onClick()
+      await flush()
+    })
+    const choice = buttonByText(root, '启用（工作区）')
+    assert.ok(choice)
+    assert.equal(choice.props.disabled, false)
+    await act(async () => {
+      choice.props.onClick()
+      await flush()
+    })
+    assert.deepEqual(controller.calls.setOverride, [{ name: 'demo', override: 'enabled', workspace: '/work/one' }])
+    assert.deepEqual(controller.calls.setGlobal, [])
+    await act(async () => { rendered.unmount() })
+  })
+})
+
+test('entriesFromMcp reports the merged workspace state for the compact module list', () => {
+  const rows = entriesFromMcp([server()], { demo: 'disabled' })
+  assert.equal(rows[0].enabled, false)
+  // A paused workspace ignores its override.
+  assert.equal(entriesFromMcp([server()], { demo: 'disabled' }, true)[0].enabled, true)
+  assert.equal(entriesFromMcp([server()])[0].enabled, true)
+  // A workspace enable shows a globally disabled server in that workspace.
+  assert.equal(entriesFromMcp([server({ state: 'off' })], { demo: 'enabled' })[0].enabled, true)
+  // No override + logical global off stays disabled even if the official mount
+  // bit happens to be on for another workspace.
+  const offState = { demo: { name: 'demo', globalEnabled: false, mountDesired: false, enabledWorkspaces: [], visibleWorkspaces: [] } }
+  assert.equal(entriesFromMcp([server({ state: 'on' })], {}, false, offState)[0].enabled, false)
 })

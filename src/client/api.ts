@@ -25,6 +25,12 @@ import type {
   ReadPayload,
 } from '../shared/types.js'
 import type { AgentCategory, AgentDetail, AgentsPayload } from '../shared/agent-types.js'
+import type {
+  McpOverridesPayload,
+  McpPruneOverridesResult,
+  McpSetGlobalResult,
+  McpSetOverrideResult,
+} from '../shared/mcp-types.js'
 
 /** An error carrying the host's message. */
 export class ApiError extends Error {
@@ -169,6 +175,21 @@ export interface Api {
     override: 'enabled' | 'disabled' | 'default',
     workspace?: string,
   ): Promise<unknown>
+  /** Read the MCP workspace overrides plus host enforcement availability. */
+  mcpOverrides(workspace?: string): Promise<McpOverridesPayload>
+  /**
+   * Write or clear one `mcp:<serverName>` override. The workspace layer can
+   * only disable a server further; clearing restores the global state.
+   */
+  mcpSetOverride(
+    name: string,
+    override: OverrideValue,
+    workspace?: string,
+  ): Promise<McpSetOverrideResult>
+  /** Set one MCP server's logical global switch (not the official mount bit). */
+  mcpSetGlobal(name: string, enabled: boolean): Promise<McpSetGlobalResult>
+  /** Remove `mcp:` overrides for servers that no longer exist. */
+  mcpPruneOverrides(keep: readonly string[]): Promise<McpPruneOverridesResult>
 }
 
 /**
@@ -314,6 +335,31 @@ export function createApi(): Api {
         method: 'POST',
         body: JSON.stringify({ name, override, workspace }),
       })
+    },
+
+    async mcpOverrides(workspace) {
+      return (await request(withWorkspace(ROUTES.mcpOverrides, workspace))) as McpOverridesPayload
+    },
+
+    async mcpSetOverride(name, override, workspace) {
+      return (await request(ROUTES.mcpOverrides, {
+        method: 'POST',
+        body: JSON.stringify({ name, override, workspace }),
+      })) as McpSetOverrideResult
+    },
+
+    async mcpSetGlobal(name, enabled) {
+      return (await request(ROUTES.mcpGlobal, {
+        method: 'POST',
+        body: JSON.stringify({ name, enabled }),
+      })) as McpSetGlobalResult
+    },
+
+    async mcpPruneOverrides(keep) {
+      return (await request(ROUTES.mcpOverridesPrune, {
+        method: 'POST',
+        body: JSON.stringify({ keep }),
+      })) as McpPruneOverridesResult
     },
   }
 }

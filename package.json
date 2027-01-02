@@ -1,6 +1,6 @@
 {
   "name": "dsh-agent-plugin-manager",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Plugin manager for DeepSeek Harness agents: browse, install, preview and edit skills; manage preset subagents and rules; edit MCP servers through the official Connectors service; override enablement per workspace.",
   "type": "module",
   "license": "MIT",
@@ -89,7 +89,7 @@
     "typecheck": "tsc --noEmit",
     "build": "node scripts/build.mjs",
     "build:test": "node scripts/build-tests.mjs",
-    "test": "node scripts/build-tests.mjs && node --test dist-test/unit.test.mjs dist-test/render.test.mjs dist-test/markdown.test.mjs dist-test/detail.test.mjs dist-test/mcp.unit.test.mjs dist-test/mcp.render.test.mjs dist-test/agent.test.mjs dist-test/rules.test.mjs dist-test/rules.client.test.mjs",
+    "test": "node scripts/build-tests.mjs && node --test dist-test/unit.test.mjs dist-test/render.test.mjs dist-test/markdown.test.mjs dist-test/detail.test.mjs dist-test/mcp.unit.test.mjs dist-test/mcp.render.test.mjs dist-test/mcp.workspace.test.mjs dist-test/agent.test.mjs dist-test/rules.test.mjs dist-test/rules.client.test.mjs",
     "verify": "npm run typecheck && npm run build && npm run test"
   }
 }

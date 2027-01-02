@@ -16,6 +16,8 @@
  * @module dsh-plugin-manager/shared/mcp-types
  */
 
+import type { OverrideValue, RestorableInfo } from './types.js'
+
 /** A JSON value as the official config records carry it. */
 export type McpJsonValue =
   | string
@@ -193,3 +195,108 @@ export type McpProbeState =
 
 /** The list the official `mcpManager` stream delivers. */
 export type McpRuntimeList = readonly McpManagedServerView[]
+
+/**
+ * Why the host cannot enforce the workspace layer in sessions.
+ *
+ * `not-loaded` is the initial state before the host has inspected its
+ * services; the rest name the missing seam. A composition without the tools
+ * service or a working-directory service cannot truthfully apply a workspace
+ * override to model-visible tools, and the panel disables the layer instead of
+ * offering a switch that would do nothing.
+ */
+export type McpEnforcementReason =
+  | 'not-loaded'
+  | 'no-tools'
+  | 'no-working-directory'
+  | 'no-events'
+  | 'unsupported'
+
+/** Whether the host can enforce the workspace layer right now. */
+export interface McpEnforcementStatus {
+  readonly available: boolean
+  readonly reason: McpEnforcementReason | null
+  /**
+   * Call blocking works, but per-Agent visibility masks cannot enumerate the
+   * MCP tools (for example a PTC-only root exposing only `run_code`).
+   */
+  readonly visibilityDegraded?: boolean | undefined
+}
+
+/** Feedback about a mount reconciliation driven by an external official switch change. */
+export type McpMountNotice = 'official-toggle-adopted' | 'official-toggle-reverted'
+
+/** The transient mount-reconciliation state of one server. */
+export interface McpMountStatus {
+  readonly mountPending?: boolean
+  readonly mountError?: string
+  readonly mountNotice?: McpMountNotice
+}
+
+/**
+ * The Host's visibility state of one MCP server.
+ *
+ * The logical global switch is separate from the official row's mount bit:
+ * the official row is kept enabled whenever the server must be mounted, which
+ * includes a logically disabled server that some workspace enables.
+ */
+export interface McpServerVisibilityState {
+  readonly name: string
+  /** The logical global switch owned by this plugin. */
+  readonly globalEnabled: boolean
+  /** Whether the official row must be mounted right now. */
+  readonly mountDesired: boolean
+  /** Non-paused workspaces whose override is `enabled`. */
+  readonly enabledWorkspaces: readonly string[]
+  /** Known workspaces where the server's tools are visible under the current layers. */
+  readonly visibleWorkspaces: readonly string[]
+  /** The official row is being switched right now. */
+  readonly mountPending?: boolean | undefined
+  /** Why the last official mount switch failed, when it did. */
+  readonly mountError?: string | undefined
+  /** What the Host did after an external official-switch change. */
+  readonly mountNotice?: McpMountNotice | undefined
+}
+
+/**
+ * The host's view of the workspace layer for one workspace.
+ *
+ * This is the browser's only source for MCP overrides: the server rows and
+ * their global state still arrive from the official Connectors stream, while
+ * the overrides below come from this plugin's own route.
+ */
+export interface McpOverridesPayload {
+  /** The workspace these overrides belong to, as resolved by the host. */
+  readonly workspace: string
+  /** The `mcp:<serverName>` records of this workspace, keyed by server name. */
+  readonly overrides: Readonly<Record<string, Exclude<OverrideValue, 'default'>>>
+  /** Whether a retired configuration is waiting for a restore answer. */
+  readonly paused: boolean
+  readonly restorable: RestorableInfo | null
+  readonly enforcement: McpEnforcementStatus
+  /** Per-server logical global state and mount need, keyed by server name. */
+  readonly states: Readonly<Record<string, McpServerVisibilityState>>
+  /** Overrides in this workspace for servers that no longer exist officially. */
+  readonly orphans: readonly string[]
+}
+
+/** The outcome of writing or clearing one MCP workspace override. */
+export interface McpSetOverrideResult {
+  readonly ok: true
+  readonly name: string
+  readonly override: OverrideValue
+  readonly workspace: string
+}
+
+/** The outcome of pruning `mcp:` overrides for servers that no longer exist. */
+export interface McpPruneOverridesResult {
+  readonly removed: number
+}
+
+/** The outcome of setting one server's logical global switch. */
+export interface McpSetGlobalResult {
+  readonly ok: true
+  readonly name: string
+  readonly globalEnabled: boolean
+  readonly mountDesired: boolean
+}

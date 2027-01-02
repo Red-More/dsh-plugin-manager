@@ -122,11 +122,12 @@ export function SkillManagerPage({ api, locale, mcpController }: SkillManagerPag
   }, [])
 
   /**
-   * The MCP tab body: custom MCP server rows are profile-wide official
-   * Connectors rows, so they are independent of the workspace picker.
+   * The MCP tab body, built from the shared picker's workspace like the other
+   * tabs: server rows stay official Connectors rows, while the workspace layer
+   * is read and written for the workspace in view.
    */
-  const mcpContent = (): ReactNode => (
-    <McpPanel controller={mcpController} tt={tt} />
+  const mcpContent = (workspaceRoot: string): ReactNode => (
+    <McpPanel controller={mcpController} workspace={workspaceRoot} tt={tt} />
   )
 
   /**

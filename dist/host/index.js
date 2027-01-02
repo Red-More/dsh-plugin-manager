@@ -1,10 +1,10 @@
 // src/host/index.ts
 import { homedir as homedir3 } from "node:os";
-import path24 from "node:path";
+import path25 from "node:path";
 
 // src/shared/constants.ts
 var API_PREFIX = "/api/dsh-plugin-manager";
-var VERSION = "0.9.1";
+var VERSION = "0.10.0";
 var ROUTES = {
   list: `${API_PREFIX}/list`,
   read: `${API_PREFIX}/read`,
@@ -38,7 +38,14 @@ var ROUTES = {
   ruleSave: `${API_PREFIX}/rule-save`,
   ruleDelete: `${API_PREFIX}/rule-delete`,
   ruleSetGlobal: `${API_PREFIX}/rule-set-global`,
-  ruleSetOverride: `${API_PREFIX}/rule-set-override`
+  ruleSetOverride: `${API_PREFIX}/rule-set-override`,
+  // The MCP module's workspace layer. These routes only read and write the
+  // `mcp:<serverName>` records in the shared override store; server definitions,
+  // credentials, switches, probes and restarts stay with the official
+  // Connectors / MCP manager services.
+  mcpOverrides: `${API_PREFIX}/mcp-overrides`,
+  mcpGlobal: `${API_PREFIX}/mcp-global`,
+  mcpOverridesPrune: `${API_PREFIX}/mcp-overrides/prune`
 };
 var SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function isSkillName(value) {
@@ -503,11 +510,11 @@ function resolveRoots(input) {
 }
 async function resolveProjectRoot(workspaceRoot) {
   if (typeof workspaceRoot !== "string" || workspaceRoot === "") return "";
-  const { stat: stat13 } = await import("node:fs/promises");
+  const { stat: stat14 } = await import("node:fs/promises");
   const start = path.resolve(workspaceRoot);
   const exists2 = async (candidate) => {
     try {
-      await stat13(candidate);
+      await stat14(candidate);
       return true;
     } catch {
       return false;
@@ -1353,6 +1360,7 @@ function createCatalog(deps) {
     const present = /* @__PURE__ */ new Set();
     for (const bucket of grouped.values()) for (const skill of bucket) present.add(skill.name);
     for (const record of paused ? [] : deps.store.recordsFor(scope)) {
+      if (record.name.includes(":")) continue;
       if (present.has(record.name)) continue;
       const skillPath = typeof record.path === "string" ? record.path : null;
       const orphaned = skillPath !== null && !await fileExists(skillPath);
@@ -1505,6 +1513,7 @@ function registerOverrideProvider(ctx, options) {
       const globalRoots = readHomes();
       const candidates = [];
       for (const record of records) {
+        if (record.name.includes(":")) continue;
         if (record.value === "disabled") {
           candidates.push(disabledCandidate(record.name, root));
           continue;
@@ -1553,7 +1562,7 @@ function registerOverrideProvider(ctx, options) {
   };
 }
 async function findInstructionFile(workspaceRoot, name2, homes) {
-  const { stat: stat13 } = await import("node:fs/promises");
+  const { stat: stat14 } = await import("node:fs/promises");
   const roots = [
     path7.join(workspaceRoot, ".dsh", "skills"),
     path7.join(workspaceRoot, ".agents", "skills"),
@@ -1561,7 +1570,7 @@ async function findInstructionFile(workspaceRoot, name2, homes) {
   ];
   for (const root of roots) {
     for (const candidate of [path7.join(root, name2, "SKILL.md"), path7.join(root, `${name2}.md`)]) {
-      const info = await stat13(candidate).catch(() => void 0);
+      const info = await stat14(candidate).catch(() => void 0);
       if (info?.isFile() === true) return candidate;
     }
   }
@@ -1825,8 +1834,1065 @@ function createLifecycle(deps) {
   };
 }
 
+// src/shared/mcp-constants.ts
+var MCP_SERVER_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
+function isMcpServerName(value) {
+  return typeof value === "string" && MCP_SERVER_NAME_RE.test(value);
+}
+var MCP_OVERRIDE_PREFIX = "mcp:";
+function mcpOverrideKey(name2) {
+  return `${MCP_OVERRIDE_PREFIX}${name2}`;
+}
+function isMcpOverrideKey(value) {
+  return value.startsWith(MCP_OVERRIDE_PREFIX);
+}
+function mcpNameFromOverrideKey(value) {
+  if (!isMcpOverrideKey(value)) return null;
+  const name2 = value.slice(MCP_OVERRIDE_PREFIX.length);
+  return isMcpServerName(name2) ? name2 : null;
+}
+function mcpToolPrefix(name2) {
+  return `mcp__${name2}__`;
+}
+function mcpServerOfTool(toolName, knownServers) {
+  if (!toolName.startsWith("mcp__")) return null;
+  let best = null;
+  for (const server of knownServers) {
+    if (!toolName.startsWith(mcpToolPrefix(server))) continue;
+    if (best === null || server.length > best.length) best = server;
+  }
+  return best;
+}
+var MCP_RESOURCE_TOOLS = /* @__PURE__ */ new Set([
+  "list_mcp_resources",
+  "list_mcp_resource_templates",
+  "read_mcp_resource"
+]);
+function mcpResourceServerArg(args) {
+  if (typeof args !== "object" || args === null) return null;
+  const server = args.server;
+  return typeof server === "string" && server !== "" ? server : null;
+}
+
+// src/host/mcp/enforcement.ts
+var MCP_DENIED_CODE = "MCP_WORKSPACE_DISABLED";
+function messageOf3(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function createMcpEnforcement(deps) {
+  let disposed = false;
+  let applying = 0;
+  let lastToolNames = [];
+  let lastServerNames = [];
+  let lastOwnerByTool = /* @__PURE__ */ new Map();
+  let degradedVisibility = false;
+  const masks = /* @__PURE__ */ new Map();
+  const currentToolNames = () => {
+    try {
+      const all = deps.tools.getAll();
+      if (Array.isArray(all)) {
+        const names = [];
+        const owners = /* @__PURE__ */ new Map();
+        for (const tool of all) {
+          const name2 = typeof tool?.name === "string" ? tool.name : "";
+          if (name2 === "") continue;
+          if (!name2.startsWith("mcp__") && !MCP_RESOURCE_TOOLS.has(name2)) continue;
+          names.push(name2);
+          const owner = tool.mcpServer;
+          const fallbackOwner = tool.mcpServerName;
+          if (typeof owner === "string" && owner !== "") owners.set(name2, owner);
+          else if (typeof fallbackOwner === "string" && fallbackOwner !== "") owners.set(name2, fallbackOwner);
+        }
+        lastToolNames = names;
+        lastOwnerByTool = owners;
+        degradedVisibility = all.length === 1 && all[0]?.name === "run_code" && deps.visibility.serverNames().length > 0;
+      }
+    } catch {
+    }
+    return lastToolNames;
+  };
+  const refreshServerNames = () => {
+    try {
+      lastServerNames = [...deps.visibility.serverNames()];
+    } catch {
+    }
+    return lastServerNames;
+  };
+  const nearestWorkspaceRoot = (directory) => {
+    const wanted = canonicalWorkspaceRootSync(directory);
+    if (wanted === "") return null;
+    const matches = [];
+    const consider = (root) => {
+      if (typeof root !== "string" || root === "") return;
+      const key = canonicalWorkspaceRootSync(root);
+      if (key === "") return;
+      if (wanted !== key && !wanted.startsWith(`${key}/`)) return;
+      matches.push({ root, length: key.length });
+    };
+    try {
+      for (const record of deps.store.all()) consider(record.workspaceRoot);
+      for (const root of deps.store.roots()) consider(root.root);
+    } catch {
+    }
+    try {
+      for (const workspace of deps.workspaceRegistry?.list?.() ?? []) {
+        const environmentId = workspace.defaultEnvironmentId;
+        if (typeof environmentId !== "string" || environmentId === "") continue;
+        try {
+          consider(deps.workspaceRegistry?.environments?.mainDirectory(environmentId));
+        } catch {
+        }
+      }
+    } catch {
+    }
+    let best;
+    for (const match of matches) {
+      if (best === void 0 || match.length > best.length) best = match;
+    }
+    return best?.root ?? null;
+  };
+  const workspaceOf = (agent) => {
+    const session = agent.session;
+    if (session === void 0) return null;
+    const registry = deps.workspaceRegistry;
+    const sessionId = session.id ?? agent.id;
+    if (typeof registry?.resolveBySession === "function" && sessionId !== void 0) {
+      try {
+        const workspace = registry.resolveBySession(sessionId);
+        const environmentId = workspace?.defaultEnvironmentId;
+        if (typeof environmentId === "string" && environmentId !== "") {
+          try {
+            const root = registry.environments?.mainDirectory(environmentId);
+            if (typeof root === "string" && root !== "") return root;
+          } catch {
+          }
+        }
+      } catch {
+      }
+    }
+    try {
+      const cwd = deps.workingDirectory.get(session);
+      if (typeof cwd === "string" && cwd !== "") return nearestWorkspaceRoot(cwd) ?? cwd;
+    } catch {
+    }
+    const header = session.header?.cwd;
+    if (typeof header !== "string" || header === "") return null;
+    return nearestWorkspaceRoot(header) ?? header;
+  };
+  const denial = (toolName, server) => {
+    const reason = `MCP server "${server}" is not visible in this workspace (dsh-plugin-manager).`;
+    return {
+      reason,
+      info: { name: toolName, code: MCP_DENIED_CODE, reason }
+    };
+  };
+  const denyFor = (agent, toolNames) => {
+    const workspaceRoot = workspaceOf(agent);
+    if (workspaceRoot === null) return [];
+    const deny = /* @__PURE__ */ new Set();
+    let anyVisibleServer = false;
+    for (const server of lastServerNames) {
+      if (deps.visibility.isVisible(workspaceRoot, server)) {
+        anyVisibleServer = true;
+        break;
+      }
+    }
+    for (const toolName of toolNames) {
+      if (MCP_RESOURCE_TOOLS.has(toolName)) {
+        if (lastServerNames.length > 0 && !anyVisibleServer) deny.add(toolName);
+        continue;
+      }
+      const owner = lastOwnerByTool.get(toolName) ?? mcpServerOfTool(toolName, lastServerNames);
+      if (owner !== null && !deps.visibility.isVisible(workspaceRoot, owner)) deny.add(toolName);
+    }
+    return [...deny].sort();
+  };
+  const applyAgent = (agent, toolNames) => {
+    const deny = denyFor(agent, toolNames);
+    const key = deny.join("\0");
+    const previous = masks.get(agent);
+    if (previous !== void 0 && previous.key === key) return;
+    applying += 1;
+    try {
+      if (previous?.lift !== void 0) {
+        try {
+          previous.lift();
+        } catch (error) {
+          deps.warn(`skill-manager: lifting an MCP workspace mask failed: ${messageOf3(error)}`);
+        }
+      }
+      let lift;
+      if (deny.length > 0) {
+        const holder = agent.ctx?.tools;
+        if (holder !== void 0 && typeof holder.restrict === "function") {
+          try {
+            lift = holder.restrict({ deny });
+          } catch (error) {
+            deps.warn(`skill-manager: restricting MCP tools for one agent failed: ${messageOf3(error)}`);
+          }
+        }
+      }
+      if (deny.length === 0 && lift === void 0) masks.delete(agent);
+      else masks.set(agent, { key, lift });
+    } finally {
+      applying -= 1;
+    }
+  };
+  const allAgents = () => {
+    const found = new Set(masks.keys());
+    try {
+      for (const agent of deps.agents?.list() ?? []) found.add(agent);
+    } catch {
+    }
+    return [...found];
+  };
+  const syncAll = () => {
+    if (disposed) return;
+    refreshServerNames();
+    const toolNames = currentToolNames();
+    for (const agent of allAgents()) applyAgent(agent, toolNames);
+  };
+  const syncAgent = (agent) => {
+    if (disposed) return;
+    refreshServerNames();
+    applyAgent(agent, currentToolNames());
+  };
+  const removeAgent = (agent) => {
+    const mask = masks.get(agent);
+    masks.delete(agent);
+    if (mask?.lift === void 0) return;
+    applying += 1;
+    try {
+      mask.lift();
+    } catch (error) {
+      deps.warn(`skill-manager: lifting an MCP workspace mask failed: ${messageOf3(error)}`);
+    } finally {
+      applying -= 1;
+    }
+  };
+  const guard = (exec) => {
+    if (disposed) return void 0;
+    try {
+      const agent = exec.agent;
+      if (agent === void 0) return void 0;
+      const workspaceRoot = workspaceOf(agent);
+      if (workspaceRoot === null) return void 0;
+      if (MCP_RESOURCE_TOOLS.has(exec.name)) {
+        const server = mcpResourceServerArg(exec.arguments);
+        if (server !== null && !deps.visibility.isVisible(workspaceRoot, server)) return denial(exec.name, server);
+        return void 0;
+      }
+      const owner = lastOwnerByTool.get(exec.name) ?? mcpServerOfTool(exec.name, lastServerNames);
+      if (owner !== null && !deps.visibility.isVisible(workspaceRoot, owner)) return denial(exec.name, owner);
+      return void 0;
+    } catch (error) {
+      deps.warn(`skill-manager: MCP workspace guard failed: ${messageOf3(error)}`);
+      return void 0;
+    }
+  };
+  const listeners = [];
+  const listen = (event, listener) => {
+    try {
+      const off = deps.on(event, listener);
+      if (typeof off === "function") listeners.push(off);
+    } catch (error) {
+      deps.warn(`skill-manager: cannot subscribe to '${event}' for MCP workspace enforcement: ${messageOf3(error)}`);
+    }
+  };
+  let disposeGuard;
+  try {
+    disposeGuard = deps.tools.guard(guard);
+  } catch (error) {
+    throw new Error(`MCP workspace guard registration failed: ${messageOf3(error)}`);
+  }
+  listen("agent/created", (payload) => {
+    try {
+      const agent = payload?.agent;
+      if (agent !== void 0) syncAgent(agent);
+    } catch (error) {
+      deps.warn(`skill-manager: MCP workspace sync on agent creation failed: ${messageOf3(error)}`);
+    }
+  });
+  listen("agent/disposed", (payload) => {
+    const agent = payload?.agent;
+    if (agent !== void 0) removeAgent(agent);
+  });
+  listen("tools/change", () => {
+    if (disposed || applying > 0) return;
+    try {
+      syncAll();
+    } catch (error) {
+      deps.warn(`skill-manager: MCP workspace sync on tools/change failed: ${messageOf3(error)}`);
+    }
+  });
+  listen("mcp-manager/status", () => {
+    if (disposed || applying > 0) return;
+    try {
+      const before = lastServerNames.join("\0");
+      refreshServerNames();
+      if (lastServerNames.join("\0") === before) return;
+      syncAll();
+    } catch (error) {
+      deps.warn(`skill-manager: MCP workspace sync on mcp-manager/status failed: ${messageOf3(error)}`);
+    }
+  });
+  listen("domain/changed", (payload) => {
+    if (disposed) return;
+    const domain = payload?.domain;
+    if (domain !== "workspace") return;
+    try {
+      syncAll();
+    } catch (error) {
+      deps.warn(`skill-manager: MCP workspace sync on workspace change failed: ${messageOf3(error)}`);
+    }
+  });
+  listen("session/event", (session, event) => {
+    if (disposed) return;
+    const type = event?.type;
+    if (type !== "workspace-root/change") return;
+    try {
+      const sessionId = session?.id;
+      const agent = sessionId === void 0 ? void 0 : deps.agents?.get(sessionId);
+      if (agent !== void 0) syncAgent(agent);
+      else syncAll();
+    } catch (error) {
+      deps.warn(`skill-manager: MCP workspace sync on directory change failed: ${messageOf3(error)}`);
+    }
+  });
+  syncAll();
+  return {
+    syncAll,
+    visibilityDegraded: () => degradedVisibility,
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      for (const off of listeners.splice(0)) {
+        try {
+          off();
+        } catch {
+        }
+      }
+      if (disposeGuard !== void 0) {
+        try {
+          disposeGuard();
+        } catch {
+        }
+        disposeGuard = void 0;
+      }
+      for (const agent of [...masks.keys()]) removeAgent(agent);
+      masks.clear();
+    }
+  };
+}
+
+// src/host/mcp/mount.ts
+var DEFAULT_RETRY_DELAYS = [1500, 5e3, 15e3];
+function messageOf4(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function errorCode(error) {
+  if (typeof error !== "object" || error === null) return void 0;
+  const code = error.code;
+  return typeof code === "string" ? code : void 0;
+}
+function createMcpMountReconciler(deps) {
+  const abort = new AbortController();
+  const retryDelays = deps.retryDelaysMs ?? DEFAULT_RETRY_DELAYS;
+  let disposed = false;
+  let latest;
+  const pending = /* @__PURE__ */ new Map();
+  const lastOfficial = /* @__PURE__ */ new Map();
+  const rowNameById = /* @__PURE__ */ new Map();
+  let currentNames = /* @__PURE__ */ new Set();
+  let hasUnreadable = false;
+  let everHadList = false;
+  const attempts = /* @__PURE__ */ new Map();
+  const statuses = /* @__PURE__ */ new Map();
+  const retryTimers = /* @__PURE__ */ new Map();
+  let chain = Promise.resolve();
+  const enqueue = (task) => {
+    const next = chain.then(task, task);
+    chain = next.then(() => void 0, () => void 0);
+    return next;
+  };
+  const patchStatus = (name2, patch) => {
+    const next = { ...statuses.get(name2) ?? {}, ...patch };
+    if (next.mountPending === void 0 && next.mountError === void 0 && next.mountNotice === void 0) {
+      statuses.delete(name2);
+    } else {
+      statuses.set(name2, next);
+    }
+  };
+  const clearRetry = (name2) => {
+    const timer = retryTimers.get(name2);
+    if (timer === void 0) return;
+    clearTimeout(timer);
+    retryTimers.delete(name2);
+  };
+  const scheduleRetry = (name2) => {
+    clearRetry(name2);
+    const failures = attempts.get(name2) ?? 0;
+    const delay = retryDelays[failures - 1];
+    if (delay === void 0) return;
+    const timer = setTimeout(() => {
+      retryTimers.delete(name2);
+      if (disposed) return;
+      void enqueue(reconcilePass);
+    }, Math.max(0, delay));
+    retryTimers.set(name2, timer);
+  };
+  const reconcilePass = async () => {
+    if (disposed) return;
+    const list = latest;
+    if (list === void 0) return;
+    for (const row of list.servers) {
+      if (row.raw === void 0) continue;
+      const name2 = row.name;
+      if (typeof name2 !== "string" || name2 === "") continue;
+      if (!lastOfficial.has(name2)) continue;
+      const desired = deps.visibility.mountDesired(name2);
+      const official = row.state !== "off";
+      if (official === desired) {
+        if (pending.get(name2) === desired) {
+          pending.delete(name2);
+          patchStatus(name2, { mountPending: false });
+        }
+        clearRetry(name2);
+        attempts.delete(name2);
+        if (statuses.get(name2)?.mountError !== void 0) patchStatus(name2, { mountError: void 0 });
+        continue;
+      }
+      if (pending.has(name2)) continue;
+      const failures = attempts.get(name2) ?? 0;
+      if (failures > retryDelays.length) continue;
+      pending.set(name2, desired);
+      patchStatus(name2, { mountPending: true, mountError: void 0 });
+      try {
+        await deps.connectors.setServerEnabled(row.id, desired, list.revision);
+        return;
+      } catch (error) {
+        pending.delete(name2);
+        if (errorCode(error) === "connectors/conflict") {
+          patchStatus(name2, { mountPending: false });
+          return;
+        }
+        const failuresNow = (attempts.get(name2) ?? 0) + 1;
+        attempts.set(name2, failuresNow);
+        const message = messageOf4(error);
+        patchStatus(name2, { mountPending: false, mountError: message });
+        deps.warn(`skill-manager: cannot sync official MCP mount state for '${name2}': ${message}`);
+        scheduleRetry(name2);
+      }
+    }
+  };
+  const handleList = async (list) => {
+    if (disposed) return;
+    if (!list.available) {
+      latest = void 0;
+      return;
+    }
+    latest = { revision: list.revision, servers: list.servers };
+    everHadList = true;
+    const readable = /* @__PURE__ */ new Set();
+    const protectedNames = /* @__PURE__ */ new Set();
+    hasUnreadable = false;
+    for (const row of list.servers) {
+      if (row.raw !== void 0 && typeof row.name === "string" && row.name !== "") {
+        const name2 = row.name;
+        readable.add(name2);
+        rowNameById.set(row.id, name2);
+        const official = row.state !== "off";
+        const pendingDesired = pending.get(name2);
+        if (pendingDesired !== void 0) {
+          if (pendingDesired === official) {
+            pending.delete(name2);
+            patchStatus(name2, { mountPending: false });
+          }
+          lastOfficial.set(name2, official);
+          continue;
+        }
+        const previous = lastOfficial.get(name2);
+        if (previous === void 0) {
+          await deps.globals.ensure(name2, official);
+          lastOfficial.set(name2, official);
+          clearRetry(name2);
+          attempts.delete(name2);
+          continue;
+        }
+        if (previous !== official) {
+          await deps.globals.set(name2, official);
+          lastOfficial.set(name2, official);
+          clearRetry(name2);
+          attempts.delete(name2);
+          const desired = deps.visibility.mountDesired(name2);
+          const notice = desired === official ? "official-toggle-adopted" : "official-toggle-reverted";
+          patchStatus(name2, { mountNotice: notice, mountError: void 0 });
+          deps.onChanged?.();
+        }
+        continue;
+      }
+      hasUnreadable = true;
+      const known = rowNameById.get(row.id) ?? (typeof row.name === "string" && row.name !== "" ? row.name : void 0);
+      if (known !== void 0) {
+        protectedNames.add(known);
+        rowNameById.set(row.id, known);
+      }
+    }
+    currentNames = /* @__PURE__ */ new Set([...readable, ...protectedNames]);
+    const vanished = [];
+    for (const name2 of [...lastOfficial.keys()]) {
+      if (readable.has(name2) || protectedNames.has(name2)) continue;
+      vanished.push(name2);
+    }
+    for (const name2 of vanished) {
+      lastOfficial.delete(name2);
+      pending.delete(name2);
+      attempts.delete(name2);
+      clearRetry(name2);
+      statuses.delete(name2);
+      for (const [rowId, known] of rowNameById) {
+        if (known === name2) rowNameById.delete(rowId);
+      }
+    }
+    if (vanished.length > 0) {
+      try {
+        if (deps.removeServers !== void 0) {
+          const removed = await deps.removeServers(vanished);
+          if (removed > 0) deps.onChanged?.();
+        } else {
+          for (const name2 of vanished) await deps.globals.remove(name2);
+        }
+      } catch (error) {
+        deps.warn(`skill-manager: removing MCP records for deleted servers failed: ${messageOf4(error)}`);
+      }
+    }
+    await reconcilePass();
+  };
+  const loop = async () => {
+    try {
+      for await (const list of deps.connectors.watchServers(abort.signal)) {
+        if (disposed) break;
+        await enqueue(() => handleList(list));
+      }
+    } catch (error) {
+      if (!disposed && !abort.signal.aborted) {
+        deps.warn(`skill-manager: official MCP server-row stream ended: ${messageOf4(error)}`);
+      }
+    }
+  };
+  void loop();
+  return {
+    reconcile: () => {
+      if (disposed) return;
+      attempts.clear();
+      void enqueue(reconcilePass);
+    },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      abort.abort();
+      for (const timer of retryTimers.values()) clearTimeout(timer);
+      retryTimers.clear();
+    },
+    officialNames: () => {
+      if (!everHadList) return void 0;
+      return hasUnreadable ? { names: [...currentNames], complete: false } : { names: [...currentNames], complete: true };
+    },
+    status: (name2) => {
+      const status = statuses.get(name2);
+      return status === void 0 ? void 0 : { ...status };
+    },
+    clearNotice: (name2) => {
+      if (statuses.get(name2)?.mountNotice === void 0) return;
+      patchStatus(name2, { mountNotice: void 0 });
+    }
+  };
+}
+
+// src/host/mcp/overrides.ts
+import path8 from "node:path";
+
+// src/host/routes/http.ts
+function isIPv4Loopback(value) {
+  const parts = value.split(".");
+  return parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+}
+function isLoopbackAddress(address) {
+  if (address === void 0) return false;
+  const normalized = address.toLowerCase();
+  if (normalized === "::1") return true;
+  if (normalized.startsWith("::ffff:")) return isIPv4Loopback(normalized.slice(7));
+  return isIPv4Loopback(normalized);
+}
+function isLoopbackHostname(hostname) {
+  return hostname === "localhost" || hostname === "[::1]" || isIPv4Loopback(hostname);
+}
+function hasJsonContentType(request) {
+  const header = request.headers["content-type"];
+  if (typeof header !== "string") return false;
+  const mediaType = header.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return mediaType === "application/json" || mediaType.endsWith("+json");
+}
+function isLoopbackRequest(request) {
+  if (!isLoopbackAddress(request.socket?.remoteAddress)) return false;
+  if (request.headers["cf-connecting-ip"] !== void 0) return false;
+  if (request.headers["x-forwarded-for"] !== void 0) return false;
+  const host = request.headers.host;
+  if (typeof host !== "string") return false;
+  let hostUrl;
+  try {
+    hostUrl = new URL(`http://${host}`);
+  } catch {
+    return false;
+  }
+  if (!isLoopbackHostname(hostUrl.hostname)) return false;
+  if (request.headers["sec-fetch-site"] === "cross-site") return false;
+  const origin = request.headers.origin;
+  if (origin !== void 0) {
+    try {
+      const originUrl = new URL(origin);
+      if (originUrl.protocol !== "http:" && originUrl.protocol !== "https:") return false;
+      if (originUrl.host !== hostUrl.host) return false;
+    } catch {
+      return false;
+    }
+  }
+  const method = (request.method ?? "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD") {
+    if (!hasJsonContentType(request)) return false;
+  }
+  return true;
+}
+function writeJson(response, status, body) {
+  const payload = JSON.stringify(body);
+  response.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "content-length": Buffer.byteLength(payload)
+  });
+  response.end(payload);
+}
+async function readJsonBody(request, maxBytes) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buffer.length;
+    if (total > maxBytes) return null;
+    chunks.push(buffer);
+  }
+  if (total === 0) return null;
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+function queryParam(parameter, name2) {
+  const value = parameter.get(name2);
+  return value === null || value === "" ? void 0 : value;
+}
+var RouteError = class extends Error {
+  status;
+  constructor(status, message) {
+    super(message);
+    this.name = "RouteError";
+    this.status = status;
+  }
+};
+function messageOf5(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// src/host/mcp/overrides.ts
+function asWorkspace(raw) {
+  if (typeof raw !== "string" || raw.trim() === "") return void 0;
+  const value = raw.trim();
+  if (!path8.isAbsolute(value)) return void 0;
+  return path8.resolve(value);
+}
+async function resolveWorkspace(deps, raw) {
+  const explicit = asWorkspace(raw);
+  if (explicit !== void 0) return explicit;
+  return deps.defaultWorkspace();
+}
+function readMcpOverrides(store, workspaceRoot) {
+  const result = {};
+  for (const [name2, value] of store.entriesFor(workspaceRoot)) {
+    if (!isMcpOverrideKey(name2)) continue;
+    const server = mcpNameFromOverrideKey(name2);
+    if (server !== null) result[server] = value;
+  }
+  return result;
+}
+async function pruneMcpOverrides(deps, keep) {
+  const keepSet = new Set(keep);
+  const touched = /* @__PURE__ */ new Set();
+  let removed = 0;
+  for (const record of [...deps.store.all()]) {
+    if (!isMcpOverrideKey(record.name)) continue;
+    const server = mcpNameFromOverrideKey(record.name);
+    if (server === null || keepSet.has(server)) continue;
+    try {
+      if (await deps.store.removeRecord(record.workspaceRoot, record.name)) {
+        removed += 1;
+        touched.add(server);
+      }
+    } catch (error) {
+      deps.warn(`skill-manager: cannot prune MCP override '${record.name}': ${messageOf5(error)}`);
+    }
+  }
+  for (const server of touched) {
+    const key = mcpOverrideKey(server);
+    if (deps.store.all().some((record) => record.name === key)) continue;
+    try {
+      await deps.removeGlobal?.(server);
+    } catch (error) {
+      deps.warn(`skill-manager: cannot forget MCP global state for '${server}': ${messageOf5(error)}`);
+    }
+  }
+  return removed;
+}
+async function removeMcpServers(deps, names) {
+  const wanted = new Set(names.filter((name2) => isMcpServerName(name2)));
+  if (wanted.size === 0) return 0;
+  let removed = 0;
+  for (const record of [...deps.store.all()]) {
+    if (!isMcpOverrideKey(record.name)) continue;
+    const server = mcpNameFromOverrideKey(record.name);
+    if (server === null || !wanted.has(server)) continue;
+    try {
+      if (await deps.store.removeRecord(record.workspaceRoot, record.name)) removed += 1;
+    } catch (error) {
+      deps.warn(`skill-manager: cannot remove MCP override '${record.name}': ${messageOf5(error)}`);
+    }
+  }
+  for (const name2 of wanted) {
+    try {
+      await deps.removeGlobal?.(name2);
+    } catch (error) {
+      deps.warn(`skill-manager: cannot forget MCP global state for '${name2}': ${messageOf5(error)}`);
+    }
+  }
+  return removed;
+}
+function createMcpOverrideRoutes(deps) {
+  const wrap = (handler) => async (request, response) => {
+    if (!isLoopbackRequest(request)) {
+      writeJson(response, 403, { error: "forbidden: this route only accepts local same-origin requests" });
+      return;
+    }
+    try {
+      await handler(request, response, new URL(request.url ?? "/", "http://localhost"));
+    } catch (error) {
+      if (error instanceof RouteError) {
+        writeJson(response, error.status, { error: error.message });
+        return;
+      }
+      deps.warn(error);
+      writeJson(response, 500, { error: messageOf5(error) });
+    }
+  };
+  const overrides = wrap(async (request, response, url) => {
+    await deps.ready;
+    if (request.method === "POST") {
+      const body = await readJsonBody(request, JSON_BODY_MAX);
+      if (body === null) throw new RouteError(400, "invalid JSON body");
+      const { name: name2, override } = body;
+      if (!isMcpServerName(name2)) {
+        throw new RouteError(400, "name must be a valid MCP server name ([A-Za-z0-9_-]{1,32})");
+      }
+      if (override !== "enabled" && override !== "disabled" && override !== "default") {
+        throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'");
+      }
+      const workspace2 = await resolveWorkspace(deps, body["workspace"]);
+      await deps.lifecycle.run();
+      if (deps.lifecycle.isPaused(workspace2)) {
+        throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
+      }
+      await deps.visibility.ensureGlobal(name2);
+      await deps.store.set(workspace2, mcpOverrideKey(name2), override);
+      await deps.lifecycle.run();
+      deps.clearMountNotice?.(name2);
+      deps.onChanged?.();
+      const result = { ok: true, name: name2, override, workspace: workspace2 };
+      writeJson(response, 200, result);
+      return;
+    }
+    await deps.lifecycle.run();
+    const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
+    await deps.visibility.ensureKnownServers();
+    const states = deps.visibility.states();
+    for (const [name2, state] of Object.entries(states)) {
+      const mount = deps.mountStatus?.(name2);
+      if (mount !== void 0) states[name2] = { ...state, ...mount };
+    }
+    const overrides2 = readMcpOverrides(deps.store, workspace);
+    let orphans = [];
+    const official = deps.officialServerNames?.();
+    if (official !== void 0 && official.complete) {
+      const existing = new Set(official.names);
+      orphans = Object.keys(overrides2).filter((name2) => !existing.has(name2)).sort();
+    }
+    const payload = {
+      workspace,
+      overrides: overrides2,
+      paused: deps.lifecycle.isPaused(workspace),
+      restorable: deps.lifecycle.restorable(workspace),
+      enforcement: deps.enforcement(),
+      states,
+      orphans
+    };
+    writeJson(response, 200, payload);
+  });
+  const global = wrap(async (request, response) => {
+    if (request.method !== "POST") throw new RouteError(405, "POST is required");
+    await deps.ready;
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const { name: name2, enabled } = body;
+    if (!isMcpServerName(name2)) {
+      throw new RouteError(400, "name must be a valid MCP server name ([A-Za-z0-9_-]{1,32})");
+    }
+    if (typeof enabled !== "boolean") throw new RouteError(400, "enabled must be a boolean");
+    await deps.visibility.ensureGlobal(name2);
+    await deps.visibility.setGlobal(name2, enabled);
+    deps.clearMountNotice?.(name2);
+    deps.onChanged?.();
+    const result = {
+      ok: true,
+      name: name2,
+      globalEnabled: deps.visibility.globalEnabled(name2),
+      mountDesired: deps.visibility.mountDesired(name2)
+    };
+    writeJson(response, 200, result);
+  });
+  const prune = wrap(async (request, response) => {
+    if (request.method !== "POST") {
+      throw new RouteError(405, "POST is required");
+    }
+    await deps.ready;
+    const body = await readJsonBody(request, JSON_BODY_MAX);
+    if (body === null) throw new RouteError(400, "invalid JSON body");
+    const rawKeep = body["keep"];
+    if (!Array.isArray(rawKeep)) throw new RouteError(400, "keep must be an array of server names");
+    const keep = /* @__PURE__ */ new Set();
+    for (const entry of rawKeep) {
+      if (typeof entry === "string" && entry !== "") keep.add(entry);
+    }
+    const removed = await pruneMcpOverrides(
+      {
+        store: deps.store,
+        removeGlobal: (server) => deps.visibility.removeGlobal(server),
+        warn: deps.warn
+      },
+      [...keep]
+    );
+    if (removed > 0) {
+      await deps.lifecycle.run();
+      deps.onChanged?.();
+    }
+    const result = { removed };
+    writeJson(response, 200, result);
+  });
+  const table = [
+    { path: ROUTES.mcpOverrides, handler: overrides },
+    { path: ROUTES.mcpGlobal, handler: global },
+    { path: ROUTES.mcpOverridesPrune, handler: prune }
+  ];
+  return table.map((route) => ({
+    kind: "exact",
+    path: route.path,
+    auth: "anonymous",
+    handler: route.handler
+  }));
+}
+
+// src/host/mcp/visibility.ts
+function collectOverrides(store) {
+  const grouped = /* @__PURE__ */ new Map();
+  for (const record of store.all()) {
+    if (!record.name.startsWith("mcp:")) continue;
+    const server = record.name.slice("mcp:".length);
+    if (!isMcpServerName(server)) continue;
+    const list = grouped.get(server);
+    const entry = { root: record.workspaceRoot, value: record.value };
+    if (list === void 0) grouped.set(server, [entry]);
+    else list.push(entry);
+  }
+  return grouped;
+}
+function uniqueRoots(roots) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const root of roots) {
+    if (typeof root !== "string" || root === "") continue;
+    const key = canonicalWorkspaceRootSync(root);
+    if (key === "" || seen.has(key)) continue;
+    seen.add(key);
+    out.push(root);
+  }
+  return out;
+}
+function createMcpVisibility(deps) {
+  const managerNames = () => {
+    try {
+      return deps.serverNames();
+    } catch {
+      return void 0;
+    }
+  };
+  const serverNames = () => {
+    const names = /* @__PURE__ */ new Set();
+    for (const name2 of managerNames() ?? []) {
+      if (isMcpServerName(name2)) names.add(name2);
+    }
+    try {
+      for (const record of deps.overrides.all()) {
+        if (!record.name.startsWith("mcp:")) continue;
+        const name2 = record.name.slice("mcp:".length);
+        if (isMcpServerName(name2)) names.add(name2);
+      }
+    } catch {
+    }
+    for (const name2 of deps.globals.names()) {
+      if (isMcpServerName(name2)) names.add(name2);
+    }
+    return [...names];
+  };
+  const globalEnabled = (name2) => {
+    const stored = deps.globals.get(name2);
+    if (stored !== void 0) return stored;
+    return deps.officialEnabled(name2) ?? true;
+  };
+  const ensureGlobal = async (name2) => {
+    if (deps.globals.get(name2) !== void 0) return;
+    const official = deps.officialEnabled(name2);
+    if (official === void 0) return;
+    await deps.globals.ensure(name2, official);
+  };
+  const cleanupGlobals = async () => {
+    const managers = managerNames();
+    if (managers === void 0) return;
+    const known = /* @__PURE__ */ new Set();
+    for (const name2 of managers) if (isMcpServerName(name2)) known.add(name2);
+    try {
+      for (const name2 of collectOverrides(deps.overrides).keys()) known.add(name2);
+    } catch {
+      return;
+    }
+    for (const name2 of deps.globals.names()) {
+      if (known.has(name2)) continue;
+      await deps.globals.remove(name2);
+    }
+  };
+  const workspaceOverride = (workspaceRoot, name2) => deps.overrides.get(workspaceRoot, mcpOverrideKey(name2)) ?? "default";
+  const isVisible = (workspaceRoot, name2) => {
+    const global = globalEnabled(name2);
+    if (deps.paused(workspaceRoot)) return global;
+    const override = workspaceOverride(workspaceRoot, name2);
+    if (override === "enabled") return true;
+    if (override === "disabled") return false;
+    return global;
+  };
+  const stateOf = (name2, entries, knownRoots) => {
+    const global = globalEnabled(name2);
+    const overrideByKey = /* @__PURE__ */ new Map();
+    const candidateRoots = [...knownRoots];
+    const enabledRoots = [];
+    for (const entry of entries) {
+      const key = canonicalWorkspaceRootSync(entry.root);
+      if (key === "") continue;
+      overrideByKey.set(key, entry);
+      candidateRoots.push(entry.root);
+      if (entry.value === "enabled" && !deps.paused(entry.root)) {
+        const duplicate = enabledRoots.some((root) => canonicalWorkspaceRootSync(root) === key);
+        if (!duplicate) enabledRoots.push(entry.root);
+      }
+    }
+    const visibleWorkspaces = [];
+    for (const root of uniqueRoots(candidateRoots)) {
+      const key = canonicalWorkspaceRootSync(root);
+      let visible;
+      if (deps.paused(root)) {
+        visible = global;
+      } else {
+        const override = overrideByKey.get(key)?.value;
+        visible = override === "enabled" ? true : override === "disabled" ? false : global;
+      }
+      if (visible) visibleWorkspaces.push(root);
+    }
+    return {
+      name: name2,
+      globalEnabled: global,
+      mountDesired: global || enabledRoots.length > 0,
+      enabledWorkspaces: enabledRoots,
+      visibleWorkspaces
+    };
+  };
+  const states = (names) => {
+    const grouped = collectOverrides(deps.overrides);
+    let selected;
+    if (names !== void 0) {
+      selected = names;
+    } else {
+      const all = /* @__PURE__ */ new Set();
+      for (const name2 of managerNames() ?? []) if (isMcpServerName(name2)) all.add(name2);
+      for (const name2 of grouped.keys()) all.add(name2);
+      for (const name2 of deps.globals.names()) if (isMcpServerName(name2)) all.add(name2);
+      selected = [...all];
+    }
+    let knownRoots;
+    try {
+      knownRoots = uniqueRoots(deps.knownWorkspaces());
+    } catch {
+      knownRoots = [];
+    }
+    const out = {};
+    for (const name2 of selected) {
+      if (!isMcpServerName(name2)) continue;
+      out[name2] = stateOf(name2, grouped.get(name2) ?? [], knownRoots);
+    }
+    return out;
+  };
+  const enabledWorkspacesFor = (name2) => {
+    const entries = collectOverrides(deps.overrides).get(name2) ?? [];
+    const roots = entries.filter((entry) => entry.value === "enabled" && !deps.paused(entry.root)).map((entry) => entry.root);
+    return uniqueRoots(roots);
+  };
+  const visibleWorkspacesFor = (name2) => {
+    let knownRoots;
+    try {
+      knownRoots = uniqueRoots(deps.knownWorkspaces());
+    } catch {
+      knownRoots = [];
+    }
+    return stateOf(name2, collectOverrides(deps.overrides).get(name2) ?? [], knownRoots).visibleWorkspaces;
+  };
+  return {
+    serverNames,
+    cleanupGlobals,
+    ensureGlobal,
+    async ensureKnownServers() {
+      await cleanupGlobals();
+      for (const name2 of serverNames()) await ensureGlobal(name2);
+    },
+    setGlobal: (name2, enabled) => deps.globals.set(name2, enabled),
+    removeGlobal: (name2) => deps.globals.remove(name2),
+    globalEnabled,
+    mountDesired: (name2) => globalEnabled(name2) || enabledWorkspacesFor(name2).length > 0,
+    enabledWorkspaces: enabledWorkspacesFor,
+    visibleWorkspaces: visibleWorkspacesFor,
+    workspaceOverride,
+    isVisible,
+    states
+  };
+}
+
 // src/host/agents/catalog.ts
-import path10 from "node:path";
+import path11 from "node:path";
 import { readFile as readFile4 } from "node:fs/promises";
 
 // src/shared/agent-constants.ts
@@ -1899,10 +2965,10 @@ function mergeAgentCards(rows) {
 
 // src/host/agents/scan.ts
 import { readdir as readdir2, readFile as readFile3, stat as stat5 } from "node:fs/promises";
-import path9 from "node:path";
+import path10 from "node:path";
 
 // src/host/agents/parse-card.ts
-import path8 from "node:path";
+import path9 from "node:path";
 function oneLine2(value) {
   if (typeof value !== "string") return "";
   return value.replace(/\s+/g, " ").trim();
@@ -1960,14 +3026,14 @@ function formatModelRoute(route) {
   return route === null ? "" : `${route.provider}/${route.model}`;
 }
 function isBundleFile(absolutePath) {
-  return path8.basename(absolutePath).toLowerCase() === AGENT_FILE.toLowerCase();
+  return path9.basename(absolutePath).toLowerCase() === AGENT_FILE.toLowerCase();
 }
 function deriveName(absolutePath) {
-  if (isBundleFile(absolutePath)) return path8.basename(path8.dirname(absolutePath));
-  return path8.basename(absolutePath).replace(/\.md$/i, "");
+  if (isBundleFile(absolutePath)) return path9.basename(path9.dirname(absolutePath));
+  return path9.basename(absolutePath).replace(/\.md$/i, "");
 }
 function deriveDir(absolutePath) {
-  return isBundleFile(absolutePath) ? path8.dirname(absolutePath) : null;
+  return isBundleFile(absolutePath) ? path9.dirname(absolutePath) : null;
 }
 function parseAgentDocument(absolutePath, text, origin) {
   const parsed = parseFrontmatter(text);
@@ -2069,11 +3135,11 @@ async function readCard(absolute, spec) {
 }
 async function scanEntry2(spec, entry) {
   if (entry.name.startsWith(".")) return void 0;
-  const absolute = path9.join(spec.root, entry.name);
+  const absolute = path10.join(spec.root, entry.name);
   try {
     if (entry.isDirectory() || entry.isSymbolicLink()) {
       if (!await isDirectory4(absolute)) return void 0;
-      const cardPath = path9.join(absolute, AGENT_FILE);
+      const cardPath = path10.join(absolute, AGENT_FILE);
       const info = await stat5(cardPath).catch(() => void 0);
       if (info === void 0 || !info.isFile()) return void 0;
       return await readCard(cardPath, spec);
@@ -2127,7 +3193,7 @@ async function scanAgentRoot(spec) {
 var EMPTY = { cards: [], warnings: [], shadowedCount: 0, loaded: false };
 function cacheKey(workspaceRoot) {
   if (workspaceRoot === null || workspaceRoot === "") return "\0none";
-  return path10.resolve(workspaceRoot);
+  return path11.resolve(workspaceRoot);
 }
 function createAgentCatalog(deps) {
   const entries = /* @__PURE__ */ new Map();
@@ -2364,7 +3430,7 @@ function registerAgentCatalogContext(runtimeContext, deps) {
 
 // src/host/agents/roots.ts
 import { homedir } from "node:os";
-import path11 from "node:path";
+import path12 from "node:path";
 
 // src/shared/agent-types.ts
 var AGENT_SOURCE_RANK = {
@@ -2392,7 +3458,7 @@ function makeSpec2(source, root, workspaceRoot, writable) {
     source,
     category: AGENT_SOURCE_CATEGORY[source],
     rank: AGENT_SOURCE_RANK[source],
-    root: path11.resolve(root),
+    root: path12.resolve(root),
     workspaceRoot,
     writable
   };
@@ -2406,24 +3472,24 @@ function resolveAgentRoots(input) {
     seen.add(key);
     specs.push(spec);
   };
-  const claudeHome = input.claudeHome === void 0 ? path11.join(homedir(), ".claude") : input.claudeHome;
+  const claudeHome = input.claudeHome === void 0 ? path12.join(homedir(), ".claude") : input.claudeHome;
   if (input.workspaceRoot !== null && input.workspaceRoot !== "") {
-    push(makeSpec2("workspace-dsh", path11.join(input.workspaceRoot, ".dsh", "agents"), input.workspaceRoot, true));
-    push(makeSpec2("workspace-agents", path11.join(input.workspaceRoot, ".agents", "agents"), input.workspaceRoot, true));
-    push(makeSpec2("workspace-claude", path11.join(input.workspaceRoot, ".claude", "agents"), input.workspaceRoot, false));
+    push(makeSpec2("workspace-dsh", path12.join(input.workspaceRoot, ".dsh", "agents"), input.workspaceRoot, true));
+    push(makeSpec2("workspace-agents", path12.join(input.workspaceRoot, ".agents", "agents"), input.workspaceRoot, true));
+    push(makeSpec2("workspace-claude", path12.join(input.workspaceRoot, ".claude", "agents"), input.workspaceRoot, false));
   }
   for (const dir of input.customAgentDirs) {
     if (typeof dir !== "string" || dir.trim() === "") continue;
     push(makeSpec2("custom", dir.trim(), null, false));
   }
   if (input.dshHome !== null && input.dshHome !== "") {
-    push(makeSpec2("global-dsh", path11.join(input.dshHome, "agents"), null, true));
+    push(makeSpec2("global-dsh", path12.join(input.dshHome, "agents"), null, true));
   }
   if (input.agentsHome !== null && input.agentsHome !== "") {
-    push(makeSpec2("global-agents", path11.join(input.agentsHome, "agents"), null, true));
+    push(makeSpec2("global-agents", path12.join(input.agentsHome, "agents"), null, true));
   }
   if (claudeHome !== null && claudeHome !== "") {
-    push(makeSpec2("global-claude", path11.join(claudeHome, "agents"), null, false));
+    push(makeSpec2("global-claude", path12.join(claudeHome, "agents"), null, false));
   }
   specs.sort((a, b) => a.rank - b.rank || a.root.localeCompare(b.root));
   return specs;
@@ -2431,10 +3497,10 @@ function resolveAgentRoots(input) {
 function writableRootFor(scope, input) {
   if (scope === "workspace") {
     if (input.workspaceRoot === null || input.workspaceRoot === "") return null;
-    return path11.join(input.workspaceRoot, ".dsh", "agents");
+    return path12.join(input.workspaceRoot, ".dsh", "agents");
   }
   if (input.dshHome === null || input.dshHome === "") return null;
-  return path11.join(input.dshHome, "agents");
+  return path12.join(input.dshHome, "agents");
 }
 
 // src/host/agents/tool.ts
@@ -2559,7 +3625,7 @@ ${task}` }
 // src/host/agents/store.ts
 import { existsSync } from "node:fs";
 import { mkdir as mkdir2, readFile as readFile5, rename as rename2 } from "node:fs/promises";
-import path12 from "node:path";
+import path13 from "node:path";
 var AgentStoreError = class extends Error {
   code;
   constructor(code, message) {
@@ -2616,7 +3682,7 @@ function requireCard(cards, name2) {
   return card;
 }
 function createAgentStore(deps) {
-  const targetOf = (root, name2) => path12.join(root, `${name2}.md`);
+  const targetOf = (root, name2) => path13.join(root, `${name2}.md`);
   const invalidateFor = (category, workspaceRoot) => {
     if (category === "workspace") deps.catalog.invalidate(workspaceRoot);
     else deps.catalog.invalidate();
@@ -2630,8 +3696,8 @@ function createAgentStore(deps) {
       let existingDir = null;
       let existingData;
       if (draft.existingPath !== void 0 && draft.existingPath !== "") {
-        const wanted = path12.resolve(draft.existingPath);
-        const existing = (await deps.catalog.cardsFor(workspaceRoot)).find((candidate) => path12.resolve(candidate.path) === wanted);
+        const wanted = path13.resolve(draft.existingPath);
+        const existing = (await deps.catalog.cardsFor(workspaceRoot)).find((candidate) => path13.resolve(candidate.path) === wanted);
         if (existing === void 0) {
           throw new AgentStoreError("not-found", `\u672A\u627E\u5230\u8981\u7F16\u8F91\u7684\u5B50\u667A\u80FD\u4F53 "${draft.name}"`);
         }
@@ -2648,7 +3714,7 @@ function createAgentStore(deps) {
           throw new AgentStoreError("conflict", `"${existing.name}" \u5DF2\u88AB\u540C\u540D\u5361\u7247\u8986\u76D6\uFF0C\u8BF7\u7F16\u8F91\u80DC\u51FA\u7684\u90A3\u4E00\u5F20`);
         }
         target = existing.path;
-        root = existing.dir === null ? path12.dirname(existing.path) : path12.dirname(existing.dir);
+        root = existing.dir === null ? path13.dirname(existing.path) : path13.dirname(existing.dir);
         category = existing.category;
         existingDir = existing.dir;
         existingData = parseFrontmatter(await io("read the agent card", () => readFile5(existing.path, "utf8"))).data;
@@ -2662,7 +3728,7 @@ function createAgentStore(deps) {
         }
         root = resolved;
         target = targetOf(root, draft.name);
-        const bundle = path12.join(root, draft.name, AGENT_FILE);
+        const bundle = path13.join(root, draft.name, AGENT_FILE);
         if (existsSync(target) || existsSync(bundle)) {
           throw new AgentStoreError(
             "conflict",
@@ -2693,11 +3759,11 @@ ${draft.body.trim()}
       }
       const target = card.dir ?? card.path;
       const source = card.dir === null ? card.path : target;
-      const trash = path12.join(path12.dirname(source), ".trash");
+      const trash = path13.join(path13.dirname(source), ".trash");
       await io("create the trash directory", () => mkdir2(trash, { recursive: true }));
       const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-      const base = card.dir === null ? `${card.name}.md` : path12.basename(source);
-      const moved = path12.join(trash, `${base}-${stamp}`);
+      const base = card.dir === null ? `${card.name}.md` : path13.basename(source);
+      const moved = path13.join(trash, `${base}-${stamp}`);
       await io("move the agent card to trash", () => rename2(source, moved));
       invalidateFor(card.category, workspaceRoot);
       return { name: card.name, trashed: moved, unlinked: false };
@@ -2716,7 +3782,7 @@ ${draft.body.trim()}
       const parsed = parseFrontmatter(raw);
       await io("create the destination directory", () => mkdir2(root, { recursive: true }));
       const target = targetOf(root, card.name);
-      if (existsSync(target) || existsSync(path12.join(root, card.name, AGENT_FILE))) {
+      if (existsSync(target) || existsSync(path13.join(root, card.name, AGENT_FILE))) {
         throw new AgentStoreError(
           "conflict",
           `"${card.name}" already exists in the destination; delete it or rename first`
@@ -2752,111 +3818,15 @@ ${draft.body.trim()}
 }
 
 // src/host/agents/routes.ts
-import path13 from "node:path";
-
-// src/host/routes/http.ts
-function isIPv4Loopback(value) {
-  const parts = value.split(".");
-  return parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
-}
-function isLoopbackAddress(address) {
-  if (address === void 0) return false;
-  const normalized = address.toLowerCase();
-  if (normalized === "::1") return true;
-  if (normalized.startsWith("::ffff:")) return isIPv4Loopback(normalized.slice(7));
-  return isIPv4Loopback(normalized);
-}
-function isLoopbackHostname(hostname) {
-  return hostname === "localhost" || hostname === "[::1]" || isIPv4Loopback(hostname);
-}
-function hasJsonContentType(request) {
-  const header = request.headers["content-type"];
-  if (typeof header !== "string") return false;
-  const mediaType = header.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  return mediaType === "application/json" || mediaType.endsWith("+json");
-}
-function isLoopbackRequest(request) {
-  if (!isLoopbackAddress(request.socket?.remoteAddress)) return false;
-  if (request.headers["cf-connecting-ip"] !== void 0) return false;
-  if (request.headers["x-forwarded-for"] !== void 0) return false;
-  const host = request.headers.host;
-  if (typeof host !== "string") return false;
-  let hostUrl;
-  try {
-    hostUrl = new URL(`http://${host}`);
-  } catch {
-    return false;
-  }
-  if (!isLoopbackHostname(hostUrl.hostname)) return false;
-  if (request.headers["sec-fetch-site"] === "cross-site") return false;
-  const origin = request.headers.origin;
-  if (origin !== void 0) {
-    try {
-      const originUrl = new URL(origin);
-      if (originUrl.protocol !== "http:" && originUrl.protocol !== "https:") return false;
-      if (originUrl.host !== hostUrl.host) return false;
-    } catch {
-      return false;
-    }
-  }
-  const method = (request.method ?? "GET").toUpperCase();
-  if (method !== "GET" && method !== "HEAD") {
-    if (!hasJsonContentType(request)) return false;
-  }
-  return true;
-}
-function writeJson(response, status, body) {
-  const payload = JSON.stringify(body);
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": Buffer.byteLength(payload)
-  });
-  response.end(payload);
-}
-async function readJsonBody(request, maxBytes) {
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of request) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    total += buffer.length;
-    if (total > maxBytes) return null;
-    chunks.push(buffer);
-  }
-  if (total === 0) return null;
-  try {
-    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-function queryParam(parameter, name2) {
-  const value = parameter.get(name2);
-  return value === null || value === "" ? void 0 : value;
-}
-var RouteError = class extends Error {
-  status;
-  constructor(status, message) {
-    super(message);
-    this.name = "RouteError";
-    this.status = status;
-  }
-};
-function messageOf3(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-
-// src/host/agents/routes.ts
-function asWorkspace(raw) {
+import path14 from "node:path";
+function asWorkspace2(raw) {
   if (typeof raw !== "string" || raw.trim() === "") return void 0;
   const value = raw.trim();
-  if (!path13.isAbsolute(value)) return void 0;
-  return path13.resolve(value);
+  if (!path14.isAbsolute(value)) return void 0;
+  return path14.resolve(value);
 }
-async function resolveWorkspace(deps, raw) {
-  const explicit = asWorkspace(raw);
+async function resolveWorkspace2(deps, raw) {
+  const explicit = asWorkspace2(raw);
   if (explicit !== void 0) return explicit;
   return deps.defaultWorkspace();
 }
@@ -2896,11 +3866,11 @@ function createAgentRoutes(deps) {
         return;
       }
       deps.warn(error);
-      writeJson(response, 500, { error: messageOf3(error) });
+      writeJson(response, 500, { error: messageOf5(error) });
     }
   };
   const list = wrap(async (_request, response, url) => {
-    const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
+    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
     const scope = await canonicalWorkspaceRoot(workspace);
     const paused = deps.lifecycle?.isPaused(scope) === true;
     if (paused) deps.catalog.invalidate(workspace);
@@ -2920,7 +3890,7 @@ function createAgentRoutes(deps) {
   const read = wrap(async (_request, response, url) => {
     const name2 = queryParam(url.searchParams, "name");
     if (name2 === void 0 || !isAgentName(name2)) throw new RouteError(400, "name must be kebab-case");
-    const workspace = await resolveWorkspace(deps, queryParam(url.searchParams, "workspace"));
+    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
     const merged = await deps.catalog.inspectFor(workspace);
     const card = merged.cards.find((candidate) => candidate.name === name2 && candidate.shadowedBy === null);
     if (card === void 0) throw new RouteError(404, `no agent named "${name2}"`);
@@ -2937,7 +3907,7 @@ function createAgentRoutes(deps) {
     const scope = body["scope"] === "global" ? "global" : "workspace";
     const description = String(body["description"] ?? "").trim();
     if (description === "") throw new RouteError(400, "description is required");
-    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
     try {
       const result = await deps.store.save(scope, workspace, {
         name: name2,
@@ -2960,7 +3930,7 @@ function createAgentRoutes(deps) {
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const name2 = String(body["name"] ?? "");
     if (!isAgentName(name2)) throw new RouteError(400, "name must be kebab-case");
-    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
     try {
       const result = await deps.store.remove(workspace, name2);
       writeJson(response, 200, result);
@@ -2975,7 +3945,7 @@ function createAgentRoutes(deps) {
     const name2 = String(body["name"] ?? "");
     if (!isAgentName(name2)) throw new RouteError(400, "name must be kebab-case");
     const scope = body["scope"] === "global" ? "global" : "workspace";
-    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
     try {
       const result = await deps.store.copy(workspace, name2, scope);
       writeJson(response, 200, result);
@@ -2991,7 +3961,7 @@ function createAgentRoutes(deps) {
     if (!isAgentName(name2)) throw new RouteError(400, "name must be kebab-case");
     const enabled = body["enabled"];
     if (typeof enabled !== "boolean") throw new RouteError(400, "expected { name, enabled }");
-    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
     const scope = await canonicalWorkspaceRoot(workspace);
     if (deps.lifecycle?.isPaused(scope) === true) {
       throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
@@ -3017,7 +3987,7 @@ function createAgentRoutes(deps) {
       throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'");
     }
     if (deps.overrides === void 0) throw new RouteError(503, "the override store is unavailable in this composition");
-    const workspace = await resolveWorkspace(deps, body["workspace"]);
+    const workspace = await resolveWorkspace2(deps, body["workspace"]);
     const scope = await canonicalWorkspaceRoot(workspace);
     if (deps.lifecycle?.isPaused(scope) === true) {
       throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
@@ -3046,7 +4016,7 @@ function createAgentRoutes(deps) {
 // src/host/routes/index.ts
 import { existsSync as existsSync2 } from "node:fs";
 import { mkdir as mkdir4, readFile as readFile7, readdir as readdir5, rename as rename3, rm as rm2, stat as stat8, writeFile as writeFile2 } from "node:fs/promises";
-import path16 from "node:path";
+import path17 from "node:path";
 
 // src/shared/settings.ts
 var WORKSPACE_RULES = ["registry-first", "latest-session"];
@@ -3297,7 +4267,7 @@ function parseSettingsPatch(raw) {
 
 // src/host/install/sources.ts
 import { readdir as readdir3, readFile as readFile6, stat as stat6 } from "node:fs/promises";
-import path14 from "node:path";
+import path15 from "node:path";
 
 // src/host/archive/zip.ts
 import { inflateRawSync } from "node:zlib";
@@ -3424,7 +4394,7 @@ function parentOf(filePath) {
 function toSkillName(raw) {
   return raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
-function messageOf4(error) {
+function messageOf6(error) {
   return error instanceof Error ? error.message : String(error);
 }
 async function readTreeFile(file) {
@@ -3437,13 +4407,13 @@ async function walkFolder(folderPath) {
   const visited = /* @__PURE__ */ new Set();
   let total = 0;
   const walk = async (absolute, prefix, depth) => {
-    const resolved = path14.resolve(absolute).toLowerCase();
+    const resolved = path15.resolve(absolute).toLowerCase();
     if (visited.has(resolved)) return;
     visited.add(resolved);
     const entries = await readdir3(absolute, { withFileTypes: true }).catch(() => void 0);
     if (entries === void 0) return;
     for (const entry of entries) {
-      const childAbsolute = path14.join(absolute, entry.name);
+      const childAbsolute = path15.join(absolute, entry.name);
       const childPrefix = joinPosix(prefix, entry.name);
       const descend = async () => {
         if (depth >= DETECT_MAX_DEPTH) return;
@@ -3476,13 +4446,13 @@ async function walkFolder(folderPath) {
       files.push({ path: childPrefix, size: info.size, data: null, absolute: childAbsolute });
     }
   };
-  await walk(path14.resolve(folderPath), "", 0);
+  await walk(path15.resolve(folderPath), "", 0);
   return files;
 }
 function bundleRoots(files) {
   const roots = /* @__PURE__ */ new Set();
   for (const file of files) {
-    if (path14.posix.basename(file.path) !== SKILL_FILE2) continue;
+    if (path15.posix.basename(file.path) !== SKILL_FILE2) continue;
     roots.add(parentOf(file.path));
   }
   return [...roots].sort((a, b) => {
@@ -3502,7 +4472,7 @@ function filesOfRoot(files, root, roots) {
 }
 async function describeRoot(root, owned, fallbackName) {
   const warnings = [];
-  const folder = root === "" ? fallbackName : path14.posix.basename(root);
+  const folder = root === "" ? fallbackName : path15.posix.basename(root);
   const directory = toSkillName(folder);
   const instruction = owned.find((file) => file.path === joinPosix(root, SKILL_FILE2));
   let declared = null;
@@ -3518,7 +4488,7 @@ async function describeRoot(root, owned, fallbackName) {
       const rawDescription = parsed.data["description"];
       if (typeof rawDescription === "string") description = rawDescription.replace(/\s+/g, " ").trim();
     } catch (error) {
-      warnings.push(`install: cannot read ${joinPosix(root, SKILL_FILE2)}: ${messageOf4(error)}`);
+      warnings.push(`install: cannot read ${joinPosix(root, SKILL_FILE2)}: ${messageOf6(error)}`);
     }
   }
   const name2 = isSkillName(directory) ? directory : declared ?? toSkillName(fallbackName);
@@ -3575,7 +4545,7 @@ function sourceOf(root, filesPromise, fallbackName) {
       );
       return {
         files: prepared,
-        source: wanted === "" ? root : path14.posix.join(root, wanted),
+        source: wanted === "" ? root : path15.posix.join(root, wanted),
         warnings: []
       };
     }
@@ -3586,13 +4556,13 @@ async function openFolderSource(folderPath, hintName) {
   if (info === void 0 || !info.isDirectory()) {
     throw new Error(`install: cannot read folder ${folderPath}`);
   }
-  const root = path14.resolve(folderPath);
+  const root = path15.resolve(folderPath);
   let cached;
   const files = () => {
     cached ??= walkFolder(root);
     return cached;
   };
-  return sourceOf(root, files, hintName ?? path14.basename(root));
+  return sourceOf(root, files, hintName ?? path15.basename(root));
 }
 function openZipSource(buffer, hintName) {
   let cached;
@@ -3635,7 +4605,7 @@ function parseGithubUrl(url) {
       throw new Error("install: raw URL must look like raw.githubusercontent.com/owner/repo/ref/path");
     }
     const filePath2 = rest2.join("/");
-    return { owner: owner2, repo: repo2, ref: ref2, skillDir: path14.posix.dirname(filePath2) };
+    return { owner: owner2, repo: repo2, ref: ref2, skillDir: path15.posix.dirname(filePath2) };
   }
   if (host !== "github.com" && host !== "www.github.com") {
     throw new Error(`install: unsupported host "${host}": only github.com and raw.githubusercontent.com are accepted`);
@@ -3647,7 +4617,7 @@ function parseGithubUrl(url) {
   }
   if (ref === void 0 || rest.length === 0) throw new Error("install: URL must name a branch and a path");
   const filePath = rest.join("/");
-  const skillDir = filePath.toLowerCase().endsWith("/skill.md") ? path14.posix.dirname(filePath) : filePath;
+  const skillDir = filePath.toLowerCase().endsWith("/skill.md") ? path15.posix.dirname(filePath) : filePath;
   return { owner, repo: repo.replace(/\.git$/i, ""), ref, skillDir };
 }
 var GITHUB_HEADERS = { "user-agent": "dsh-plugin-manager", accept: "application/vnd.github+json" };
@@ -3658,7 +4628,7 @@ async function detectInGithub(url) {
   const parsed = parseFrontmatter(bundle.files[0]?.data.toString("utf8") ?? "");
   const rawName = parsed.data["name"];
   const candidate = typeof rawName === "string" ? toSkillName(rawName) : "";
-  const folder = path14.posix.basename(location.skillDir);
+  const folder = path15.posix.basename(location.skillDir);
   const name2 = isSkillName(candidate) ? candidate : toSkillName(folder);
   const rawDescription = parsed.data["description"];
   const description = typeof rawDescription === "string" ? rawDescription.replace(/\s+/g, " ").trim() : "";
@@ -3710,24 +4680,24 @@ async function prepareFromGithub(url) {
       }
     }
   } catch (error) {
-    warnings.push(`install: could not list sibling files (${messageOf4(error)})`);
+    warnings.push(`install: could not list sibling files (${messageOf6(error)})`);
   }
   return { files, source: `github:${location.owner}/${location.repo}/${location.skillDir}`, warnings };
 }
 
 // src/host/install/writer.ts
 import { lstat as lstat3, mkdir as mkdir3, readdir as readdir4, rm, stat as stat7, symlink, writeFile } from "node:fs/promises";
-import path15 from "node:path";
+import path16 from "node:path";
 function destinationRoot(request) {
   const home = request.home ?? "dsh";
   if (request.target === "global") {
     const base = home === "agents" ? request.agentsHome : request.dshHome;
-    return path15.join(base, "skills");
+    return path16.join(base, "skills");
   }
   if (request.workspaceRoot === null || request.workspaceRoot === "") {
     throw new Error("install: a workspace install needs a workspace");
   }
-  return path15.join(request.workspaceRoot, home === "agents" ? ".agents" : ".dsh", "skills");
+  return path16.join(request.workspaceRoot, home === "agents" ? ".agents" : ".dsh", "skills");
 }
 function normalizeSkillFile(files, name2) {
   const index = files.findIndex((file) => file.relativePath === "SKILL.md");
@@ -3752,7 +4722,7 @@ async function isEmptyElsewhere(directory) {
 }
 async function resolveDestination(request) {
   const root = destinationRoot(request);
-  const directory = path15.join(root, request.name);
+  const directory = path16.join(root, request.name);
   const wanted = request.mode ?? "copy";
   const linkSource = request.linkSource ?? null;
   const warnings = [];
@@ -3761,8 +4731,8 @@ async function resolveDestination(request) {
     warnings.push("install: this source has no lasting folder to link to, so it was copied instead");
     return { root, directory, linked: false, warnings };
   }
-  const source = path15.resolve(linkSource);
-  if (source === path15.resolve(directory)) {
+  const source = path16.resolve(linkSource);
+  if (source === path16.resolve(directory)) {
     warnings.push("install: the source is already the destination, so it was left as it is");
     return { root, directory, linked: false, warnings };
   }
@@ -3774,9 +4744,9 @@ async function resolveDestination(request) {
   return { root, directory, linked: true, warnings };
 }
 async function linkDirectory(directory, source) {
-  await mkdir3(path15.dirname(directory), { recursive: true });
+  await mkdir3(path16.dirname(directory), { recursive: true });
   const type = process.platform === "win32" ? "junction" : "dir";
-  await symlink(path15.resolve(source), directory, type);
+  await symlink(path16.resolve(source), directory, type);
 }
 async function writeBundle(request) {
   if (!isSkillName(request.name)) {
@@ -3798,14 +4768,14 @@ async function writeBundle(request) {
     const source = request.linkSource;
     if (source === void 0 || source === null) throw new Error("install: a link install needs a source folder");
     await linkDirectory(destination.directory, source);
-    const sourceName = path15.basename(path15.resolve(source));
+    const sourceName = path16.basename(path16.resolve(source));
     if (sourceName !== request.name) {
       warnings.push(
         `install: linked as "${request.name}" but SKILL.md still lives in "${sourceName}"; the link was not rewritten`
       );
     }
     return {
-      installed: [{ name: request.name, path: path15.join(destination.directory, "SKILL.md") }],
+      installed: [{ name: request.name, path: path16.join(destination.directory, "SKILL.md") }],
       skipped: [],
       warnings
     };
@@ -3814,29 +4784,29 @@ async function writeBundle(request) {
   if (note !== null) warnings.push(note);
   await mkdir3(destination.directory, { recursive: true });
   for (const file of files) {
-    const target = path15.resolve(destination.directory, file.relativePath);
-    if (!target.startsWith(path15.resolve(destination.directory) + path15.sep) && target !== path15.resolve(destination.directory)) {
+    const target = path16.resolve(destination.directory, file.relativePath);
+    if (!target.startsWith(path16.resolve(destination.directory) + path16.sep) && target !== path16.resolve(destination.directory)) {
       throw new Error(`install: refusing to write outside the bundle: ${file.relativePath}`);
     }
-    await mkdir3(path15.dirname(target), { recursive: true });
+    await mkdir3(path16.dirname(target), { recursive: true });
     await writeFile(target, file.data);
   }
   return {
-    installed: [{ name: request.name, path: path15.join(destination.directory, "SKILL.md") }],
+    installed: [{ name: request.name, path: path16.join(destination.directory, "SKILL.md") }],
     skipped: [],
     warnings
   };
 }
 
 // src/host/routes/index.ts
-function asWorkspace2(raw) {
+function asWorkspace3(raw) {
   if (typeof raw !== "string" || raw.trim() === "") return void 0;
   const value = raw.trim();
-  if (!path16.isAbsolute(value)) return void 0;
-  return path16.resolve(value);
+  if (!path17.isAbsolute(value)) return void 0;
+  return path17.resolve(value);
 }
-async function resolveWorkspace2(deps, raw) {
-  const explicit = asWorkspace2(raw);
+async function resolveWorkspace3(deps, raw) {
+  const explicit = asWorkspace3(raw);
   if (explicit !== void 0) return explicit;
   return deps.defaultWorkspace();
 }
@@ -3854,7 +4824,7 @@ function createRoutes(deps) {
         return;
       }
       deps.warn(error);
-      writeJson(response, 500, { error: messageOf3(error) });
+      writeJson(response, 500, { error: messageOf5(error) });
     }
   };
   const requireSkills = () => {
@@ -3867,7 +4837,7 @@ function createRoutes(deps) {
     await deps.settingsReady;
     deps.invalidate();
     await deps.lifecycle.run();
-    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
+    const workspace = await resolveWorkspace3(deps, queryParam(url.searchParams, "workspace"));
     await deps.storeReady;
     writeJson(response, 200, await deps.catalog.build(workspace));
   });
@@ -3875,7 +4845,7 @@ function createRoutes(deps) {
     requireSkills();
     await deps.settingsReady;
     deps.invalidate();
-    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
+    const workspace = await resolveWorkspace3(deps, queryParam(url.searchParams, "workspace"));
     writeJson(response, 200, {
       workspace,
       workspaces: await deps.catalog.workspaces(workspace)
@@ -3900,16 +4870,17 @@ function createRoutes(deps) {
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const rawRoot = body["root"];
-    if (typeof rawRoot !== "string" || !path16.isAbsolute(rawRoot)) {
+    if (typeof rawRoot !== "string" || !path17.isAbsolute(rawRoot)) {
       throw new RouteError(400, "root must be an absolute path");
     }
     const decision = body["restore"];
     if (typeof decision !== "boolean") throw new RouteError(400, "restore must be a boolean");
     await deps.storeReady;
     await deps.settingsReady;
-    await deps.lifecycle.decide(path16.resolve(rawRoot), decision);
+    await deps.lifecycle.decide(path17.resolve(rawRoot), decision);
+    deps.onMcpStateChanged?.();
     deps.invalidate();
-    writeJson(response, 200, { root: path16.resolve(rawRoot), restored: decision });
+    writeJson(response, 200, { root: path17.resolve(rawRoot), restored: decision });
   });
   const cleanup = wrap(async (request, response) => {
     await deps.storeReady;
@@ -3922,6 +4893,7 @@ function createRoutes(deps) {
         throw new RouteError(400, "kind must be 'missing-roots' or 'stale-skills'");
       }
       const result = await deps.cleanup.remove(kind);
+      deps.onMcpStateChanged?.();
       deps.invalidate();
       writeJson(response, 200, result);
       return;
@@ -3936,7 +4908,7 @@ function createRoutes(deps) {
     if (name2 === void 0 || !isSkillName(name2) || skillPath === void 0) {
       throw new RouteError(400, "expected ?name=&path=");
     }
-    const workspace = await resolveWorkspace2(deps, queryParam(url.searchParams, "workspace"));
+    const workspace = await resolveWorkspace3(deps, queryParam(url.searchParams, "workspace"));
     const skill = await deps.catalog.find(workspace, name2, skillPath);
     if (skill === void 0) throw new RouteError(404, "skill not found at that path");
     if (skill.path === null) throw new RouteError(400, "this skill has no editable file");
@@ -3956,34 +4928,34 @@ function createRoutes(deps) {
   const browse = wrap(async (_request, response, url) => {
     requireSkills();
     const requested = queryParam(url.searchParams, "path");
-    const target = requested === void 0 ? process.env["USERPROFILE"] ?? process.env["HOME"] ?? process.cwd() : asWorkspace2(requested);
+    const target = requested === void 0 ? process.env["USERPROFILE"] ?? process.env["HOME"] ?? process.cwd() : asWorkspace3(requested);
     if (target === void 0) throw new RouteError(400, "path must be absolute");
     const info = await stat8(target).catch(() => void 0);
     if (info === void 0 || !info.isDirectory()) throw new RouteError(404, "not a directory");
     const entries = [];
     for (const entry of await readdir5(target, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        entries.push({ name: entry.name, path: path16.join(target, entry.name) });
+        entries.push({ name: entry.name, path: path17.join(target, entry.name) });
         continue;
       }
       if (!entry.isSymbolicLink()) continue;
-      const real = await stat8(path16.join(target, entry.name)).catch(() => void 0);
-      if (real?.isDirectory() === true) entries.push({ name: entry.name, path: path16.join(target, entry.name) });
+      const real = await stat8(path17.join(target, entry.name)).catch(() => void 0);
+      if (real?.isDirectory() === true) entries.push({ name: entry.name, path: path17.join(target, entry.name) });
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     const crumbs = [];
-    let cursor = path16.resolve(target);
+    let cursor = path17.resolve(target);
     for (; ; ) {
-      crumbs.unshift({ name: path16.basename(cursor) || cursor, path: cursor });
-      const parent = path16.dirname(cursor);
+      crumbs.unshift({ name: path17.basename(cursor) || cursor, path: cursor });
+      const parent = path17.dirname(cursor);
       if (parent === cursor) break;
       cursor = parent;
     }
     const payload = {
-      path: path16.resolve(target),
+      path: path17.resolve(target),
       crumbs,
       entries,
-      hasSkill: existsSync2(path16.join(target, "SKILL.md"))
+      hasSkill: existsSync2(path17.join(target, "SKILL.md"))
     };
     writeJson(response, 200, payload);
   });
@@ -4002,7 +4974,7 @@ function createRoutes(deps) {
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const { name: name2, path: skillPath, enabled } = body;
     if (typeof enabled !== "boolean") throw new RouteError(400, "expected { name, path, enabled }");
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), skillPath);
     if (!skill.fileWritable || skill.path === null) throw new RouteError(400, "this skill has no writable file");
     const text = await readFile7(skill.path, "utf8");
@@ -4019,7 +4991,7 @@ function createRoutes(deps) {
     if (override !== "enabled" && override !== "disabled" && override !== "default") {
       throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'");
     }
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const scope = await canonicalWorkspaceRoot(workspace);
     if (deps.lifecycle.isPaused(scope)) {
       throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
@@ -4064,7 +5036,7 @@ function createRoutes(deps) {
     if (bodyText.length > CONTENT_MAX) throw new RouteError(400, `content exceeds ${CONTENT_MAX} bytes`);
     const home = body["home"] === void 0 ? "dsh" : body["home"];
     if (!isInstallHome(home)) throw new RouteError(400, "home must be 'dsh' or 'agents'");
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const root = destinationRoot({
       target,
       workspaceRoot: workspace,
@@ -4072,7 +5044,7 @@ function createRoutes(deps) {
       agentsHome: deps.agentsHome,
       home
     });
-    const directory = path16.join(root, String(name2));
+    const directory = path17.join(root, String(name2));
     if (existsSync2(directory)) throw new RouteError(409, `skill '${String(name2)}' already exists`);
     await mkdir4(directory, { recursive: true });
     const data = { name: name2, description: description.trim() };
@@ -4085,7 +5057,7 @@ ${description.trim()}
 ` : bodyText,
       hasFrontmatter: true
     });
-    const filePath = path16.join(directory, "SKILL.md");
+    const filePath = path17.join(directory, "SKILL.md");
     await writeFile2(filePath, text, "utf8");
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: name2, path: filePath, root });
@@ -4098,7 +5070,7 @@ ${description.trim()}
     if (typeof description !== "string" || description.trim() === "") throw new RouteError(400, "description is required");
     const bodyText = typeof content === "string" ? content : "";
     if (bodyText.length > CONTENT_MAX) throw new RouteError(400, `content exceeds ${CONTENT_MAX} bytes`);
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), body["path"]);
     if (!skill.fileWritable || skill.path === null) throw new RouteError(400, "this skill file cannot be edited");
     const parsed = parseFrontmatter(await readFile7(skill.path, "utf8"));
@@ -4114,7 +5086,7 @@ ${description.trim()}
     const body = await readJsonBody(request, JSON_BODY_MAX);
     if (body === null) throw new RouteError(400, "invalid JSON body");
     const { name: name2 } = body;
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const skill = await requireSkill(workspace, String(name2), body["path"]);
     if (!skill.hasFile) throw new RouteError(400, "provider-backed skills cannot be deleted here");
     const target = skill.dir ?? skill.path;
@@ -4125,10 +5097,10 @@ ${description.trim()}
       writeJson(response, 200, { ok: true, name: skill.name, trashed: target, unlinked: true });
       return;
     }
-    const trash = path16.join(path16.dirname(target), ".trash");
+    const trash = path17.join(path17.dirname(target), ".trash");
     await mkdir4(trash, { recursive: true });
     const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-    const moved = path16.join(trash, `${skill.name}-${stamp}`);
+    const moved = path17.join(trash, `${skill.name}-${stamp}`);
     await rename3(target, moved);
     deps.invalidate();
     writeJson(response, 200, { ok: true, name: skill.name, trashed: moved });
@@ -4183,7 +5155,7 @@ ${description.trim()}
       }
     } catch (error) {
       if (error instanceof RouteError) throw error;
-      throw new RouteError(400, messageOf3(error));
+      throw new RouteError(400, messageOf5(error));
     }
     const payload = {
       skills: scan.skills,
@@ -4202,7 +5174,7 @@ ${description.trim()}
     if (sourceType !== "github" && sourceType !== "folder" && sourceType !== "zip") {
       throw new RouteError(400, "sourceType must be 'github', 'folder' or 'zip'");
     }
-    const workspace = await resolveWorkspace2(deps, body["workspace"]);
+    const workspace = await resolveWorkspace3(deps, body["workspace"]);
     const policy = installPolicy(target, body["home"], body["mode"]);
     let source = null;
     let githubBundle = null;
@@ -4218,7 +5190,7 @@ ${description.trim()}
         source = openZipSource(Buffer.from(zipBase64, "base64"));
       }
     } catch (error) {
-      throw new RouteError(400, messageOf3(error));
+      throw new RouteError(400, messageOf5(error));
     }
     const installOne = async (name2, bundle, linkSource) => writeBundle({
       target,
@@ -4247,9 +5219,9 @@ ${description.trim()}
       const items = installItems(body["items"]);
       const linkTargetOf = (sourcePath) => {
         if (sourceType !== "folder" || folderPath === "") return null;
-        const root = path16.resolve(folderPath);
+        const root = path17.resolve(folderPath);
         const relative = sourcePath === "" || sourcePath === "." ? "" : sourcePath;
-        return relative === "" ? root : path16.join(root, relative);
+        return relative === "" ? root : path17.join(root, relative);
       };
       try {
         if (items.length > 0) {
@@ -4268,7 +5240,7 @@ ${description.trim()}
         }
       } catch (error) {
         if (error instanceof RouteError) throw error;
-        throw new RouteError(400, messageOf3(error));
+        throw new RouteError(400, messageOf5(error));
       }
     }
     deps.invalidate();
@@ -4299,12 +5271,12 @@ ${description.trim()}
 
 // src/host/rules/catalog.ts
 import { lstat as lstat5, readFile as readFile8, stat as stat10 } from "node:fs/promises";
-import path19 from "node:path";
+import path20 from "node:path";
 
 // src/host/rules/discover.ts
 import { lstat as lstat4, readdir as readdir6, stat as stat9 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import path17 from "node:path";
+import path18 from "node:path";
 function describeError3(error) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -4336,54 +5308,54 @@ async function isFile2(target) {
   }
 }
 function posix(value) {
-  return value.split(path17.sep).join("/");
+  return value.split(path18.sep).join("/");
 }
 function displayPathOf(filePath, projectRoot) {
   if (projectRoot !== null) {
-    const relative = path17.relative(projectRoot, filePath);
-    if (relative !== "" && !relative.startsWith("..") && !path17.isAbsolute(relative)) return posix(relative);
+    const relative = path18.relative(projectRoot, filePath);
+    if (relative !== "" && !relative.startsWith("..") && !path18.isAbsolute(relative)) return posix(relative);
   }
   const home = homedir2();
-  const fromHome = path17.relative(home, filePath);
-  if (fromHome !== "" && !fromHome.startsWith("..") && !path17.isAbsolute(fromHome)) return `~/${posix(fromHome)}`;
+  const fromHome = path18.relative(home, filePath);
+  if (fromHome !== "" && !fromHome.startsWith("..") && !path18.isAbsolute(fromHome)) return `~/${posix(fromHome)}`;
   return posix(filePath);
 }
 async function findGitRoot(cwd) {
-  let cursor = path17.resolve(cwd);
+  let cursor = path18.resolve(cwd);
   for (; ; ) {
-    if (await exists(path17.join(cursor, ".git"))) return cursor;
-    const parent = path17.dirname(cursor);
+    if (await exists(path18.join(cursor, ".git"))) return cursor;
+    const parent = path18.dirname(cursor);
     if (parent === cursor) return null;
     cursor = parent;
   }
 }
 function chainOf(projectRoot, cwd) {
-  const target = path17.resolve(cwd);
+  const target = path18.resolve(cwd);
   if (projectRoot === null) return [target];
-  const root = path17.resolve(projectRoot);
-  const relative = path17.relative(root, target);
-  if (relative.startsWith("..") || path17.isAbsolute(relative)) return [target];
+  const root = path18.resolve(projectRoot);
+  const relative = path18.relative(root, target);
+  if (relative.startsWith("..") || path18.isAbsolute(relative)) return [target];
   const chain = [root];
   let cursor = root;
-  for (const segment of relative.split(path17.sep)) {
+  for (const segment of relative.split(path18.sep)) {
     if (segment === "" || segment === ".") continue;
-    cursor = path17.join(cursor, segment);
+    cursor = path18.join(cursor, segment);
     chain.push(cursor);
   }
   return chain;
 }
 function ancestorsOfTouched(projectRoot, filePath) {
   if (projectRoot === null) return [];
-  const root = path17.resolve(projectRoot);
-  const start = path17.dirname(path17.resolve(filePath));
-  const relative = path17.relative(root, start);
-  if (relative.startsWith("..") || path17.isAbsolute(relative)) return [];
+  const root = path18.resolve(projectRoot);
+  const start = path18.dirname(path18.resolve(filePath));
+  const relative = path18.relative(root, start);
+  if (relative.startsWith("..") || path18.isAbsolute(relative)) return [];
   const dirs = [];
   let cursor = start;
   for (; ; ) {
     dirs.push(cursor);
     if (cursor === root) break;
-    const parent = path17.dirname(cursor);
+    const parent = path18.dirname(cursor);
     if (parent === cursor) break;
     cursor = parent;
   }
@@ -4401,7 +5373,7 @@ async function readRulesDir(rulesDir, level) {
   const directories = [];
   for (const entry of entries) {
     if (entry.name.startsWith(".") || entry.name === RULES_TRASH_DIR) continue;
-    const full = path17.join(rulesDir, entry.name);
+    const full = path18.join(rulesDir, entry.name);
     if (entry.isDirectory()) directories.push(full);
     else if (entry.isSymbolicLink()) {
       if (await isDirectory5(full)) directories.push(full);
@@ -4433,12 +5405,12 @@ async function refOf(filePath, scopeDir, origin, activation, projectRoot) {
 }
 async function projectRulesIn(directory, activation, projectRoot) {
   const refs = [];
-  const rulesDir = path17.join(directory, RULES_PROJECT_DIR, RULES_DIR_NAME);
+  const rulesDir = path18.join(directory, RULES_PROJECT_DIR, RULES_DIR_NAME);
   for (const filePath of await readRulesDir(rulesDir, 0)) {
     refs.push(await refOf(filePath, directory, "project", activation, projectRoot));
   }
   for (const name2 of RULES_SINGLE_FILES) {
-    const filePath = path17.join(directory, name2);
+    const filePath = path18.join(directory, name2);
     if (!await isFile2(filePath)) continue;
     refs.push(await refOf(filePath, directory, "project", activation, projectRoot));
   }
@@ -4461,7 +5433,7 @@ async function discoverRules(options) {
   }
   const projectRoot = await findGitRoot(options.cwd);
   const chain = chainOf(projectRoot, options.cwd);
-  const inChain = new Set(chain.map((dir) => path17.resolve(dir)));
+  const inChain = new Set(chain.map((dir) => path18.resolve(dir)));
   for (const directory of chain) {
     try {
       refs.push(...await projectRulesIn(directory, "chain", projectRoot));
@@ -4471,13 +5443,13 @@ async function discoverRules(options) {
   }
   const touchedCandidates = /* @__PURE__ */ new Set();
   for (const touchedPath of options.touchedPaths ?? []) {
-    const absolute = path17.resolve(touchedPath);
+    const absolute = path18.resolve(touchedPath);
     touchedCandidates.add(absolute);
-    touchedCandidates.add(path17.dirname(absolute));
+    touchedCandidates.add(path18.dirname(absolute));
     for (const dir of ancestorsOfTouched(projectRoot, absolute)) touchedCandidates.add(dir);
   }
   const touched = [...touchedCandidates].filter((dir) => !inChain.has(dir)).sort((a, b) => {
-    const depth = a.split(path17.sep).length - b.split(path17.sep).length;
+    const depth = a.split(path18.sep).length - b.split(path18.sep).length;
     return depth === 0 ? a.localeCompare(b) : depth;
   });
   for (const directory of touched) {
@@ -4492,9 +5464,9 @@ async function discoverRules(options) {
 
 // src/host/rules/parse.ts
 import { createHash } from "node:crypto";
-import path18 from "node:path";
+import path19 from "node:path";
 function slugOfFile(filePath) {
-  const stem = path18.basename(filePath, path18.extname(filePath));
+  const stem = path19.basename(filePath, path19.extname(filePath));
   const slug = stem.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   return slug === "" ? "rule" : slug;
 }
@@ -4601,9 +5573,9 @@ async function loadOne(ref, projectRoot) {
 }
 function depthOf(scopeDir, projectRoot) {
   if (projectRoot === null) return 0;
-  const relative = path19.relative(projectRoot, scopeDir);
-  if (relative === "" || relative.startsWith("..") || path19.isAbsolute(relative)) return 0;
-  return relative.split(path19.sep).filter((segment) => segment !== "").length;
+  const relative = path20.relative(projectRoot, scopeDir);
+  if (relative === "" || relative.startsWith("..") || path20.isAbsolute(relative)) return 0;
+  return relative.split(path20.sep).filter((segment) => segment !== "").length;
 }
 function outranks(a, b, projectRoot) {
   const aGlobal = a.rule.ref.origin === "global";
@@ -4702,7 +5674,7 @@ function findRule(rules, name2) {
 // src/host/rules/inject.ts
 import { randomUUID } from "node:crypto";
 import { stat as stat11 } from "node:fs/promises";
-import path20 from "node:path";
+import path21 from "node:path";
 
 // src/host/rules/render.ts
 var OPEN = "<system-reminder>";
@@ -4900,10 +5872,10 @@ function createRuleInjector(deps) {
     const tokens = pathTokens(text);
     if (tokens.length === 0) return;
     await Promise.all(tokens.map(async (token) => {
-      const resolved = path20.resolve(state.cwd, token);
+      const resolved = path21.resolve(state.cwd, token);
       const info = await stat11(resolved).catch(() => void 0);
       if (info === void 0) return;
-      state.touchedPaths.add(info.isDirectory() ? resolved : path20.dirname(resolved));
+      state.touchedPaths.add(info.isDirectory() ? resolved : path21.dirname(resolved));
     }));
   };
   return {
@@ -4998,7 +5970,7 @@ function createRuleInjector(deps) {
       if (typeof raw !== "string" || raw.trim() === "") return;
       const state = states.get(exec.agent);
       if (state === void 0) return;
-      state.touchedPaths.add(path20.resolve(state.cwd, raw.trim()));
+      state.touchedPaths.add(path21.resolve(state.cwd, raw.trim()));
     },
     markLoaded(agent, name2) {
       const state = states.get(agent);
@@ -5037,7 +6009,7 @@ function createRuleInjector(deps) {
 }
 
 // src/host/rules/routes.ts
-import path22 from "node:path";
+import path23 from "node:path";
 
 // src/shared/rules-types.ts
 var RULE_MODES = ["always", "smart", "manual"];
@@ -5048,7 +6020,7 @@ function isRuleMode(value) {
 // src/host/rules/store.ts
 import { existsSync as existsSync3 } from "node:fs";
 import { mkdir as mkdir5, readFile as readFile9, rename as rename4 } from "node:fs/promises";
-import path21 from "node:path";
+import path22 from "node:path";
 
 // src/shared/rules-frontmatter.ts
 function parseRuleBoolean(value) {
@@ -5224,7 +6196,7 @@ function createRuleStore(deps) {
       let existingData;
       const rawFrontmatter = draft.frontmatter;
       if (draft.existingPath !== void 0 && draft.existingPath !== "") {
-        const wanted = path21.resolve(draft.existingPath);
+        const wanted = path22.resolve(draft.existingPath);
         const rules = await deps.read();
         const existing = rules.find((rule) => rule.ref.path === wanted);
         if (existing === void 0) throw new RuleStoreError("not-found", `\u672A\u627E\u5230\u8981\u7F16\u8F91\u7684\u89C4\u5219 ${wanted}`);
@@ -5239,23 +6211,23 @@ function createRuleStore(deps) {
         scope = draft.scope === "global" ? "global" : "project";
         let layerRoot = deps.workspaceRoot;
         if (scope === "project" && draft.scopeDir !== void 0 && draft.scopeDir !== "") {
-          const wanted = path21.resolve(draft.scopeDir);
-          const root2 = path21.resolve(deps.workspaceRoot);
-          const relative = path21.relative(root2, wanted);
-          if (relative.startsWith("..") || path21.isAbsolute(relative)) {
+          const wanted = path22.resolve(draft.scopeDir);
+          const root2 = path22.resolve(deps.workspaceRoot);
+          const relative = path22.relative(root2, wanted);
+          if (relative.startsWith("..") || path22.isAbsolute(relative)) {
             throw new RuleStoreError("invalid", `\u76EE\u6807\u76EE\u5F55\u5FC5\u987B\u4F4D\u4E8E\u5DE5\u4F5C\u533A\u4E4B\u5185\uFF1A${draft.scopeDir}`);
           }
           layerRoot = wanted;
         }
-        const root = scope === "global" ? deps.globalDir : path21.join(layerRoot, RULES_PROJECT_DIR, RULES_DIR_NAME);
-        target = path21.join(root, `${draft.name}.md`);
+        const root = scope === "global" ? deps.globalDir : path22.join(layerRoot, RULES_PROJECT_DIR, RULES_DIR_NAME);
+        target = path22.join(root, `${draft.name}.md`);
         if (existsSync3(target)) {
           throw new RuleStoreError("conflict", `"${draft.name}" \u5DF2\u5B58\u5728\u4E8E\u76EE\u6807\u76EE\u5F55\uFF1B\u8BF7\u6539\u4E3A\u7F16\u8F91\u5DF2\u6709\u89C4\u5219\uFF0C\u6216\u5148\u5220\u9664\u518D\u65B0\u5EFA`);
         }
         const rules = deps.readLayer === void 0 || scope === "global" ? await deps.read() : await deps.readLayer(layerRoot);
         const ownerRoot = scope === "global" ? deps.globalDir : layerRoot;
         const sameName = rules.find(
-          (rule) => rule.parsed.name === draft.name && rule.ref.origin === scope && path21.resolve(rule.ref.scopeDir) === path21.resolve(ownerRoot)
+          (rule) => rule.parsed.name === draft.name && rule.ref.origin === scope && path22.resolve(rule.ref.scopeDir) === path22.resolve(ownerRoot)
         );
         if (sameName !== void 0) {
           throw new RuleStoreError(
@@ -5278,12 +6250,12 @@ ${body}`;
         const data = saveFrontmatter2(draft, existingData, scope);
         text = data === null ? body : serializeFrontmatter({ data, body, hasFrontmatter: true });
       }
-      await io2("create the rules directory", () => mkdir5(path21.dirname(target), { recursive: true }));
+      await io2("create the rules directory", () => mkdir5(path22.dirname(target), { recursive: true }));
       await io2("write the rule", () => writeDocumentAtomic(target, text));
-      return { name: draft.name, path: target, displayPath: path21.basename(target) };
+      return { name: draft.name, path: target, displayPath: path22.basename(target) };
     },
     async setGlobal(filePath, enabled) {
-      const wanted = path21.resolve(filePath);
+      const wanted = path22.resolve(filePath);
       const rules = await deps.read();
       const existing = rules.find((rule) => rule.ref.path === wanted);
       if (existing === void 0) throw new RuleStoreError("not-found", `\u672A\u627E\u5230\u89C4\u5219 ${wanted}`);
@@ -5298,15 +6270,15 @@ ${body}`;
       return { name: existing.parsed.name, path: wanted, enabled };
     },
     async remove(filePath) {
-      const wanted = path21.resolve(filePath);
+      const wanted = path22.resolve(filePath);
       const rules = await deps.read();
       const existing = rules.find((rule) => rule.ref.path === wanted);
       if (existing === void 0) throw new RuleStoreError("not-found", `\u672A\u627E\u5230\u8981\u5220\u9664\u7684\u89C4\u5219 ${wanted}`);
       if (!existing.row.writable) throw new RuleStoreError("invalid", "\u8FD9\u4E2A\u89C4\u5219\u6587\u4EF6\u4E0D\u80FD\u5728\u8FD9\u91CC\u5220\u9664");
-      const trash = path21.join(path21.dirname(wanted), RULES_TRASH_DIR);
+      const trash = path22.join(path22.dirname(wanted), RULES_TRASH_DIR);
       await io2("create the trash directory", () => mkdir5(trash, { recursive: true }));
       const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-      const moved = path21.join(trash, `${path21.basename(wanted, ".md")}-${stamp}.md`);
+      const moved = path22.join(trash, `${path22.basename(wanted, ".md")}-${stamp}.md`);
       await io2("move the rule to trash", () => rename4(wanted, moved));
       return { name: existing.parsed.name, trashed: moved };
     }
@@ -5314,11 +6286,11 @@ ${body}`;
 }
 
 // src/host/rules/routes.ts
-function asWorkspace3(raw) {
+function asWorkspace4(raw) {
   if (typeof raw !== "string" || raw.trim() === "") return void 0;
   const value = raw.trim();
-  if (!path22.isAbsolute(value)) return void 0;
-  return path22.resolve(value);
+  if (!path23.isAbsolute(value)) return void 0;
+  return path23.resolve(value);
 }
 function statusOf2(error) {
   switch (error.code) {
@@ -5350,12 +6322,12 @@ function createRuleRoutes(deps) {
         return;
       }
       deps.warn(error);
-      writeJson(response, 500, { error: messageOf3(error) });
+      writeJson(response, 500, { error: messageOf5(error) });
     }
   };
-  const resolveWorkspace3 = (raw) => asWorkspace3(raw) ?? deps.defaultWorkspace();
+  const resolveWorkspace4 = (raw) => asWorkspace4(raw) ?? deps.defaultWorkspace();
   const resolveDirectory = (workspace, session) => {
-    const explicit = asWorkspace3(workspace);
+    const explicit = asWorkspace4(workspace);
     if (explicit !== void 0) return explicit;
     if (typeof session === "string" && session !== "" && deps.cwdOfSession !== void 0) {
       const fromSession = deps.cwdOfSession(session);
@@ -5389,8 +6361,8 @@ function createRuleRoutes(deps) {
   const read = wrap(async (_request, response, url) => {
     const rulePath = queryParam(url.searchParams, "path");
     if (rulePath === void 0) throw new RouteError(400, "expected ?path=");
-    const workspace = resolveWorkspace3(queryParam(url.searchParams, "workspace"));
-    const found = (await deps.read(workspace)).rules.find((rule) => rule.ref.path === path22.resolve(rulePath));
+    const workspace = resolveWorkspace4(queryParam(url.searchParams, "workspace"));
+    const found = (await deps.read(workspace)).rules.find((rule) => rule.ref.path === path23.resolve(rulePath));
     if (found === void 0) throw new RouteError(404, `no rule at "${rulePath}"`);
     const detail = { ...found.row, body: found.parsed.body, frontmatter: found.parsed.frontmatter };
     writeJson(response, 200, detail);
@@ -5409,7 +6381,7 @@ function createRuleRoutes(deps) {
     const rulePath = typeof body["path"] === "string" && body["path"].trim() !== "" ? body["path"].trim() : void 0;
     const scopeDir = typeof body["scopeDir"] === "string" && body["scopeDir"].trim() !== "" ? body["scopeDir"].trim() : void 0;
     try {
-      const result = await deps.storeFor(resolveWorkspace3(body["workspace"])).save({
+      const result = await deps.storeFor(resolveWorkspace4(body["workspace"])).save({
         name: name2,
         mode,
         description: typeof body["description"] === "string" ? body["description"] : "",
@@ -5431,14 +6403,14 @@ function createRuleRoutes(deps) {
     const rulePath = body["path"];
     if (typeof rulePath !== "string" || rulePath.trim() === "") throw new RouteError(400, "path is required");
     try {
-      writeJson(response, 200, await deps.storeFor(resolveWorkspace3(body["workspace"])).remove(rulePath.trim()));
+      writeJson(response, 200, await deps.storeFor(resolveWorkspace4(body["workspace"])).remove(rulePath.trim()));
     } catch (error) {
       if (error instanceof RuleStoreError) throw new RouteError(statusOf2(error), error.message);
       throw error;
     }
   });
   const requireRule = async (rulePath, workspace) => {
-    const found = (await deps.read(workspace)).rules.find((rule) => rule.ref.path === path22.resolve(rulePath));
+    const found = (await deps.read(workspace)).rules.find((rule) => rule.ref.path === path23.resolve(rulePath));
     if (found === void 0) throw new RouteError(404, `no rule at "${rulePath}"`);
     if (found.row.invalid) throw new RouteError(409, `the rule is invalid: ${found.row.problem ?? "cannot be applied"}`);
     return found;
@@ -5450,7 +6422,7 @@ function createRuleRoutes(deps) {
     if (rulePath === "") throw new RouteError(400, "path is required");
     const enabled = body["enabled"];
     if (typeof enabled !== "boolean") throw new RouteError(400, "expected { path, enabled }");
-    const workspace = resolveWorkspace3(body["workspace"]);
+    const workspace = resolveWorkspace4(body["workspace"]);
     const scope = await canonicalWorkspaceRoot(workspace);
     if (deps.lifecycle?.isPaused(scope) === true) {
       throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
@@ -5477,7 +6449,7 @@ function createRuleRoutes(deps) {
       throw new RouteError(400, "expected override: 'enabled' | 'disabled' | 'default'");
     }
     if (deps.overrides === void 0) throw new RouteError(503, "the override store is unavailable in this composition");
-    const workspace = resolveWorkspace3(body["workspace"]);
+    const workspace = resolveWorkspace4(body["workspace"]);
     const scope = await canonicalWorkspaceRoot(workspace);
     if (deps.lifecycle?.isPaused(scope) === true) {
       throw new RouteError(409, "this workspace has a retired configuration; restore or discard it first");
@@ -5583,9 +6555,136 @@ function createRulesLoadTool(deps) {
   return deps.define === void 0 ? definition : deps.define(definition);
 }
 
-// src/host/store/settings-store.ts
+// src/host/store/mcp-global-store.ts
 import { readFile as readFile10, stat as stat12 } from "node:fs/promises";
 var MAX_FILE_BYTES2 = 256 * 1024;
+var FORMAT_VERSION2 = 1;
+function messageOf7(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function isMissing5(error) {
+  return typeof error === "object" && error !== null && error.code === "ENOENT";
+}
+function parseDocument2(text) {
+  const out = /* @__PURE__ */ new Map();
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return out;
+  }
+  if (typeof parsed !== "object" || parsed === null) return out;
+  const servers = parsed.servers;
+  if (typeof servers !== "object" || servers === null || Array.isArray(servers)) return out;
+  for (const [name2, value] of Object.entries(servers)) {
+    if (!isMcpServerName(name2) || typeof value !== "boolean") continue;
+    out.set(name2, value);
+  }
+  return out;
+}
+var McpGlobalStore = class {
+  filePath;
+  values = /* @__PURE__ */ new Map();
+  loaded = false;
+  lastError = null;
+  /** Serializes writes so two toggles cannot interleave. */
+  queue = Promise.resolve();
+  /**
+   * @param options.filePath - where the document lives; null keeps it memory-only.
+   */
+  constructor(options) {
+    this.filePath = options.filePath;
+  }
+  /** The most recent load or write problem, for diagnostics. */
+  get error() {
+    return this.lastError;
+  }
+  /**
+   * Read the durable document into memory. Idempotent.
+   *
+   * @returns resolves when the in-memory view matches disk (or an empty view on failure).
+   */
+  async load() {
+    if (this.loaded) return;
+    this.loaded = true;
+    if (this.filePath === null) return;
+    let text;
+    try {
+      const info = await stat12(this.filePath);
+      if (info.size > MAX_FILE_BYTES2) {
+        this.lastError = `MCP global state file is too large (${info.size} bytes)`;
+        return;
+      }
+      text = await readFile10(this.filePath, "utf8");
+    } catch (error) {
+      if (isMissing5(error)) return;
+      this.lastError = messageOf7(error);
+      return;
+    }
+    this.values.clear();
+    for (const [name2, value] of parseDocument2(text)) this.values.set(name2, value);
+  }
+  /** The stored logical global state, or undefined when none was recorded. */
+  get(name2) {
+    return this.values.get(name2);
+  }
+  /** Every server with a stored logical global state. */
+  names() {
+    return [...this.values.keys()];
+  }
+  /** All stored logical global states, for diagnostics and the routes. */
+  all() {
+    return Object.fromEntries(this.values);
+  }
+  /**
+   * Record a logical global state only when none is stored yet.
+   *
+   * @param name - the MCP server name.
+   * @param enabled - the default derived from the official row.
+   */
+  async ensure(name2, enabled) {
+    await this.runQueued(async () => {
+      if (this.values.has(name2)) return;
+      this.values.set(name2, enabled);
+      await this.flush();
+    });
+  }
+  /** Store one server's logical global state. */
+  async set(name2, enabled) {
+    await this.runQueued(async () => {
+      if (this.values.get(name2) === enabled) return;
+      this.values.set(name2, enabled);
+      await this.flush();
+    });
+  }
+  /** Forget one server's logical global state (the server row was removed). */
+  async remove(name2) {
+    await this.runQueued(async () => {
+      if (!this.values.delete(name2)) return;
+      await this.flush();
+    });
+  }
+  /** Run one mutation inside the serialized write chain. */
+  async runQueued(run) {
+    const next = this.queue.then(run, run);
+    this.queue = next.then(
+      () => void 0,
+      () => void 0
+    );
+    await next;
+  }
+  /** Write the current view to disk atomically. */
+  async flush() {
+    if (this.filePath === null) return;
+    const document = { version: FORMAT_VERSION2, servers: Object.fromEntries(this.values) };
+    await writeDocumentAtomic(this.filePath, `${JSON.stringify(document, null, 2)}
+`);
+  }
+};
+
+// src/host/store/settings-store.ts
+import { readFile as readFile11, stat as stat13 } from "node:fs/promises";
+var MAX_FILE_BYTES3 = 256 * 1024;
 var SettingsStore = class {
   filePath;
   current = DEFAULT_SETTINGS;
@@ -5618,21 +6717,21 @@ var SettingsStore = class {
     if (this.filePath === null) return;
     let text;
     try {
-      const info = await stat12(this.filePath);
-      if (info.size > MAX_FILE_BYTES2) {
+      const info = await stat13(this.filePath);
+      if (info.size > MAX_FILE_BYTES3) {
         this.lastError = `settings file is too large (${info.size} bytes)`;
         return;
       }
-      text = await readFile10(this.filePath, "utf8");
+      text = await readFile11(this.filePath, "utf8");
     } catch (error) {
-      if (isMissing5(error)) return;
-      this.lastError = messageOf5(error);
+      if (isMissing6(error)) return;
+      this.lastError = messageOf8(error);
       return;
     }
     try {
       this.current = sanitizeSettings(JSON.parse(text));
     } catch (error) {
-      this.lastError = messageOf5(error);
+      this.lastError = messageOf8(error);
       this.current = DEFAULT_SETTINGS;
     }
   }
@@ -5664,21 +6763,21 @@ var SettingsStore = class {
     return this.current;
   }
 };
-function isMissing5(error) {
+function isMissing6(error) {
   return typeof error === "object" && error !== null && error.code === "ENOENT";
 }
-function messageOf5(error) {
+function messageOf8(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
 // src/host/workspace-choice.ts
-import path23 from "node:path";
+import path24 from "node:path";
 function chooseDefaultWorkspace(input) {
   const roots = input.registry.filter((root) => typeof root === "string" && root !== "");
   const first = roots[0] ?? null;
   if (input.rule !== "latest-session") return first;
   const cwd = input.sessionCwd;
-  if (cwd === null || cwd === "" || !path23.isAbsolute(cwd)) return first;
+  if (cwd === null || cwd === "" || !path24.isAbsolute(cwd)) return first;
   const wanted = canonicalWorkspaceRootSync(cwd);
   for (const root of roots) {
     if (canonicalWorkspaceRootSync(root) === wanted) return root;
@@ -5693,9 +6792,9 @@ function resolveHome(explicit, envName, folder) {
   if (typeof explicit === "string" && explicit !== "") return explicit;
   const fromEnv = process.env[envName];
   if (typeof fromEnv === "string" && fromEnv !== "") return fromEnv;
-  return path24.join(homedir3(), folder);
+  return path25.join(homedir3(), folder);
 }
-function messageOf6(error) {
+function messageOf9(error) {
   return error instanceof Error ? error.message : String(error);
 }
 function apply(ctx, config = {}) {
@@ -5708,11 +6807,15 @@ function apply(ctx, config = {}) {
     } catch {
     }
   };
-  const store = new OverrideStore({ filePath: path24.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
-  const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf6(error)}`));
-  const settingsStore = new SettingsStore({ filePath: path24.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
+  const store = new OverrideStore({ filePath: path25.join(dshHome, STATE_DIR_NAME, OVERRIDE_FILE_NAME) });
+  const storeReady = store.load().catch((error) => warn(`skill-manager: cannot load overrides: ${messageOf9(error)}`));
+  const mcpGlobals = new McpGlobalStore({ filePath: path25.join(dshHome, STATE_DIR_NAME, "mcp-global.json") });
+  const mcpGlobalsReady = mcpGlobals.load().catch(
+    (error) => warn(`skill-manager: cannot load MCP global state: ${messageOf9(error)}`)
+  );
+  const settingsStore = new SettingsStore({ filePath: path25.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) });
   const settingsReady = settingsStore.load().catch(
-    (error) => warn(`skill-manager: cannot load settings: ${messageOf6(error)}`)
+    (error) => warn(`skill-manager: cannot load settings: ${messageOf9(error)}`)
   );
   const moduleOn = (id) => settingsStore.get().modules[id] !== false;
   const notifyModuleChange = () => {
@@ -5742,12 +6845,12 @@ function apply(ctx, config = {}) {
     };
     push(ctx.baseUrl);
     push(process.argv[1]);
-    push(path24.join(process.cwd(), "package.json"));
+    push(path25.join(process.cwd(), "package.json"));
     const resources = process.resourcesPath;
     if (typeof resources === "string" && resources !== "") {
-      push(path24.join(resources, "app.asar", "dsh", "package.json"));
+      push(path25.join(resources, "app.asar", "dsh", "package.json"));
     }
-    push(path24.join(path24.dirname(process.execPath), "resources", "app.asar", "dsh", "package.json"));
+    push(path25.join(path25.dirname(process.execPath), "resources", "app.asar", "dsh", "package.json"));
     return bases;
   };
   const builtinSkillDirs = () => resolveBuiltinSkillDirs({
@@ -5771,12 +6874,12 @@ function apply(ctx, config = {}) {
         if (typeof root !== "string" || root === "") continue;
         rows.push({
           root,
-          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path24.basename(root),
+          name: typeof workspace.title === "string" && workspace.title !== "" ? workspace.title : path25.basename(root),
           ...typeof workspace.id === "string" && workspace.id !== "" ? { id: workspace.id } : {}
         });
       }
     } catch (error) {
-      warn(`skill-manager: cannot list workspaces: ${messageOf6(error)}`);
+      warn(`skill-manager: cannot list workspaces: ${messageOf9(error)}`);
     }
     return rows;
   };
@@ -5788,7 +6891,7 @@ function apply(ctx, config = {}) {
       const key = normalizeWorkspaceRoot(root);
       if (seen.has(key)) return;
       seen.add(key);
-      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path24.basename(root), registered });
+      rows.push({ root, name: typeof name2 === "string" && name2 !== "" ? name2 : path25.basename(root), registered });
     };
     for (const entry of registryEntries()) push(entry.root, entry.name, true);
     try {
@@ -5840,7 +6943,7 @@ function apply(ctx, config = {}) {
       registry: registryEntries().map((entry) => entry.root),
       sessionCwd: newestSessionCwd()
     });
-    return chosen === null ? process.cwd() : path24.resolve(chosen);
+    return chosen === null ? process.cwd() : path25.resolve(chosen);
   };
   const providedRows = async (workspaceRoot) => {
     try {
@@ -5862,7 +6965,7 @@ function apply(ctx, config = {}) {
       }
       return { rows, complete: snapshot.complete };
     } catch (error) {
-      warn(`skill-manager: registry snapshot failed: ${messageOf6(error)}`);
+      warn(`skill-manager: registry snapshot failed: ${messageOf9(error)}`);
       return { rows: [], complete: false };
     }
   };
@@ -5873,7 +6976,25 @@ function apply(ctx, config = {}) {
     builtinSkillDirs: builtinSkillDirs(),
     workspaceRoot: null
   }).map((spec) => spec.root);
-  const lifecycle = createLifecycle({
+  let mcpEnforcement;
+  let mcpMountReconciler;
+  let mcpEnforcementStatus = { available: false, reason: "not-loaded" };
+  const syncMcpEnforcement = () => {
+    try {
+      mcpEnforcement?.syncAll();
+    } catch (error) {
+      warn(`skill-manager: MCP workspace sync failed: ${messageOf9(error)}`);
+    }
+  };
+  const syncMcpState = () => {
+    syncMcpEnforcement();
+    try {
+      mcpMountReconciler?.reconcile();
+    } catch (error) {
+      warn(`skill-manager: MCP mount reconciliation failed: ${messageOf9(error)}`);
+    }
+  };
+  const lifecycleBase = createLifecycle({
     store,
     settings: settingsStore,
     registry: () => registryEntries().map((entry) => ({
@@ -5885,8 +7006,140 @@ function apply(ctx, config = {}) {
     now: () => Date.now(),
     warn
   });
-  const lifecycleReady = Promise.all([storeReady, settingsReady]).then(() => lifecycle.run()).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf6(error)}`));
+  const lifecycle = {
+    run: async () => {
+      await lifecycleBase.run();
+      syncMcpState();
+    },
+    decide: async (workspaceRoot, restore) => {
+      await lifecycleBase.decide(workspaceRoot, restore);
+      syncMcpState();
+    },
+    isPaused: (workspaceRoot) => lifecycleBase.isPaused(workspaceRoot),
+    restorable: (workspaceRoot) => lifecycleBase.restorable(workspaceRoot)
+  };
+  const lifecycleReady = Promise.all([storeReady, settingsReady, mcpGlobalsReady]).then(() => lifecycle.run()).catch((error) => warn(`skill-manager: lifecycle failed: ${messageOf9(error)}`));
   const cleanup = createCleanup({ store, settings: settingsStore, now: () => Date.now() });
+  const readMcpManagerRows = () => {
+    try {
+      const manager = optionalService(ctx, "mcpManager", (service) => {
+        return typeof service.list === "function";
+      });
+      return manager?.list();
+    } catch {
+      return void 0;
+    }
+  };
+  const mcpManagerRows = () => readMcpManagerRows() ?? [];
+  const mcpVisibility = createMcpVisibility({
+    overrides: store,
+    globals: mcpGlobals,
+    paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
+    officialEnabled: (name2) => {
+      for (const row of mcpManagerRows()) {
+        if (row.name === name2) return row.status?.state !== "disabled";
+      }
+      return void 0;
+    },
+    serverNames: () => readMcpManagerRows()?.map((row) => row.name).filter((name2) => typeof name2 === "string"),
+    knownWorkspaces: () => registryEntries().map((entry) => entry.root)
+  });
+  const detachMcpEnforcement = () => {
+    const handle = mcpEnforcement;
+    mcpEnforcement = void 0;
+    mcpEnforcementStatus = { available: false, reason: "not-loaded" };
+    try {
+      handle?.dispose();
+    } catch (error) {
+      warn(`skill-manager: MCP workspace enforcement dispose failed: ${messageOf9(error)}`);
+    }
+  };
+  const attachMcpEnforcement = (context) => {
+    detachMcpEnforcement();
+    const tools = optionalService(context, "tools", (service) => {
+      const face = service;
+      return typeof face.guard === "function" && typeof face.getAll === "function";
+    });
+    if (tools === void 0) {
+      mcpEnforcementStatus = { available: false, reason: "no-tools" };
+      return;
+    }
+    const workingDirectory = getWorkingDirectory(context);
+    if (workingDirectory === void 0) {
+      mcpEnforcementStatus = { available: false, reason: "no-working-directory" };
+      return;
+    }
+    if (typeof context.on !== "function") {
+      mcpEnforcementStatus = { available: false, reason: "no-events" };
+      return;
+    }
+    const agents = optionalService(context, "agents", (service) => {
+      const face = service;
+      return typeof face.list === "function" && typeof face.get === "function";
+    });
+    try {
+      mcpEnforcement = createMcpEnforcement({
+        store,
+        visibility: mcpVisibility,
+        tools,
+        workingDirectory,
+        ...agents === void 0 ? {} : { agents },
+        ...context.workspaceRegistry === void 0 ? {} : { workspaceRegistry: context.workspaceRegistry },
+        on: (event, listener) => {
+          const off = context.on?.(event, listener);
+          return typeof off === "function" ? off : () => void 0;
+        },
+        warn: (message) => warn(message)
+      });
+      mcpEnforcementStatus = { available: true, reason: null };
+    } catch (error) {
+      warn(`skill-manager: MCP workspace enforcement unavailable: ${messageOf9(error)}`);
+      mcpEnforcement = void 0;
+      mcpEnforcementStatus = { available: false, reason: "unsupported" };
+    }
+  };
+  const detachMcpMount = () => {
+    const reconciler = mcpMountReconciler;
+    mcpMountReconciler = void 0;
+    try {
+      reconciler?.dispose();
+    } catch (error) {
+      warn(`skill-manager: MCP mount reconciliation dispose failed: ${messageOf9(error)}`);
+    }
+  };
+  let mountContext;
+  let mountWanted = false;
+  const tryAttachMcpMount = () => {
+    if (!mountWanted || mountContext === void 0 || mcpMountReconciler !== void 0) return;
+    const context = mountContext;
+    const connectors = optionalService(context, "connectors", (service) => {
+      const face = service;
+      return typeof face.watchServers === "function" && typeof face.setServerEnabled === "function";
+    });
+    if (connectors === void 0) return;
+    try {
+      mcpMountReconciler = createMcpMountReconciler({
+        connectors,
+        visibility: mcpVisibility,
+        globals: mcpGlobals,
+        removeServers: (names) => removeMcpServers(
+          {
+            store,
+            removeGlobal: (name2) => mcpGlobals.remove(name2),
+            warn
+          },
+          names
+        ),
+        ...config.mcpMountRetryDelaysMs === void 0 ? {} : { retryDelaysMs: config.mcpMountRetryDelaysMs },
+        onChanged: syncMcpState,
+        warn: (message) => warn(message)
+      });
+    } catch (error) {
+      warn(`skill-manager: MCP mount reconciliation unavailable: ${messageOf9(error)}`);
+      mcpMountReconciler = void 0;
+    }
+  };
+  void Promise.all([storeReady, mcpGlobalsReady]).then(() => tryAttachMcpMount()).catch(() => void 0);
   const catalog = createCatalog({
     dshHome,
     agentsHome,
@@ -5905,7 +7158,7 @@ function apply(ctx, config = {}) {
     try {
       provider?.invalidate();
     } catch (error) {
-      warn(`skill-manager: invalidate failed: ${messageOf6(error)}`);
+      warn(`skill-manager: invalidate failed: ${messageOf9(error)}`);
     }
     try {
       ctx.emit("skills/change");
@@ -5914,15 +7167,15 @@ function apply(ctx, config = {}) {
   };
   const readSkill = async (skillName, filePath) => {
     try {
-      const { readFile: readFile11 } = await import("node:fs/promises");
-      const parsed = parseFrontmatter(await readFile11(filePath, "utf8"));
+      const { readFile: readFile12 } = await import("node:fs/promises");
+      const parsed = parseFrontmatter(await readFile12(filePath, "utf8"));
       const rawDescription = parsed.data["description"];
       const description = typeof rawDescription === "string" && rawDescription.trim() !== "" ? rawDescription.trim() : skillName;
       const rawWhenToUse = parsed.data["whenToUse"] ?? parsed.data["when-to-use"];
       const whenToUse = typeof rawWhenToUse === "string" && rawWhenToUse.trim() !== "" ? rawWhenToUse.trim() : void 0;
       return { description, whenToUse, content: parsed.body, path: filePath };
     } catch (error) {
-      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf6(error)}`);
+      warn(`skill-manager: cannot read '${skillName}' at ${filePath}: ${messageOf9(error)}`);
       return void 0;
     }
   };
@@ -5941,7 +7194,7 @@ function apply(ctx, config = {}) {
         }
       );
     } catch (error) {
-      warn(`skill-manager: override provider registration failed: ${messageOf6(error)}`);
+      warn(`skill-manager: override provider registration failed: ${messageOf9(error)}`);
       provider = null;
     }
     return () => {
@@ -5952,6 +7205,49 @@ function apply(ctx, config = {}) {
       provider = null;
     };
   }, "skill-manager: override provider");
+  const mcpInject = ctx.inject;
+  if (mcpInject === void 0) {
+    ctx.effect(() => {
+      attachMcpEnforcement(ctx);
+      return () => detachMcpEnforcement();
+    }, "skill-manager: MCP workspace enforcement");
+  } else {
+    try {
+      mcpInject.call(ctx, ["tools"], (child) => {
+        child.effect(() => {
+          attachMcpEnforcement(child);
+          return () => detachMcpEnforcement();
+        }, "skill-manager: MCP workspace enforcement");
+      });
+    } catch (error) {
+      warn(`skill-manager: MCP workspace enforcement could not be wired: ${messageOf9(error)}`);
+      mcpEnforcementStatus = { available: false, reason: "unsupported" };
+    }
+  }
+  const wireMcpMount = (context) => {
+    context.effect(() => {
+      mountContext = context;
+      mountWanted = true;
+      tryAttachMcpMount();
+      return () => {
+        mountWanted = false;
+        mountContext = void 0;
+        detachMcpMount();
+      };
+    }, "skill-manager: MCP mount reconciliation");
+  };
+  const mcpConnectorsInject = ctx.inject;
+  if (mcpConnectorsInject === void 0) {
+    wireMcpMount(ctx);
+  } else {
+    try {
+      mcpConnectorsInject.call(ctx, ["connectors"], (child) => {
+        wireMcpMount(child);
+      });
+    } catch (error) {
+      warn(`skill-manager: MCP mount reconciliation could not be wired: ${messageOf9(error)}`);
+    }
+  }
   ctx.effect(() => {
     const off = ctx.on?.("domain/changed", (payload) => {
       const domain = payload?.domain;
@@ -6049,8 +7345,8 @@ function apply(ctx, config = {}) {
                 dispose();
               };
             } catch (error) {
-              delegationNotes.add(`the delegate tool failed to register: ${messageOf6(error)}`);
-              warn(`skill-manager: delegate tool registration failed: ${messageOf6(error)}`);
+              delegationNotes.add(`the delegate tool failed to register: ${messageOf9(error)}`);
+              warn(`skill-manager: delegate tool registration failed: ${messageOf9(error)}`);
               return () => void 0;
             }
           },
@@ -6058,11 +7354,11 @@ function apply(ctx, config = {}) {
         );
       });
     } catch (error) {
-      delegationNotes.add(`the delegate tool could not be wired: ${messageOf6(error)}`);
-      warn(`skill-manager: delegation unavailable: ${messageOf6(error)}`);
+      delegationNotes.add(`the delegate tool could not be wired: ${messageOf9(error)}`);
+      warn(`skill-manager: delegation unavailable: ${messageOf9(error)}`);
     }
   }
-  const rulesHome = config.rulesHome !== void 0 && config.rulesHome !== "" ? path24.resolve(config.rulesHome) : process.env["DSH_RULES_HOME"] !== void 0 && process.env["DSH_RULES_HOME"] !== "" ? path24.resolve(process.env["DSH_RULES_HOME"]) : path24.join(dshHome, RULES_DIR_NAME);
+  const rulesHome = config.rulesHome !== void 0 && config.rulesHome !== "" ? path25.resolve(config.rulesHome) : process.env["DSH_RULES_HOME"] !== void 0 && process.env["DSH_RULES_HOME"] !== "" ? path25.resolve(process.env["DSH_RULES_HOME"]) : path25.join(dshHome, RULES_DIR_NAME);
   const cwdOfAgent = (agent) => {
     if (typeof agent !== "object" || agent === null) return defaultWorkspace();
     const session = agent.session;
@@ -6090,8 +7386,8 @@ function apply(ctx, config = {}) {
         const off = ctx.on?.(event, listener, options);
         if (typeof off === "function") listeners.push(off);
       } catch (error) {
-        warn(`skill-manager: cannot subscribe to '${event}': ${messageOf6(error)}`);
-        injectionNotes.add(`cannot subscribe to '${event}': ${messageOf6(error)}`);
+        warn(`skill-manager: cannot subscribe to '${event}': ${messageOf9(error)}`);
+        injectionNotes.add(`cannot subscribe to '${event}': ${messageOf9(error)}`);
       }
     };
     subscribe("agent/pre-step", (...args) => {
@@ -6132,7 +7428,7 @@ function apply(ctx, config = {}) {
     try {
       dispose();
     } catch (error) {
-      warn(`skill-manager: rule loader tool dispose failed: ${messageOf6(error)}`);
+      warn(`skill-manager: rule loader tool dispose failed: ${messageOf9(error)}`);
     }
   };
   const syncRuleTool = () => {
@@ -6154,8 +7450,8 @@ function apply(ctx, config = {}) {
       rulesToolReady = true;
       toolNotes.clear();
     } catch (error) {
-      toolNotes.add(`the rule loader tool failed to register: ${messageOf6(error)}`);
-      warn(`skill-manager: rule loader tool registration failed: ${messageOf6(error)}`);
+      toolNotes.add(`the rule loader tool failed to register: ${messageOf9(error)}`);
+      warn(`skill-manager: rule loader tool registration failed: ${messageOf9(error)}`);
     }
   };
   const ruleToolInject = ctx.inject;
@@ -6186,8 +7482,8 @@ function apply(ctx, config = {}) {
         );
       });
     } catch (error) {
-      toolNotes.add(`the rule loader tool could not be wired: ${messageOf6(error)}`);
-      warn(`skill-manager: rule loader tool unavailable: ${messageOf6(error)}`);
+      toolNotes.add(`the rule loader tool could not be wired: ${messageOf9(error)}`);
+      warn(`skill-manager: rule loader tool unavailable: ${messageOf9(error)}`);
     }
   }
   ctx.effect(() => {
@@ -6200,7 +7496,7 @@ function apply(ctx, config = {}) {
         if (typeof off === "function") off();
       };
     } catch (error) {
-      warn(`skill-manager: cannot subscribe to 'skills/change' for the rule loader tool: ${messageOf6(error)}`);
+      warn(`skill-manager: cannot subscribe to 'skills/change' for the rule loader tool: ${messageOf9(error)}`);
       return () => void 0;
     }
   }, "skill-manager: rule loader tool module switch");
@@ -6259,6 +7555,7 @@ function apply(ctx, config = {}) {
         notifyModuleChange();
         invalidate();
       },
+      onMcpStateChanged: syncMcpState,
       invalidate,
       warn
     });
@@ -6273,7 +7570,23 @@ function apply(ctx, config = {}) {
       warn,
       enabled: () => moduleOn("agents")
     });
-    const disposers = [...routes, ...agentRoutes, ...ruleRoutes].map(
+    const mcpOverrideRoutes = createMcpOverrideRoutes({
+      store,
+      ready: lifecycleReady,
+      lifecycle,
+      defaultWorkspace,
+      enforcement: () => ({
+        ...mcpEnforcementStatus,
+        visibilityDegraded: mcpEnforcement?.visibilityDegraded() ?? false
+      }),
+      visibility: mcpVisibility,
+      officialServerNames: () => mcpMountReconciler?.officialNames(),
+      mountStatus: (name2) => mcpMountReconciler?.status(name2),
+      clearMountNotice: (name2) => mcpMountReconciler?.clearNotice(name2),
+      onChanged: syncMcpState,
+      warn
+    });
+    const disposers = [...routes, ...agentRoutes, ...ruleRoutes, ...mcpOverrideRoutes].map(
       (route) => ctx.webServer.register(route)
     );
     return () => {
