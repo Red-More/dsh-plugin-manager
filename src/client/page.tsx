@@ -19,7 +19,7 @@ import { SettingsDialog } from './components/settings-dialog.js'
 import { UploadDialog } from './components/upload-dialog.js'
 import { RulesPane } from './components/rules-pane.js'
 import { dictionaryFor, format, type Translate } from './hooks.js'
-import type { McpSyncController } from './mcp-controller.js'
+import { createMcpApi } from './mcp-api.js'
 import { McpPanel } from './mcp-panel.js'
 import { createRulesApi, type RulesApi } from './rules-api.js'
 import { SkillManagerPanel, type DialogState } from './panel.js'
@@ -29,13 +29,12 @@ import { CSS } from './styles.js'
 export interface SkillManagerPageProps {
   readonly api: Api
   readonly locale: string
-  /** The shared official-Remote controller; absent in shells without the MCP Remote. */
-  readonly mcpController?: McpSyncController | undefined
 }
 
 /** Render the panel surface and its dialogs. */
-export function SkillManagerPage({ api, locale, mcpController }: SkillManagerPageProps): ReactNode {
+export function SkillManagerPage({ api, locale }: SkillManagerPageProps): ReactNode {
   const rulesApi: RulesApi = useMemo(() => createRulesApi(), [])
+  const mcpApi = useMemo(() => createMcpApi(), [])
 
   const [dialog, setDialog] = useState<DialogState | undefined>(undefined)
   const [payload, setPayload] = useState<ListPayload | undefined>(undefined)
@@ -123,11 +122,11 @@ export function SkillManagerPage({ api, locale, mcpController }: SkillManagerPag
 
   /**
    * The MCP tab body, built from the shared picker's workspace like the other
-   * tabs: server rows stay official Connectors rows, while the workspace layer
-   * is read and written for the workspace in view.
+   * tabs: the plugin's own repository and this workspace's `.agent/mcp.json`
+   * are read and written for the workspace in view.
    */
   const mcpContent = (workspaceRoot: string): ReactNode => (
-    <McpPanel controller={mcpController} workspace={workspaceRoot} tt={tt} />
+    <McpPanel api={mcpApi} locale={locale} workspace={workspaceRoot} tt={tt} />
   )
 
   /**

@@ -1,370 +1,428 @@
 /**
- * Pure view helpers for the MCP tab.
+ * Pure filtering and form logic for the MCP module.
  *
- * They turn the official state shapes (a custom-server row, a manager runtime
- * view, a probe result) into the small pieces of copy and tone the list and the
- * editor render, so those decisions are testable without React.
+ * Kept free of React so the rules can be tested directly: server-name grammar,
+ * definition completeness, the four-cell enablement matrix, and the matching that
+ * decides which rows a query shows. A render test cannot answer "which rows would
+ * this query show", because server rendering never runs a keystroke.
  *
  * @module dsh-plugin-manager/client/mcp-view
  */
 
+import { MCP_NAME_MAX, isMcpName, mcpToolPrefix } from '../shared/mcp-constants.js'
+import type { MessageKey } from './i18n.js'
 import type {
-  McpCustomServerView,
-  McpManagedServerView,
-  McpProbeState,
-  McpRawEntry,
+  McpDefinition,
+  McpGroup,
+  McpKeyValue,
+  McpRow,
+  McpRuntimeState,
+  McpScope,
 } from '../shared/mcp-types.js'
-import { resolveMcpEnablement, type McpEnablement } from '../shared/mcp-enablement.js'
-import type { OverrideValue } from '../shared/types.js'
-import type { Translate } from './hooks.js'
 
-/** Fields the official form edits; top-level fields beyond these are preserved from the previous entry. */
-const FORM_FIELD_NAMES: readonly string[] = [
-  'serverName', 'transport', 'url', 'headers', 'command', 'args', 'env', 'cwd', 'enabled', 'oauth',
-]
-const FORM_FIELD_SET = new Set(FORM_FIELD_NAMES)
-const OAUTH_EDITABLE = new Set(['clientId', 'scope'])
-
-/** The visual tone of one badge. */
-export type McpTone = 'ok' | 'warn' | 'error' | 'muted'
-
-/** A runtime status rendered as text. */
-export interface McpRuntimeSummary {
-  readonly label: string
-  readonly detail: string | undefined
-  readonly tone: McpTone
+/** The active filter set. */
+export interface McpFilter {
+  readonly query: string
+  readonly scope: 'all' | McpScope
+  readonly status: 'all' | 'enabled' | 'disabled'
 }
 
 /**
- * The runtime view of one server, preferring the configured record.
+ * Match rank: 0 name, 1 tool name, 2 description, undefined when no match.
  *
- * @param runtime - the latest official manager list.
- * @param name - the configured server name.
- * @returns the matching record, or undefined.
+ * A tool-name hit outranks a description hit because a user who types a tool name
+ * is looking for the server that owns it, not for prose that happens to mention it.
+ *
+ * @param row - the server.
+ * @param needle - the lowercased query.
+ * @returns the rank, or undefined.
  */
-export function runtimeViewOf(
-  runtime: readonly McpManagedServerView[],
-  name: string,
-): McpManagedServerView | undefined {
-  let fallback: McpManagedServerView | undefined
-  for (const view of runtime) {
-    if (view.name !== name) continue
-    if (view.configured) return view
-    fallback ??= view
+function matchRank(row: McpRow, needle: string): number | undefined {
+  if (needle === '') return 0
+  if (row.name.toLowerCase().includes(needle)) return 0
+  for (const tool of row.runtime.tools) {
+    if (tool.toLowerCase().includes(needle)) return 1
   }
-  return fallback
+  if (row.description.toLowerCase().includes(needle)) return 2
+  if (endpointOf(row.definition).toLowerCase().includes(needle)) return 2
+  return undefined
+}
+
+/** Whether a row survives the scope filter. */
+function inScope(row: McpRow, scope: McpFilter['scope']): boolean {
+  return scope === 'all' || row.scope === scope
+}
+
+/** Whether a row survives the status filter. */
+function inStatus(row: McpRow, status: McpFilter['status']): boolean {
+  if (status === 'all') return true
+  if (status === 'enabled') return row.effectiveEnabled
+  return !row.effectiveEnabled
 }
 
 /**
- * Render one manager runtime status.
+ * Apply every filter to the MCP groups.
  *
- * @param view - the manager record, when one exists.
- * @param tt - the active dictionary.
- * @returns the label, optional detail and badge tone; undefined when no record exists.
+ * @param groups - the catalog groups.
+ * @param filter - the active filter set.
+ * @returns the surviving groups, each in match order.
  */
-export function runtimeSummary(
-  view: McpManagedServerView | undefined,
-  tt: Translate,
-): McpRuntimeSummary | undefined {
-  if (view === undefined) return undefined
-  const status = view.status
-  switch (status.state) {
-    case 'connected':
-      return {
-        label: tt('mcp.runtime.connected'),
-        detail: tt('mcp.runtime.toolCount', { count: status.toolCount }),
-        tone: 'ok',
-      }
-    case 'connecting':
-      return { label: tt('mcp.runtime.connecting'), detail: undefined, tone: 'warn' }
-    case 'reconnecting':
-      return {
-        label: tt('mcp.runtime.reconnecting'),
-        detail: tt('mcp.runtime.reconnectingDetail', { attempt: status.attempt, maxAttempts: status.maxAttempts }),
-        tone: 'warn',
-      }
-    case 'waiting-credentials':
-      return { label: tt('mcp.runtime.waitingCredentials'), detail: status.lastError, tone: 'warn' }
-    case 'waiting-authorization':
-      return {
-        label: tt('mcp.runtime.waitingAuthorization'),
-        detail: status.lastError,
-        tone: 'warn',
-      }
-    case 'failed': {
-      let detail: string | undefined
-      if (status.reason === 'cleanup') {
-        detail = status.result.cleanupError
-          ?? (status.result.closeConfirmed ? undefined : tt('mcp.runtime.cleanupUnconfirmed'))
-      } else {
-        detail = status.lastError
-      }
-      return { label: tt('mcp.runtime.failed'), detail, tone: 'error' }
+export function filterMcpGroups(groups: readonly McpGroup[], filter: McpFilter): McpGroup[] {
+  const needle = filter.query.trim().toLowerCase()
+  const result: McpGroup[] = []
+
+  for (const group of groups) {
+    const scored: Array<{ row: McpRow; rank: number }> = []
+    for (const row of group.servers) {
+      if (!inScope(row, filter.scope)) continue
+      if (!inStatus(row, filter.status)) continue
+      const rank = matchRank(row, needle)
+      if (rank === undefined) continue
+      scored.push({ row, rank })
     }
-    case 'closed':
-      return {
-        label: tt('mcp.runtime.closed'),
-        detail: status.result.cleanupError
-          ?? (status.result.closeConfirmed ? undefined : tt('mcp.runtime.cleanupUnconfirmed')),
-        tone: 'muted',
-      }
-    case 'disabled':
-      return { label: tt('mcp.runtime.disabled'), detail: undefined, tone: 'muted' }
-    default:
-      return { label: tt('mcp.runtime.unknown'), detail: undefined, tone: 'muted' }
+    if (scored.length === 0) continue
+    scored.sort((a, b) => a.rank - b.rank || a.row.name.localeCompare(b.row.name))
+    result.push({ ...group, servers: scored.map((entry) => entry.row) })
   }
+  return result
 }
 
-/**
- * The endpoint summary of a custom-server row.
- *
- * @param server - the row.
- * @returns the command line (stdio) or URL (http); undefined when the config cannot be read.
- */
-export function serverTarget(server: McpCustomServerView): string | undefined {
-  const raw = server.raw
-  if (raw === undefined) return undefined
-  if (raw['transport'] === 'stdio') {
-    const command = typeof raw['command'] === 'string' ? raw['command'] : ''
-    const args = Array.isArray(raw['args'])
-      ? raw['args'].filter((arg): arg is string => typeof arg === 'string' && arg !== '')
-      : []
-    return [command, ...args].filter((part) => part !== '').join(' ')
+/** Count the rows in a filtered view. */
+export function countMcpRows(groups: readonly McpGroup[]): number {
+  return groups.reduce((sum, group) => sum + group.servers.length, 0)
+}
+
+/** The endpoint a definition points at, for display and search. */
+export function endpointOf(definition: McpDefinition): string {
+  if (definition.transport === 'stdio') {
+    const args = definition.args ?? []
+    const command = definition.command ?? ''
+    return args.length === 0 ? command : `${command} ${args.join(' ')}`
   }
-  return typeof raw['url'] === 'string' ? raw['url'] : undefined
+  return definition.url ?? ''
 }
+
+/** Which layer makes a row effective in this workspace. */
+export type McpRowState = 'global-enabled' | 'workspace-enabled' | 'global-disabled'
 
 /**
- * The state label of a custom-server row.
+ * The state a row displays.
  *
- * @param server - the row.
- * @param tt - the active dictionary.
- * @returns the label for the official row state.
+ * The global file wins the label when it is present, because then every
+ * repository server is enabled regardless of the workspace file. Otherwise a
+ * workspace entry enables the row here; with neither layer it is disabled.
  */
-export function serverStateLabel(server: McpCustomServerView, tt: Translate): string {
-  if (server.state === 'on') return tt('mcp.row.state.on')
-  if (server.state === 'off') return tt('mcp.row.state.off')
-  return tt('mcp.row.state.failed')
+export function mcpRowStateOf(row: McpRow): McpRowState {
+  if (row.globalEnabled) return 'global-enabled'
+  if (row.workspaceEnabled || row.override === 'enabled') return 'workspace-enabled'
+  return 'global-disabled'
 }
 
-/** Whether the official row switch is on (a failed row is still enabled). */
-export function serverGlobalEnabled(server: McpCustomServerView): boolean {
-  return server.state !== 'off'
-}
-
-/** The merged enablement of one server in the workspace in view. */
-export interface McpRowEnablement extends McpEnablement {
-  /** The logical global switch shown for the row. */
-  readonly globalEnabled: boolean
-}
-
-/**
- * Merge one official row with the workspace override in view.
- *
- * @param server - the official row.
- * @param override - the workspace override, `default` when none is recorded.
- * @param globalEnabled - the logical global switch; defaults to the official row state.
- * @returns the global, override and effective state shown on the row.
- */
-export function mcpRowEnablement(
-  server: McpCustomServerView,
-  override: OverrideValue,
-  globalEnabled: boolean = serverGlobalEnabled(server),
-): McpRowEnablement {
-  return { globalEnabled, ...resolveMcpEnablement({ globalEnabled, override }) }
-}
-
-/** Which layer decides one row, the same four names the other modules use. */
-export type McpRowState = 'global-enabled' | 'workspace-enabled' | 'global-disabled' | 'workspace-disabled'
-
-/** Which of the four states one row is in. */
-export function mcpRowStateOf(globalEnabled: boolean, override: OverrideValue): McpRowState {
-  if (override === 'enabled') return 'workspace-enabled'
-  if (override === 'disabled') return 'workspace-disabled'
-  return globalEnabled ? 'global-enabled' : 'global-disabled'
-}
-
-/** The writes one MCP row action performs. An omitted layer is untouched. */
-export interface McpActionCommand {
-  /** The official global switch's new value. */
-  readonly global?: boolean
-  /** The workspace override to write; `default` clears it. */
-  readonly override?: OverrideValue
-}
-
-/** One thing an MCP row control can do. */
-export interface McpRowAction {
+/** One thing a row control can do. */
+export interface McpAction {
   readonly key: string
   readonly label: string
   readonly title: string
   readonly disabled: boolean
-  readonly command: McpActionCommand
+  /** Enable (`true`) or disable (`false`) the server in this workspace. */
+  readonly workspace: boolean
 }
 
-/** Everything an MCP row's split control shows. */
-export interface McpRowActions {
+/** Everything the row's control shows. */
+export interface McpActions {
   readonly state: McpRowState
-  readonly main: McpRowAction
-  readonly choices: readonly McpRowAction[]
+  readonly main: McpAction
+  readonly choices: readonly McpAction[]
 }
 
-/** The derived facts the action builder needs. */
-export interface McpActionInput {
-  readonly globalEnabled: boolean
-  readonly override: OverrideValue
-  readonly effectiveEnabled: boolean
-  /** Whether the logical global switch can be written from this row. */
-  readonly canWriteGlobal: boolean
-  /** Whether a workspace override can be written for this row. */
-  readonly canWriteWorkspace: boolean
-  readonly paused: boolean
-  /** Why the global layer cannot be written, when it cannot. */
-  readonly globalBlockedReason?: string | undefined
-  /** Why the workspace layer cannot be written, when it cannot. */
-  readonly workspaceBlockedReason?: string | undefined
-}
+/** A translate function, narrowed to what this module calls. */
+type Translate = (key: MessageKey) => string
 
 /**
- * Derive the main action and the caret menu for one MCP row.
+ * Derive the main action and the caret menu for one server row.
  *
- * Mirrors the skill/agent/rule split control:
- * - the main button always performs the reverse of the effective state on the
- *   global layer when possible, otherwise on the workspace layer;
- * - the caret offers the two reverse directions for the current state.
+ * The labels and the commands are computed from the row on every render, so a
+ * state change can never leave a stale option behind — the same rule the skill
+ * split button follows.
  *
- * "Enable (workspace)" writes an `enabled` override when the logical global
- * switch is off (the Host keeps the official row mounted for that workspace
- * only), and clears a workspace disable when the global switch is on.
- *
- * @param input - the row's layer state and available writes.
- * @param tt - the active dictionary.
- * @returns the state, main action and menu choices.
+ * @param row - the server.
+ * @param tt - the translate function.
+ * @returns the state, the main action and the two menu choices.
  */
-export function mcpRowActions(input: McpActionInput, tt: Translate): McpRowActions {
-  const unreadableReason = tt('mcp.row.unreadableHint')
-  const globalReason = input.globalBlockedReason ?? unreadableReason
-  const workspaceReason = input.workspaceBlockedReason ?? tt('mcp.reason.enforcementUnavailable')
-  const pausedReason = tt('mcp.reason.paused')
-
-  const disableGlobal: McpRowAction = {
-    key: 'global-off',
-    label: tt('mcp.split.disable'),
-    title: input.canWriteGlobal ? tt('mcp.action.disableGlobal') : globalReason,
-    disabled: !input.canWriteGlobal,
-    command: { global: false, override: 'default' },
-  }
-
-  const enableGlobal: McpRowAction = {
-    key: 'global-on',
-    label: tt('mcp.split.enable'),
-    title: input.canWriteGlobal ? tt('mcp.action.enableGlobal') : globalReason,
-    disabled: !input.canWriteGlobal,
-    command: { global: true, override: 'default' },
-  }
-
-  const disableHere: McpRowAction = {
+export function mcpRowActions(row: McpRow, tt: Translate, workspaceAvailable = true): McpActions {
+  const state = mcpRowStateOf(row)
+  const blocked = !workspaceAvailable
+  const disableHere: McpAction = {
     key: 'workspace-off',
     label: tt('mcp.split.disableWorkspace'),
-    title: input.paused ? pausedReason : input.canWriteWorkspace ? tt('mcp.action.disableWorkspace') : workspaceReason,
-    disabled: input.paused || !input.canWriteWorkspace,
-    command: { override: 'disabled' },
+    title: tt('mcp.action.disableWorkspace'),
+    disabled: blocked,
+    workspace: false,
   }
-
-  const enableHere: McpRowAction = {
+  const enableHere: McpAction = {
     key: 'workspace-on',
     label: tt('mcp.split.enableWorkspace'),
-    title: input.paused
-      ? pausedReason
-      : !input.canWriteWorkspace
-        ? workspaceReason
-        : input.globalEnabled
-          ? tt('mcp.action.enableWorkspace')
-          : tt('mcp.action.enableWorkspaceOnly'),
-    disabled: input.paused || !input.canWriteWorkspace,
-    // A globally disabled server is enabled in this workspace by writing an
-    // explicit `enabled` override; a workspace disable under a globally enabled
-    // server is restored by clearing the override.
-    command: { override: input.globalEnabled ? 'default' : 'enabled' },
+    title: row.globalEnabled ? tt('mcp.action.enableWorkspace') : tt('mcp.action.enableWorkspaceOnly'),
+    disabled: blocked,
+    workspace: true,
   }
-
-  const enabled = input.effectiveEnabled
-  const choices: McpRowAction[] = enabled ? [disableHere, disableGlobal] : [enableGlobal, enableHere]
-
-  // A workspace-disabled row whose server is still enabled globally is
-  // restored by clearing the override alone, without rewriting the global
-  // switch or asking for a risk acknowledgement again.
-  const restoreHereOnly = !enabled && input.override === 'disabled' && input.globalEnabled
-  const main: McpRowAction = enabled
-    ? input.canWriteGlobal
-      ? { ...disableGlobal, key: 'main' }
-      : {
-          ...disableHere,
-          key: 'main',
-          label: tt('mcp.split.disable'),
-          title: input.paused ? pausedReason : input.canWriteWorkspace ? tt('mcp.action.disableWorkspace') : workspaceReason,
-          disabled: input.paused || !input.canWriteWorkspace,
-        }
-    : restoreHereOnly
-      ? { ...enableHere, key: 'main', label: tt('mcp.split.enable') }
-      : input.canWriteGlobal
-        ? { ...enableGlobal, key: 'main' }
-        : { ...enableHere, key: 'main', label: tt('mcp.split.enable') }
-
-  return { state: mcpRowStateOf(input.globalEnabled, input.override), main, choices }
+  // Global enablement is repo-wide (the whole global file), so the row control
+  // manages only this workspace's `.agent/mcp.json` entry.
+  const workspaceOn = row.workspaceEnabled || row.override === 'enabled'
+  const main: McpAction = workspaceOn ? { ...disableHere, key: 'main' } : { ...enableHere, key: 'main' }
+  return { state, main, choices: [] }
 }
 
 /**
- * The visible label of the latest probe.
+ * The scope chips the MCP tab can show: only the buckets that have rows.
  *
- * @param probe - the probe state.
- * @param tt - the active dictionary.
- * @returns the label, or undefined before a probe.
+ * @param scope - the current scope filter, which may still be a remembered
+ *   skills-tab value such as `builtin`; anything outside the MCP buckets is
+ *   treated as `all`.
+ * @returns the scale filter in MCP terms.
  */
-export function probeSummary(probe: McpProbeState | undefined, tt: Translate): string | undefined {
-  if (probe === undefined) return undefined
-  if (probe.status === 'running') return tt('mcp.probe.running')
-  if (probe.status === 'passed') {
-    return probe.truncated
-      ? tt('mcp.probe.passedTruncated', { count: probe.tools })
-      : tt('mcp.probe.passed', { count: probe.tools })
+export function mcpScopeOf(scope: import('../shared/types.js').ScopeFilter): 'all' | McpScope {
+  return scope === 'global' || scope === 'workspace' ? scope : 'all'
+}
+
+/** The arguments a rename has to preserve: everything but the name. */
+export function emptyDefinition(): McpDefinition {
+  return {
+    transport: 'stdio',
+    command: '',
+    args: [],
+    env: [],
+    cwd: '',
+    toolLoading: 'eager',
   }
-  return tt('mcp.probe.failed', { message: probe.message })
+}
+
+/** One editable key/value row, always at least one so the form shows a field. */
+export function rowsOf(rows: readonly McpKeyValue[] | undefined): McpKeyValue[] {
+  if (rows === undefined || rows.length === 0) return [{ key: '', value: '' }]
+  return [...rows]
+}
+
+/** Drop empty rows before saving, so the document holds only what was meant. */
+export function compactRows(rows: readonly McpKeyValue[]): McpKeyValue[] {
+  return rows.filter((row) => row.key.trim() !== '')
+}
+
+/** Replace one row of a list. */
+export function withRow(
+  rows: readonly McpKeyValue[],
+  index: number,
+  patch: Partial<McpKeyValue>,
+): McpKeyValue[] {
+  return rows.map((row, at) => (at === index ? { ...row, ...patch } : row))
+}
+
+/** Append a blank row. */
+export function addedRow(rows: readonly McpKeyValue[]): McpKeyValue[] {
+  return [...rows, { key: '', value: '' }]
+}
+
+/** Remove one row, keeping at least one so the form never loses its field. */
+export function removedRow(rows: readonly McpKeyValue[], index: number): McpKeyValue[] {
+  const next = rows.filter((_row, at) => at !== index)
+  return next.length === 0 ? [{ key: '', value: '' }] : next
+}
+
+/** A problem the form reports. */
+export interface McpProblem {
+  /** The field it belongs to, so the form can be scrolled there later. */
+  readonly field: 'name' | 'command' | 'url' | 'env' | 'headers' | 'token'
+  /** The translation key of the message. */
+  readonly messageKey: string
+}
+
+/** The draft the form edits. */
+export interface McpDraft {
+  readonly name: string
+  readonly description: string
+  readonly definition: McpDefinition
+  readonly env: readonly McpKeyValue[]
+  readonly headers: readonly McpKeyValue[]
+  readonly args: readonly string[]
 }
 
 /**
- * The preserved (form-untouched) field names of one entry, for the form's note.
+ * Validate one draft.
  *
- * @param raw - the row's config.
- * @returns top-level preserved keys and OAuth metadata keys, in document order.
+ * Problems are collected rather than thrown one at a time: the form shows the
+ * whole list after the user presses save, which is what the official connectors
+ * dialog does, and a user who mistyped three fields should not have to press save
+ * three times to learn that.
+ *
+ * @param draft - the draft to check.
+ * @param taken - the names already in use, excluding this draft's own original.
+ * @returns every problem, empty when the draft can be saved.
  */
-export function preservedFieldNames(raw: McpRawEntry | undefined): string[] {
-  if (raw === undefined) return []
-  const names: string[] = []
-  for (const key of Object.keys(raw)) {
-    if (!FORM_FIELD_SET.has(key)) names.push(key)
+export function validateMcpDraft(draft: McpDraft, taken: readonly string[]): McpProblem[] {
+  const problems: McpProblem[] = []
+
+  if (!isMcpName(draft.name)) {
+    problems.push({ field: 'name', messageKey: 'mcp.form.problem.name' })
+  } else if (draft.name.length > MCP_NAME_MAX) {
+    problems.push({ field: 'name', messageKey: 'mcp.form.problem.name' })
+  } else if (taken.some((name) => name.toLowerCase() === draft.name.toLowerCase())) {
+    // The harness namespace is case-sensitive, but two names differing only in case
+    // are indistinguishable to a user reading a list, so they are refused too.
+    problems.push({ field: 'name', messageKey: 'mcp.form.problem.nameTaken' })
   }
-  const oauth = raw['oauth']
-  if (typeof oauth === 'object' && oauth !== null && !Array.isArray(oauth)) {
-    for (const key of Object.keys(oauth)) {
-      if (!OAUTH_EDITABLE.has(key)) names.push(`oauth.${key}`)
+
+  if (draft.definition.transport === 'stdio') {
+    if ((draft.definition.command ?? '').trim() === '') {
+      problems.push({ field: 'command', messageKey: 'mcp.form.problem.command' })
+    }
+  } else {
+    const url = (draft.definition.url ?? '').trim()
+    if (url === '') problems.push({ field: 'url', messageKey: 'mcp.form.problem.url' })
+    else if (!isHttpUrl(url)) problems.push({ field: 'url', messageKey: 'mcp.form.problem.urlInvalid' })
+    if (draft.definition.auth === 'token' && (draft.definition.tokenRef ?? '').trim() === '') {
+      problems.push({ field: 'token', messageKey: 'mcp.form.problem.token' })
     }
   }
-  return names
+
+  for (const row of draft.env) {
+    if (row.key.trim() === '' && row.value.trim() !== '') {
+      problems.push({ field: 'env', messageKey: 'mcp.form.problem.rowKey' })
+      break
+    }
+  }
+  for (const row of draft.headers) {
+    if (row.key.trim() === '' && row.value.trim() !== '') {
+      problems.push({ field: 'headers', messageKey: 'mcp.form.problem.rowKey' })
+      break
+    }
+  }
+
+  return problems
+}
+
+/** Whether a string is an http(s) URL. */
+export function isHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
 }
 
 /**
- * The raw-config signature used to notice an external change while editing.
+ * Assemble the definition the form's fields describe.
  *
- * @param row - the current row, or undefined when it is gone.
- * @param editingId - the id of the row being edited; undefined for a new server.
- * @returns a stable signature string.
+ * Fields of the other transport are deliberately dropped: the store normalizes
+ * them away anyway, and sending them would make a probe of an http definition
+ * carry a stale command.
+ *
+ * @param draft - the draft.
+ * @returns the definition to save or probe.
  */
-export function rowSignature(
-  row: McpCustomServerView | undefined,
-  editingId: string | undefined,
-): string {
-  if (editingId === undefined) return 'new'
-  if (row === undefined) return `gone:${editingId}`
-  if (row.raw === undefined) return `${row.id}:unreadable`
-  return `${row.id}:${JSON.stringify(row.raw)}`
+export function definitionOf(draft: McpDraft): McpDefinition {
+  const base = draft.definition.transport === 'stdio'
+    ? {
+        transport: 'stdio' as const,
+        command: (draft.definition.command ?? '').trim(),
+        args: draft.args.map((arg) => arg.trim()).filter((arg) => arg !== ''),
+        env: compactRows(draft.env),
+        cwd: (draft.definition.cwd ?? '').trim(),
+        toolLoading: draft.definition.toolLoading ?? 'eager',
+      }
+    : {
+        transport: 'streamable-http' as const,
+        url: (draft.definition.url ?? '').trim(),
+        headers: compactRows(draft.headers),
+        auth: draft.definition.auth ?? 'none',
+        ...((draft.definition.tokenRef ?? '').trim() !== ''
+          ? { tokenRef: (draft.definition.tokenRef ?? '').trim() }
+          : {}),
+        ...((draft.definition.clientId ?? '').trim() !== ''
+          ? { clientId: (draft.definition.clientId ?? '').trim() }
+          : {}),
+        ...((draft.definition.scope ?? '').trim() !== ''
+          ? { scope: (draft.definition.scope ?? '').trim() }
+          : {}),
+        toolLoading: draft.definition.toolLoading ?? 'eager',
+      }
+  return base
+}
+
+/**
+ * The draft a fresh form starts from.
+ *
+ * The scope is not part of the draft: it is decided by which button opened the
+ * form, so a user cannot create a definition whose scope disagrees with the
+ * picker they were looking at.
+ *
+ * @returns the empty draft.
+ */
+export function newDraft(): McpDraft {
+  return {
+    name: '',
+    description: '',
+    definition: emptyDefinition(),
+    env: [{ key: '', value: '' }],
+    headers: [{ key: '', value: '' }],
+    args: [],
+  }
+}
+
+/** The draft an existing row is edited from. */
+export function draftOf(row: McpRow): McpDraft {
+  return {
+    name: row.name,
+    description: row.description,
+    definition: { ...row.definition },
+    env: rowsOf(row.definition.env),
+    headers: rowsOf(row.definition.headers),
+    args: [...(row.definition.args ?? [])],
+  }
+}
+
+/**
+ * The tool names one server owns, or the prefix when it has none yet.
+ *
+ * Used by the card to show what the server contributes without paying a round
+ * trip for the full list.
+ *
+ * @param row - the server.
+ * @returns the tool names to show.
+ */
+export function toolSummaryOf(row: McpRow): string[] {
+  if (row.runtime.tools.length > 0) return [...row.runtime.tools]
+  return []
+}
+
+/** The state label a connection capsule shows. */
+export function runtimeLabelKey(state: McpRuntimeState): MessageKey {
+  switch (state) {
+    case 'connected':
+      return 'mcp.runtime.connected'
+    case 'connecting':
+      return 'mcp.runtime.connecting'
+    case 'reconnecting':
+      return 'mcp.runtime.reconnecting'
+    case 'failed':
+      return 'mcp.runtime.failed'
+    case 'waiting':
+      return 'mcp.runtime.waiting'
+    case 'disabled':
+      return 'mcp.runtime.disabled'
+    default:
+      return 'mcp.runtime.unknown'
+  }
+}
+
+/** The tone a connection capsule uses. */
+export function runtimeTone(state: McpRuntimeState): 'ok' | 'warn' | undefined {
+  if (state === 'connected') return 'ok'
+  if (state === 'failed' || state === 'waiting') return 'warn'
+  return undefined
+}
+
+/** The tool prefix one server owns, for display. */
+export function toolPrefixOf(row: McpRow): string {
+  return mcpToolPrefix(row.name)
 }

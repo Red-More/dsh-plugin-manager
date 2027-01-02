@@ -1661,23 +1661,25 @@ test('module list entries are derived from the four real payload shapes', () => 
   assert.deepEqual(skills, [{ key: 'global-dsh:alpha', name: 'alpha', description: 'A', enabled: true }])
   const mcp = entriesFromMcp([
     {
-      id: 'mcp-server-demo',
+      source: 'repo',
       name: 'demo',
-      state: 'off',
-      raw: { serverName: 'demo', transport: 'stdio', command: 'npx', args: ['-y', 'demo'] },
-      inherited: false,
+      effectiveEnabled: false,
+      reason: null,
+      runtime: { state: 'disabled', toolCount: 0, lastError: null, tools: [] },
+      definition: { transport: 'stdio', command: 'npx', args: ['-y', 'demo'] },
     },
     {
-      id: 'mcp-server-http',
+      source: 'repo',
       name: 'http',
-      state: 'on',
-      raw: { serverName: 'http', transport: 'streamable-http', url: 'https://example.com/mcp' },
-      inherited: false,
+      effectiveEnabled: true,
+      reason: null,
+      runtime: { state: 'connected', toolCount: 1, lastError: null, tools: [] },
+      definition: { transport: 'streamable-http', url: 'https://example.com/mcp' },
     },
   ])
   assert.deepEqual(mcp, [
-    { key: 'mcp-server-demo', name: 'demo', description: 'npx -y demo', enabled: false },
-    { key: 'mcp-server-http', name: 'http', description: 'https://example.com/mcp', enabled: true },
+    { key: 'repo:demo', name: 'demo', description: 'npx -y demo', enabled: false },
+    { key: 'repo:http', name: 'http', description: 'https://example.com/mcp', enabled: true },
   ])
   const agents = entriesFromAgents({
     cards: [

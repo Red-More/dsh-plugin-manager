@@ -273,3 +273,30 @@ export function getWorkingDirectory(context: HostContext): WorkingDirectoryServi
     return typeof (service as Partial<WorkingDirectoryService>).get === 'function'
   })
 }
+
+/** One mounted MCP server instance, as the MCP client host hands it back. */
+export interface McpServerInstanceLike {
+  readonly ready: Promise<unknown>
+  dispose(): Promise<unknown>
+}
+
+/**
+ * The low-level MCP client host (`ctx.mcpClientHost`).
+ *
+ * The plugin mounts its own definitions through this service; it never calls
+ * the official `mcpManager` or `connectors` services and never writes a profile
+ * configuration row.
+ */
+export interface McpClientHostService {
+  validate(input: unknown, path: readonly string[]): unknown
+  mount(config: unknown): McpServerInstanceLike
+  probe(config: unknown, options?: Record<string, unknown>): Promise<unknown>
+}
+
+/** Read the MCP client host when it is mounted. */
+export function getMcpClientHost(context: HostContext): McpClientHostService | undefined {
+  return optionalService<McpClientHostService>(context, 'mcpClientHost', (service) => {
+    const face = service as Partial<McpClientHostService>
+    return typeof face.mount === 'function' && typeof face.validate === 'function' && typeof face.probe === 'function'
+  })
+}

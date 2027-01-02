@@ -1,10 +1,9 @@
 /**
- * Render the official-sync MCP tab to a static page.
+ * Render the self-owned MCP tab to a static page.
  *
  * Same idea as `ssr-entry.tsx`: the markup comes from the shipped components.
- * The controller is a tiny stub with a ready snapshot because the real one
- * follows the official Remote streams inside the browser; the panel's server
- * render only reads the snapshot. Run through
+ * A pre-rendered payload is supplied because the live panel loads its catalog
+ * from the plugin's own `/mcp/*` routes in a browser effect. Run through
  * `scripts/preview/build-mcp-preview.mjs`, which writes
  * `.preview/mcp-manager.html`.
  */
@@ -13,103 +12,80 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TopNav } from '../../src/client/components/top-nav.js'
 import { McpPanel } from '../../src/client/mcp-panel.js'
-import { EMPTY_MCP_SYNC_STATE } from '../../src/client/mcp-controller.js'
 import { CSS } from '../../src/client/styles.js'
 import { dictionaryFor, format } from '../../src/client/hooks.js'
 
 const tt = (key, values) => format(key, values, dictionaryFor('zh'))
 const noop = () => {}
 
-const servers = [
-  {
-    id: 'mcp-server-codegraph',
-    name: 'codegraph',
-    state: 'on',
-    inherited: false,
-    raw: {
-      serverName: 'codegraph',
-      transport: 'stdio',
-      command: 'npx',
-      args: ['-y', 'codegraph-mcp'],
-      env: { API_KEY: '${credential:MCP_CODEGRAPH_ENV_API_KEY}' },
-    },
-  },
-  {
-    id: 'mcp-server-linear',
-    name: 'linear',
-    state: 'on',
-    inherited: false,
-    raw: {
-      serverName: 'linear',
-      transport: 'streamable-http',
-      url: 'https://mcp.linear.app/mcp',
-      headers: { Authorization: 'Bearer ${credential:MCP_LINEAR_TOKEN}' },
-    },
-  },
-  {
-    id: 'mcp-server-legacy-search',
-    name: 'legacy-search',
-    state: 'off',
-    inherited: false,
-    raw: {
-      serverName: 'legacy-search',
-      transport: 'stdio',
-      command: 'node',
-      args: ['legacy.js'],
-    },
-  },
-  {
-    id: 'mcp-server-broken',
-    name: 'broken-server',
-    state: 'failed',
-    error: 'spawn does-not-exist ENOENT',
-    inherited: false,
-    raw: { serverName: 'broken-server', transport: 'stdio', command: 'does-not-exist' },
-  },
-  {
-    id: 'mcp-server-inherited',
-    name: 'bundle-provided',
-    state: 'on',
-    inherited: true,
-    raw: {
-      serverName: 'bundle-provided',
-      transport: 'streamable-http',
-      url: 'https://mcp.example.com/mcp',
-      toolLoading: 'on-demand',
-    },
-  },
-]
+const makeRow = (name, description, definition, extra = {}) => ({
+  name,
+  description,
+  definition,
+  source: 'repo',
+  scope: 'global',
+  workspaceRoot: null,
+  globalEnabled: true,
+  workspaceEnabled: false,
+  override: 'default',
+  effectiveEnabled: true,
+  runtime: { state: 'connected', toolCount: 3, lastError: null, tools: [] },
+  reason: null,
+  ...extra,
+})
 
-const runtime = [
-  { name: 'codegraph', configured: true, status: { state: 'connected', toolCount: 6, connectedAt: 1 } },
-  { name: 'linear', configured: true, status: { state: 'reconnecting', attempt: 2, maxAttempts: 10, nextRetryAtMs: 2, lastError: 'connect timed out' } },
-  { name: 'legacy-search', configured: false, status: { state: 'disabled' } },
-  { name: 'broken-server', configured: true, status: { state: 'failed', reason: 'gave-up', lastError: 'spawn does-not-exist ENOENT' } },
-  { name: 'bundle-provided', configured: true, status: { state: 'connected', toolCount: 2, connectedAt: 1 } },
-]
-
-const snapshot = {
-  ...EMPTY_MCP_SYNC_STATE,
-  status: 'ready',
-  connectorsAttached: true,
-  managerAttached: true,
-  runtimeStatus: 'ready',
-  revision: 'preview-revision',
-  servers,
-  runtime,
-}
-
-const controller = {
-  subscribe: () => noop,
-  getSnapshot: () => snapshot,
-  ensure: noop,
-  refresh: noop,
-  retry: noop,
-  dismissFailure: noop,
+const payload = {
+  available: true,
+  workspace: '/work/app',
+  workspaces: [],
+  stats: { total: 3, enabled: 2, disabled: 1 },
+  groups: [
+    {
+      scope: 'global',
+      label: { zh: '自有仓库', en: 'Repository' },
+      servers: [
+        makeRow('codegraph', 'Code graph index', {
+          transport: 'stdio', command: 'npx', args: ['-y', 'codegraph-mcp'], env: [], cwd: '',
+        }),
+        makeRow('linear', 'Issue tracker', {
+          transport: 'streamable-http', url: 'https://mcp.linear.app/mcp', headers: [], auth: 'token', tokenRef: 'LINEAR_TOKEN',
+        }, { runtime: { state: 'reconnecting', toolCount: 0, lastError: 'connect timed out', tools: [] } }),
+      ],
+    },
+    {
+      scope: 'workspace',
+      label: { zh: '仅当前工作区', en: 'This workspace only' },
+      servers: [
+        makeRow('local-fixture', 'Only in this workspace', {
+          transport: 'stdio', command: 'node', args: ['fixture.js'], env: [], cwd: '',
+        }, {
+          source: 'workspace', scope: 'workspace', workspaceRoot: '/work/app',
+          globalEnabled: false, workspaceEnabled: true, override: 'enabled', effectiveEnabled: true,
+          runtime: { state: 'disabled', toolCount: 0, lastError: null, tools: [] },
+        }),
+      ],
+    },
+  ],
+  warnings: [],
+  globalEnabled: true,
+  workspaceEnabled: true,
+  profile: {
+    repoFile: '/home/u/.dsh/dsh-plugin-manager/mcp-repo.json',
+    globalFile: '/home/u/.dsh/dsh-plugin-manager/mcp.json',
+    globalFileExists: true,
+    workspaceFile: '/work/app/.agent/mcp.json',
+    workspaceFileExists: true,
+    workspaceEntryCount: 1,
+  },
 }
 
 const nav = renderToStaticMarkup(createElement(TopNav, { active: 'mcp', tt, onChange: noop }))
-const panel = renderToStaticMarkup(createElement(McpPanel, { controller, tt }))
+const panel = renderToStaticMarkup(createElement(McpPanel, {
+  tt,
+  locale: 'zh',
+  workspace: '/work/app',
+  initialPayload: payload,
+}))
 
 const tokens = `
 :root{
@@ -138,6 +114,7 @@ const html = `<!doctype html>
     <div class="dsm-body"><div class="dsm-main">${panel}</div></div>
   </div>
 </div>
-</body></html>`
+</body></html>
+`
 
 process.stdout.write(html)

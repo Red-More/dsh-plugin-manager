@@ -20,6 +20,7 @@ import { createCatalog } from './catalog.js'
 import { registerOverrideProvider, type OverrideProviderHandle, type SkillBody } from './enablement/provider.js'
 import {
   getAgents,
+  getMcpClientHost,
   getLoader,
   getWorkingDirectory,
   optionalService,
@@ -34,10 +35,9 @@ import {
   type McpEnforcementHandle,
   type McpToolsService,
 } from './mcp/enforcement.js'
-import { createMcpMountReconciler, type McpConnectorsHostFace, type McpMountReconciler } from './mcp/mount.js'
-import { createMcpOverrideRoutes, removeMcpServers } from './mcp/overrides.js'
-import { createMcpVisibility, type McpVisibility } from './mcp/visibility.js'
-import type { McpEnforcementStatus } from '../shared/mcp-types.js'
+import { createMcpManager, type McpManager } from './mcp/manager.js'
+import { createMcpRoutes } from './mcp/routes.js'
+import { createMcpRuntime } from './mcp/runtime.js'
 import {
   createAgentCatalog,
   createAgentRoutes,
@@ -61,7 +61,6 @@ import {
 } from './rules/index.js'
 import { readEntryConfig, resolveBuiltinSkillDirs, resolveRoots } from './scan/index.js'
 import { OverrideStore, canonicalWorkspaceRootSync, normalizeWorkspaceRoot } from './store/override-store.js'
-import { McpGlobalStore } from './store/mcp-global-store.js'
 import { SettingsStore } from './store/settings-store.js'
 import { chooseDefaultWorkspace } from './workspace-choice.js'
 
@@ -94,25 +93,6 @@ export interface Config {
   readonly rulesHome?: string
   /** Ceiling on one injected rule frame, in UTF-8 bytes. */
   readonly rulesBudgetBytes?: number
-  /** Retry backoff (ms) for refused official MCP mount switches. */
-  readonly mcpMountRetryDelaysMs?: readonly number[]
-  /**
-   * How long (ms) an official mount switch may wait for the row stream to
-   * confirm it before the reconciler stops waiting and retries within the
-   * remaining budget. `0` waits forever; the default is 30000.
-   */
-  readonly mcpMountPendingTimeoutMs?: number
-}
-
-/** One row of the official MCP manager roster, only the fields read here. */
-interface McpManagerRowLike {
-  readonly name?: unknown
-  readonly status?: { readonly state?: unknown } | undefined
-}
-
-/** The official MCP manager service (`ctx.mcpManager`). */
-interface McpManagerServiceLike {
-  list(): readonly McpManagerRowLike[]
 }
 
 /** Resolve a home directory with an environment fallback. */
@@ -154,14 +134,6 @@ export function apply(ctx: HostContext, config: Config = {}): void {
   // consumer awaits this barrier, and a reload picks up the previous generation.
   const storeReady = store.load().catch((error: unknown) => warn(`skill-manager: cannot load overrides: ${messageOf(error)}`))
 
-  // The logical global switch and visible-workspace bookkeeping for MCP. The
-  // official row switch is the mount control; this store keeps the plugin's
-  // own global intent independent of it.
-  const mcpGlobals = new McpGlobalStore({ filePath: path.join(dshHome, STATE_DIR_NAME, 'mcp-global.json') })
-  const mcpGlobalsReady = mcpGlobals.load().catch((error: unknown) =>
-    warn(`skill-manager: cannot load MCP global state: ${messageOf(error)}`),
-  )
-
   // Preferences drive host decisions (the default workspace), so they load the
   // same way and never fail the request that needed them.
   const settingsStore = new SettingsStore({ filePath: path.join(dshHome, STATE_DIR_NAME, SETTINGS_FILE_NAME) })
@@ -186,6 +158,9 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     } catch {
       // A stale panel costs a refresh, never the plugin.
     }
+    // Turning the MCP module off must unmount its servers; turning it on must
+    // mount whatever the config files enable again.
+    void mcpManager?.reconcile()
   }
 
   /** Custom skill roots: this plugin's own config plus live filesystem rows. */
@@ -403,16 +378,13 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       workspaceRoot: null,
     }).map((spec) => spec.root)
 
-  // ----------------------------------------------------- MCP workspace layer
+  // --------------------------------------------------------------- MCP (own)
   /**
    * The live MCP enforcement handle, once the `tools` service is available.
-   * A composition without it cannot truthfully enforce the workspace layer;
-   * the panel reads the status below and disables the layer instead of
-   * offering switches that would do nothing.
+   * A composition without it cannot truthfully enforce the workspace boundary;
+   * the panel reads the status below and reports the limitation.
    */
   let mcpEnforcement: McpEnforcementHandle | undefined
-  let mcpMountReconciler: McpMountReconciler | undefined
-  let mcpEnforcementStatus: McpEnforcementStatus = { available: false, reason: 'not-loaded' }
 
   /** Recompute every live Agent's MCP visibility mask. */
   const syncMcpEnforcement = (): void => {
@@ -420,16 +392,6 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       mcpEnforcement?.syncAll()
     } catch (error) {
       warn(`skill-manager: MCP workspace sync failed: ${messageOf(error)}`)
-    }
-  }
-
-  /** Re-sync live Agents and the official mount state after an MCP change. */
-  const syncMcpState = (): void => {
-    syncMcpEnforcement()
-    try {
-      mcpMountReconciler?.reconcile()
-    } catch (error) {
-      warn(`skill-manager: MCP mount reconciliation failed: ${messageOf(error)}`)
     }
   }
 
@@ -447,21 +409,9 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     now: () => Date.now(),
     warn,
   })
-  // Every lifecycle pass can retire, pause, restore or purge a workspace whose
-  // only records are MCP overrides. Re-sync live Agents after each pass so a
-  // paused workspace stops enforcing and a purged one drops its masks.
-  const lifecycle: Lifecycle = {
-    run: async () => {
-      await lifecycleBase.run()
-      syncMcpState()
-    },
-    decide: async (workspaceRoot, restore) => {
-      await lifecycleBase.decide(workspaceRoot, restore)
-      syncMcpState()
-    },
-    isPaused: (workspaceRoot) => lifecycleBase.isPaused(workspaceRoot),
-    restorable: (workspaceRoot) => lifecycleBase.restorable(workspaceRoot),
-  }
+  // MCP enablement lives in its own config files, not in the shared override
+  // store, so the MCP module no longer hooks the workspace lifecycle.
+  const lifecycle: Lifecycle = lifecycleBase
 
   /**
    * The first reconciliation pass.
@@ -469,44 +419,40 @@ export function apply(ctx: HostContext, config: Config = {}): void {
    * The provider awaits this so a workspace whose configuration is paused can
    * never be served before the restore state has been read.
    */
-  const lifecycleReady = Promise.all([storeReady, settingsReady, mcpGlobalsReady])
+  const lifecycleReady = Promise.all([storeReady, settingsReady])
     .then(() => lifecycle.run())
     .catch((error: unknown) => warn(`skill-manager: lifecycle failed: ${messageOf(error)}`))
 
   const cleanup = createCleanup({ store, settings: settingsStore, now: () => Date.now() })
 
-  // Official manager rows supply the initial logical global state and the
-  // server-name roster used to attribute `mcp__<server>__*` tools.
-  const readMcpManagerRows = (): readonly McpManagerRowLike[] | undefined => {
-    try {
-      const manager = optionalService<McpManagerServiceLike>(ctx, 'mcpManager', (service) => {
-        return typeof (service as Partial<McpManagerServiceLike>).list === 'function'
-      })
-      return manager?.list()
-    } catch {
-      return undefined
-    }
-  }
-  const mcpManagerRows = (): readonly McpManagerRowLike[] => readMcpManagerRows() ?? []
-  const mcpVisibility: McpVisibility = createMcpVisibility({
-    overrides: store,
-    globals: mcpGlobals,
-    paused: (workspaceRoot) => lifecycle.isPaused(workspaceRoot),
-    officialEnabled: (name) => {
-      for (const row of mcpManagerRows()) {
-        if (row.name === name) return row.status?.state !== 'disabled'
-      }
-      return undefined
-    },
-    serverNames: () => readMcpManagerRows()?.map((row) => row.name).filter((name): name is string => typeof name === 'string'),
-    knownWorkspaces: () => registryEntries().map((entry) => entry.root),
+  // The self-owned MCP subsystem: repository + config files + independent
+  // runtime. It never calls the official connectors or mcpManager services.
+  let mcpManager: McpManager | undefined
+  const mcpRuntime = createMcpRuntime({
+    clientHost: getMcpClientHost(ctx),
+    tools: optionalService<{ getAll(scope?: unknown): readonly { readonly name: string }[] }>(ctx, 'tools', (service) => {
+      return typeof (service as { getAll?: unknown }).getAll === 'function'
+    }),
+    definitions: () => mcpManager?.mountedSpecs() ?? [],
+    onStateChange: () => syncMcpEnforcement(),
+    warn: (message) => warn(message),
   })
+  mcpManager = createMcpManager({
+    stateDir: path.join(dshHome, STATE_DIR_NAME),
+    runtime: mcpRuntime,
+    workspaceRoots: () => [...registryEntries().map((entry) => entry.root), ...sessionCwds()],
+    enabled: () => moduleOn('mcp'),
+    onChanged: () => syncMcpEnforcement(),
+    warn: (message) => warn(message),
+  })
+  const mcpReady = Promise.all([storeReady, settingsReady])
+    .then(() => mcpManager!.reconcile())
+    .catch((error: unknown) => warn(`skill-manager: MCP initial load failed: ${messageOf(error)}`))
 
   /** Drop the current enforcement registration, if any. */
   const detachMcpEnforcement = (): void => {
     const handle = mcpEnforcement
     mcpEnforcement = undefined
-    mcpEnforcementStatus = { available: false, reason: 'not-loaded' }
     try {
       handle?.dispose()
     } catch (error) {
@@ -522,16 +468,13 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       return typeof face.guard === 'function' && typeof face.getAll === 'function'
     })
     if (tools === undefined) {
-      mcpEnforcementStatus = { available: false, reason: 'no-tools' }
       return
     }
     const workingDirectory = getWorkingDirectory(context)
     if (workingDirectory === undefined) {
-      mcpEnforcementStatus = { available: false, reason: 'no-working-directory' }
       return
     }
     if (typeof context.on !== 'function') {
-      mcpEnforcementStatus = { available: false, reason: 'no-events' }
       return
     }
     const agents = optionalService<McpAgentsService>(context, 'agents', (service) => {
@@ -540,79 +483,26 @@ export function apply(ctx: HostContext, config: Config = {}): void {
     })
     try {
       mcpEnforcement = createMcpEnforcement({
-        store,
-        visibility: mcpVisibility,
+        visibility: {
+          isVisible: (workspaceRoot, name) => mcpManager?.isVisible(workspaceRoot, name) ?? false,
+          serverNames: () => mcpManager?.serverNames() ?? [],
+        },
         tools,
         workingDirectory,
         ...(agents === undefined ? {} : { agents }),
         ...(context.workspaceRegistry === undefined ? {} : { workspaceRegistry: context.workspaceRegistry }),
+        knownWorkspaces: () => registryEntries().map((entry) => entry.root),
         on: (event, listener) => {
           const off = context.on?.(event, listener)
           return typeof off === 'function' ? off : () => undefined
         },
         warn: (message) => warn(message),
       })
-      mcpEnforcementStatus = { available: true, reason: null }
     } catch (error) {
       warn(`skill-manager: MCP workspace enforcement unavailable: ${messageOf(error)}`)
       mcpEnforcement = undefined
-      mcpEnforcementStatus = { available: false, reason: 'unsupported' }
     }
   }
-
-  /** Drop the current mount reconciler, if any. */
-  const detachMcpMount = (): void => {
-    const reconciler = mcpMountReconciler
-    mcpMountReconciler = undefined
-    try {
-      reconciler?.dispose()
-    } catch (error) {
-      warn(`skill-manager: MCP mount reconciliation dispose failed: ${messageOf(error)}`)
-    }
-  }
-
-  let mountContext: HostContext | undefined
-  let mountWanted = false
-  /**
-   * Attach the official-mount reconciler once both the connectors service and
-   * the durable stores are ready. It keeps official rows mounted whenever the
-   * logical global switch or a workspace enable needs an instance.
-   */
-  const tryAttachMcpMount = (): void => {
-    if (!mountWanted || mountContext === undefined || mcpMountReconciler !== undefined) return
-    const context = mountContext
-    const connectors = optionalService<McpConnectorsHostFace>(context, 'connectors', (service) => {
-      const face = service as Partial<McpConnectorsHostFace>
-      return typeof face.watchServers === 'function' && typeof face.setServerEnabled === 'function'
-    })
-    if (connectors === undefined) return
-    try {
-      mcpMountReconciler = createMcpMountReconciler({
-        connectors,
-        visibility: mcpVisibility,
-        globals: mcpGlobals,
-        removeServers: (names) =>
-          removeMcpServers(
-            {
-              store,
-              removeGlobal: (name) => mcpGlobals.remove(name),
-              warn,
-            },
-            names,
-          ),
-        ...(config.mcpMountRetryDelaysMs === undefined ? {} : { retryDelaysMs: config.mcpMountRetryDelaysMs }),
-        ...(config.mcpMountPendingTimeoutMs === undefined ? {} : { pendingTimeoutMs: config.mcpMountPendingTimeoutMs }),
-        onChanged: syncMcpState,
-        warn: (message) => warn(message),
-      })
-    } catch (error) {
-      warn(`skill-manager: MCP mount reconciliation unavailable: ${messageOf(error)}`)
-      mcpMountReconciler = undefined
-    }
-  }
-  void Promise.all([storeReady, mcpGlobalsReady])
-    .then(() => tryAttachMcpMount())
-    .catch(() => undefined)
 
   const catalog = createCatalog({
     dshHome,
@@ -740,38 +630,16 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       })
     } catch (error) {
       warn(`skill-manager: MCP workspace enforcement could not be wired: ${messageOf(error)}`)
-      mcpEnforcementStatus = { available: false, reason: 'unsupported' }
     }
   }
 
-  // The official Connectors host service owns the server rows and their mount
-  // bit. Wait for it, then keep that mount bit in line with the logical
-  // visibility state (a workspace-enabled server stays mounted even when the
-  // logical global switch is off).
-  const wireMcpMount = (context: HostContext): void => {
-    context.effect(() => {
-      mountContext = context
-      mountWanted = true
-      tryAttachMcpMount()
-      return () => {
-        mountWanted = false
-        mountContext = undefined
-        detachMcpMount()
-      }
-    }, 'skill-manager: MCP mount reconciliation')
-  }
-  const mcpConnectorsInject = ctx.inject
-  if (mcpConnectorsInject === undefined) {
-    wireMcpMount(ctx)
-  } else {
+  ctx.effect(() => () => {
     try {
-      mcpConnectorsInject.call(ctx, ['connectors'], (child: HostContext) => {
-        wireMcpMount(child)
-      })
+      mcpRuntime.dispose()
     } catch (error) {
-      warn(`skill-manager: MCP mount reconciliation could not be wired: ${messageOf(error)}`)
+      warn(`skill-manager: MCP runtime dispose failed: ${messageOf(error)}`)
     }
-  }
+  }, 'skill-manager: MCP runtime')
 
   // The shell's workspace registry writes through its domain store, so this is
   // the reliable "a workspace was added, renamed or removed" signal. The catalog
@@ -782,6 +650,9 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       const domain = (payload as { domain?: unknown } | null)?.domain
       if (domain !== 'workspace') return
       invalidate()
+      // A workspace added or removed changes which `.agent/mcp.json` files
+      // exist; reconcile mounts and visibility immediately.
+      void mcpManager?.reconcile()
       // Reconcile immediately rather than waiting for the next panel read. The
       // retention clock must be stamped while the workspace is still absent: if
       // it is deleted and re-created within one polling interval, a lazily
@@ -1216,7 +1087,6 @@ export function apply(ctx: HostContext, config: Config = {}): void {
         notifyModuleChange()
         invalidate()
       },
-      onMcpStateChanged: syncMcpState,
       invalidate,
       warn,
     })
@@ -1235,26 +1105,17 @@ export function apply(ctx: HostContext, config: Config = {}): void {
       enabled: () => moduleOn('agents'),
     })
 
-    // The MCP workspace layer: only the `mcp:<name>` override records live
-    // here; server rows and their switches stay with the official services.
-    const mcpOverrideRoutes = createMcpOverrideRoutes({
-      store,
-      ready: lifecycleReady,
-      lifecycle,
+    // The self-owned MCP routes: repository CRUD + global/workspace config
+    // file enablement. They never touch official Connectors or mcpManager.
+    const mcpRoutes = createMcpRoutes({
+      manager: mcpManager!,
+      ready: mcpReady,
       defaultWorkspace,
-      enforcement: () => ({
-        ...mcpEnforcementStatus,
-        visibilityDegraded: mcpEnforcement?.visibilityDegraded() ?? false,
-      }),
-      visibility: mcpVisibility,
-      officialServerNames: () => mcpMountReconciler?.officialNames(),
-      mountStatus: (name) => mcpMountReconciler?.status(name),
-      clearMountNotice: (name) => mcpMountReconciler?.clearNotice(name),
-      onChanged: syncMcpState,
+      enabled: () => moduleOn('mcp'),
       warn,
     })
 
-    const disposers = [...routes, ...agentRoutes, ...ruleRoutes, ...mcpOverrideRoutes].map((route) =>
+    const disposers = [...routes, ...agentRoutes, ...ruleRoutes, ...mcpRoutes].map((route) =>
       ctx.webServer.register(route),
     )
     return () => {

@@ -571,10 +571,9 @@ export function SettingsForm(props: SettingsFormProps): ReactNode {
         <p className="dsm-hint">{tt('settings.timing.file')}</p>
       </section>
 
-        {/* The MCP layer needs its own explanation: the official row owns the
-            definition, while this plugin keeps a logical global switch and can
-            keep a server mounted for the workspaces that enable it. Saying that
-            once, where the two layers are already explained, is better than
+        {/* The MCP layer needs its own explanation: this plugin owns its
+            repository and the two config files, and the official connector
+            configuration is untouched. Saying that once is better than
             repeating it on every row. */}
       <section className="dsm-settingsSection">
         <h4 className="dsm-settingsTitle">{tt('mcp.timing.title')}</h4>

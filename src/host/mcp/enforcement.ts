@@ -1,25 +1,21 @@
 /**
- * Making the MCP workspace layer real for the model.
+ * Making the workspace layer real for the model.
  *
- * The official MCP manager owns server instances and registers their tools on
- * the global tool registry; it has no workspace dimension. The plugin adds the
- * workspace layer in two places:
+ * Every enabled server is mounted once on the global tool layer, because the
+ * harness has no per-workspace mount point. This module adds the workspace
+ * boundary in two places:
  *
  * - **visibility** — each Agent gets a `tools.restrict({ deny })` mask on its
  *   own context (`agent.ctx`). Denied tools disappear from that Agent's
- *   model-visible tool list and from PTC program bindings. `deny` accepts names
- *   that have not been registered yet, and the mask is rebuilt whenever the
- *   tool registry or the Agent's workspace changes.
- * - **execution** — one global `tools.guard` rejects calls to a disabled
- *   server's tools (and to the shared MCP resource tools naming it). A guard is
- *   monotonic and runs after the regular pre-execute policy, so no later
- *   listener can turn the denial back into permission. It also covers tools a
- *   lazy (`on-demand`) server loaded into the Agent's own scope, which a
- *   restriction cannot hide once loaded.
+ *   model-visible list and from PTC bindings. The mask is rebuilt whenever the
+ *   tool registry, the Agent's workspace, or the plugin's config files change.
+ * - **execution** — one global `tools.guard` rejects calls to a server that is
+ *   not enabled in the calling Agent's workspace, including shared resource
+ *   tools that name the server in their arguments.
  *
- * A workspace whose retired configuration is waiting for a restore answer has
- * its overrides paused: both layers behave as if no override existed, matching
- * the skill and rule modules.
+ * Enablement comes only from the plugin's own config files: a server is visible
+ * in a workspace when the global file exists (all repository servers) OR that
+ * workspace's `.agent/mcp.json` lists it. There is no hidden list.
  *
  * @module dsh-plugin-manager/host/mcp/enforcement
  */
@@ -29,15 +25,13 @@ import {
   mcpServerOfTool,
   MCP_RESOURCE_TOOLS,
 } from '../../shared/mcp-constants.js'
-import { canonicalWorkspaceRootSync, type OverrideStore } from '../store/override-store.js'
-import type { McpVisibility } from './visibility.js'
+import { canonicalWorkspaceRootSync } from '../store/override-store.js'
 
 /** The narrow slice of the tools service this module calls. */
 export interface McpToolsService {
   guard(guard: McpToolGuard): () => void
   getAll(scope?: unknown): readonly {
     readonly name: string
-    /** Optional future registry metadata naming the MCP server that owns the tool. */
     readonly mcpServer?: unknown
     readonly mcpServerName?: unknown
   }[]
@@ -70,7 +64,7 @@ export interface McpAgentsService {
   get(id: unknown): McpAgent | undefined
 }
 
-/** The workspace registry (`ctx.workspaceRegistry`), membership lookup included. */
+/** The workspace registry (`ctx.workspaceRegistry`). */
 export interface McpWorkspaceRegistryLike {
   resolveBySession?(sessionId: unknown): { readonly defaultEnvironmentId?: string | undefined } | undefined
   list?(): readonly { readonly defaultEnvironmentId?: string | undefined }[]
@@ -98,15 +92,23 @@ export interface McpGuardDenial {
 /** The monotonic guard signature. */
 export type McpToolGuard = (execution: Readonly<McpToolExecution>) => string | McpGuardDenial | undefined
 
+/** The enablement view the enforcement reads from the config-file state. */
+export interface McpVisibilityFace {
+  /** Whether a server is enabled in a workspace (global file OR workspace file). */
+  isVisible(workspaceRoot: string, name: string): boolean
+  /** Every server name that currently owns tools. */
+  serverNames(): readonly string[]
+}
+
 /** What the enforcement needs from the plugin entry. */
 export interface McpEnforcementDeps {
-  readonly store: OverrideStore
-  /** The shared visibility model: logical global switch, overrides and pause. */
-  readonly visibility: Pick<McpVisibility, 'isVisible' | 'serverNames'>
+  readonly visibility: McpVisibilityFace
   readonly tools: McpToolsService
   readonly workingDirectory: McpWorkingDirectoryLike
   readonly agents?: McpAgentsService | undefined
   readonly workspaceRegistry?: McpWorkspaceRegistryLike | undefined
+  /** Known workspace roots, for resolving subagent directories to their workspace. */
+  readonly knownWorkspaces?: (() => readonly string[]) | undefined
   /** Subscribe to a host event. */
   readonly on: (event: string, listener: (...args: unknown[]) => void) => () => void
   readonly warn: (message: unknown) => void
@@ -115,7 +117,7 @@ export interface McpEnforcementDeps {
 /** The handle the plugin owns. */
 export interface McpEnforcementHandle {
   readonly dispose: () => void
-  /** Recompute every Agent's mask after a tool, server or override change. */
+  /** Recompute every Agent's mask after a tool, server or config change. */
   readonly syncAll: () => void
   /** Call blocking works but tools cannot be enumerated for visibility masks. */
   readonly visibilityDegraded: () => boolean
@@ -132,7 +134,7 @@ function messageOf(error: unknown): string {
 /**
  * Register the per-Agent visibility masks and the execution guard.
  *
- * @param deps - store, services, pause reader and event seam.
+ * @param deps - services, visibility, and event seams.
  * @returns the disposer and a resync entry point.
  */
 export function createMcpEnforcement(deps: McpEnforcementDeps): McpEnforcementHandle {
@@ -167,8 +169,6 @@ export function createMcpEnforcement(deps: McpEnforcementDeps): McpEnforcementHa
         }
         lastToolNames = names
         lastOwnerByTool = owners
-        // A PTC-only root exposes just `run_code`; no MCP tool names can be
-        // enumerated, so call blocking works but visibility masks stay empty.
         degradedVisibility = all.length === 1 && all[0]?.name === 'run_code' && deps.visibility.serverNames().length > 0
       }
     } catch {
@@ -193,7 +193,7 @@ export function createMcpEnforcement(deps: McpEnforcementDeps): McpEnforcementHa
    *
    * A subagent session is not attached to a workspace and may start in a
    * subdirectory of its parent's workspace; matching the longest ancestor root
-   * keeps the parent workspace's overrides in force there too.
+   * keeps the parent workspace's config in force there too.
    */
   const nearestWorkspaceRoot = (directory: string): string | null => {
     const wanted = canonicalWorkspaceRootSync(directory)
@@ -207,10 +207,9 @@ export function createMcpEnforcement(deps: McpEnforcementDeps): McpEnforcementHa
       matches.push({ root, length: key.length })
     }
     try {
-      for (const record of deps.store.all()) consider(record.workspaceRoot)
-      for (const root of deps.store.roots()) consider(root.root)
+      for (const root of deps.knownWorkspaces?.() ?? []) consider(root)
     } catch {
-      // A missing override store leaves the exact directory answer below.
+      // No known-workspace list leaves the exact directory answer below.
     }
     try {
       for (const workspace of deps.workspaceRegistry?.list?.() ?? []) {
@@ -223,7 +222,7 @@ export function createMcpEnforcement(deps: McpEnforcementDeps): McpEnforcementHa
         }
       }
     } catch {
-      // The registry is optional; stored roots already cover saved overrides.
+      // The registry is optional; known roots already cover saved workspaces.
     }
     let best: { readonly root: string; readonly length: number } | undefined
     for (const match of matches) {
@@ -232,15 +231,7 @@ export function createMcpEnforcement(deps: McpEnforcementDeps): McpEnforcementHa
     return best?.root ?? null
   }
 
-  /**
-   * The workspace an Agent's Session belongs to.
-   *
-   * Workspace membership is the GUI's own record, so it survives a Session
-   * moving into a subdirectory or a worktree of the workspace. A Session that
-   * is not attached to a workspace yet (a fresh Session during creation, or a
-   * subagent) falls back to its working directory, then its starting cwd, and
-   * then to the nearest tracked ancestor workspace root.
-   */
+  /** The workspace an Agent's Session belongs to. */
   const workspaceOf = (agent: McpAgent): string | null => {
     const session = agent.session
     if (session === undefined) return null
@@ -275,7 +266,7 @@ export function createMcpEnforcement(deps: McpEnforcementDeps): McpEnforcementHa
 
   /** Build the denial for one server tool or resource call. */
   const denial = (toolName: string, server: string): McpGuardDenial => {
-    const reason = `MCP server "${server}" is not visible in this workspace (dsh-plugin-manager).`
+    const reason = `MCP server "${server}" is not enabled in this workspace (dsh-plugin-manager).`
     return {
       reason,
       info: { name: toolName, code: MCP_DENIED_CODE, reason },
@@ -296,9 +287,6 @@ export function createMcpEnforcement(deps: McpEnforcementDeps): McpEnforcementHa
     }
     for (const toolName of toolNames) {
       if (MCP_RESOURCE_TOOLS.has(toolName)) {
-        // Shared resource tools take the server name as an argument; when no
-        // known MCP server is visible here, hide them as well instead of
-        // offering tools that can only fail.
         if (lastServerNames.length > 0 && !anyVisibleServer) deny.add(toolName)
         continue
       }
@@ -396,7 +384,6 @@ export function createMcpEnforcement(deps: McpEnforcementDeps): McpEnforcementHa
       if (owner !== null && !deps.visibility.isVisible(workspaceRoot, owner)) return denial(exec.name, owner)
       return undefined
     } catch (error) {
-      // A guard must never fail a tool call for an unrelated server.
       deps.warn(`skill-manager: MCP workspace guard failed: ${messageOf(error)}`)
       return undefined
     }
@@ -437,17 +424,6 @@ export function createMcpEnforcement(deps: McpEnforcementDeps): McpEnforcementHa
       syncAll()
     } catch (error) {
       deps.warn(`skill-manager: MCP workspace sync on tools/change failed: ${messageOf(error)}`)
-    }
-  })
-  listen('mcp-manager/status', () => {
-    if (disposed || applying > 0) return
-    try {
-      const before = lastServerNames.join('\u0000')
-      refreshServerNames()
-      if (lastServerNames.join('\u0000') === before) return
-      syncAll()
-    } catch (error) {
-      deps.warn(`skill-manager: MCP workspace sync on mcp-manager/status failed: ${messageOf(error)}`)
     }
   })
   listen('domain/changed', (payload) => {

@@ -2,6 +2,34 @@
 
 本文件记录面向用户的变更。版本号遵循语义化版本；更早的版本未单独记录。
 
+## 0.11.0 — 2027-01-02 — MCP 自有仓库与独立配置文件体系
+
+### MCP
+
+- **架构调整**：MCP 完全脱离官方 Connectors / MCP 管理器配置体系，移除官方
+  Remote 绑定、`connectors` 行挂载对账、逻辑全局开关（`mcp-global.json`）、
+  共享 `overrides.json` 的 `mcp:<name>` 覆盖与相关兼容/适配代码。新增插件自有
+  MCP 仓库 `~/.dsh/dsh-plugin-manager/mcp-repo.json`。
+- **全局启用/禁用**：全局启用把仓库全部服务器写入
+  `~/.dsh/dsh-plugin-manager/mcp.json`（`mcpServers` 映射）；全局禁用直接删除
+  该文件。仓库增删改在全局启用时同步刷新该文件。
+- **工作区启用/禁用**：工作区启用把对应配置写入 `<工作区>/.agent/mcp.json`；
+  禁用移除对应条目（文件为空自动删除），并可一键清空工作区配置。完整支持
+  对该文件的读取、解析、写入与删除；手动放入的合法条目也会被识别与挂载。
+- **并集语义**：全局文件存在时仓库全部服务器对所有工作区生效；否则仅各工作区
+  `.agent/mcp.json` 中列出的服务器生效。完全移除“全局禁用时隐藏全部工作区、
+  单独维护不隐藏列表”的旧逻辑。
+- **独立运行时挂载与隔离**：通过低层 `mcpClientHost` 自行挂载启用的并集，不调用
+  官方 `mcpManager` / `connectors`，不修改 profile 配置；继续用逐 Agent
+  `restrict({ deny })` 与 `tools.guard` 隔离未生效工作区，并隐藏/拦截共享资源
+  工具。官方连接器、官方 MCP 管理器面板与配置保持不动。
+- **面板与路由**：`/mcp/list|save|delete|set-global|set-workspace|clear-workspace|probe|reconnect|config`
+  全部基于自有仓库与配置文件；MCP 标签页显示全局/工作区文件状态、支持全局
+  启用/禁用确认、行级工作区启停与清空工作区；模块管理页紧凑列表改读 `/mcp/list`。
+- **测试与文档**：重写并扩展 `tests/mcp.*` 覆盖定义转换、仓库与配置文件完整
+  CRUD、并集语义、运行时挂载、Agent 掩码/guard、路由栅栏与渲染交互；更新中英文
+  README、设计文档与设置文案；`npm run verify` 全部通过。
+
 ## 0.10.0 — 2027-01-02 — MCP 工作区覆盖层（[#17](https://github.com/Red-More/dsh-plugin-manager/issues/17)）
 
 ### MCP

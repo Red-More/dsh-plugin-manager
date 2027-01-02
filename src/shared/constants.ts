@@ -10,7 +10,7 @@
 export const API_PREFIX = '/api/dsh-plugin-manager'
 
 /** Plugin version, reported by the health route. */
-export const VERSION = '0.10.0'
+export const VERSION = '0.11.0'
 
 /**
  * Route table. The Host registers these absolute paths; the browser half calls
@@ -54,13 +54,18 @@ export const ROUTES = {
   ruleSetGlobal: `${API_PREFIX}/rule-set-global`,
   ruleSetOverride: `${API_PREFIX}/rule-set-override`,
 
-  // The MCP module's workspace layer. These routes only read and write the
-  // `mcp:<serverName>` records in the shared override store; server definitions,
-  // credentials, switches, probes and restarts stay with the official
-  // Connectors / MCP manager services.
-  mcpOverrides: `${API_PREFIX}/mcp-overrides`,
-  mcpGlobal: `${API_PREFIX}/mcp-global`,
-  mcpOverridesPrune: `${API_PREFIX}/mcp-overrides/prune`,
+  // The MCP module's self-owned routes. Every operation reads or writes the
+  // plugin's own repository and its global/workspace config files; nothing here
+  // touches the official Connectors or MCP manager services.
+  mcpList: `${API_PREFIX}/mcp/list`,
+  mcpSave: `${API_PREFIX}/mcp/save`,
+  mcpDelete: `${API_PREFIX}/mcp/delete`,
+  mcpSetGlobal: `${API_PREFIX}/mcp/set-global`,
+  mcpSetWorkspace: `${API_PREFIX}/mcp/set-workspace`,
+  mcpClearWorkspace: `${API_PREFIX}/mcp/clear-workspace`,
+  mcpProbe: `${API_PREFIX}/mcp/probe`,
+  mcpReconnect: `${API_PREFIX}/mcp/reconnect`,
+  mcpConfig: `${API_PREFIX}/mcp/config`,
 } as const
 
 /** A kebab-case skill identity, the only form the harness accepts. */

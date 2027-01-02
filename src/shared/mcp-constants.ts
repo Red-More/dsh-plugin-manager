@@ -1,50 +1,97 @@
 /**
- * MCP constants and key helpers both halves must agree on.
+ * Rules both halves must agree on for the MCP module.
  *
- * The workspace layer is a record in the shared override store under
- * `mcp:<serverName>`, beside skills, `agent:<name>` cards and `rule:<name>`
- * rules. Colon is what keeps the namespaces unambiguous: skill names are
- * kebab-case and official server names accept only `[A-Za-z0-9_-]`, so neither
- * can contain one.
+ * The MCP module owns its own repository and config-file system. Nothing here
+ * describes the official Connectors rows or the official MCP manager: the
+ * server grammar is copied from `@deepseek-ai/dsh-mcp-client` only because a
+ * server name is the namespace of its public tools (`mcp__<name>__<tool>`).
  *
  * @module dsh-plugin-manager/shared/mcp-constants
  */
 
-/** The server-name grammar the official MCP manager accepts. */
-export const MCP_SERVER_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/
+import type { McpTransport } from './mcp-types.js'
 
-/** True when `value` is an official MCP server name. */
-export function isMcpServerName(value: unknown): value is string {
-  return typeof value === 'string' && MCP_SERVER_NAME_RE.test(value)
-}
+/** A legal `serverName`. */
+export const MCP_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/
 
-/** The prefix a workspace override uses for one MCP server. */
-export const MCP_OVERRIDE_PREFIX = 'mcp:'
+/** The longest `serverName` the harness accepts. */
+export const MCP_NAME_MAX = 32
 
-/** The override record name for one MCP server. */
-export function mcpOverrideKey(name: string): string {
-  return `${MCP_OVERRIDE_PREFIX}${name}`
-}
+/** Every transport, in display order. */
+export const MCP_TRANSPORTS: readonly McpTransport[] = ['stdio', 'streamable-http']
 
-/** True when an override record name belongs to the MCP module. */
-export function isMcpOverrideKey(value: string): boolean {
-  return value.startsWith(MCP_OVERRIDE_PREFIX)
-}
-
-/** The server name an override record addresses, when it is a valid MCP key. */
-export function mcpNameFromOverrideKey(value: string): string | null {
-  if (!isMcpOverrideKey(value)) return null
-  const name = value.slice(MCP_OVERRIDE_PREFIX.length)
-  return isMcpServerName(name) ? name : null
+/** True when a value is a legal server name. */
+export function isMcpName(value: unknown): value is string {
+  return typeof value === 'string' && MCP_NAME_RE.test(value)
 }
 
 /**
- * The public-name namespace of one MCP server.
+ * The credential reference name derived from a key/value row's key or a token name.
  *
- * `@deepseek-ai/dsh-mcp-client` names every discovered tool
- * `mcp__<serverName>__<rawName>` (or a truncated form that still starts with
- * this prefix), and names the on-demand loader `mcp__<serverName>__load_tools`.
+ * The harness template grammar is `${credential:REF}` with REF matching
+ * `[A-Za-z_][A-Za-z0-9_]*`; characters outside the grammar become `_`, and a
+ * leading digit is prefixed with `MCP_`.
  */
+export function credentialRefOf(key: string): string {
+  let ref = key.replace(/[^A-Za-z0-9_]/g, '_')
+  if (!/^[A-Za-z_]/.test(ref)) ref = `MCP_${ref}`
+  return ref
+}
+
+// ------------------------------------------------------------ own file system
+
+/** File name of the plugin-owned MCP repository under the plugin state dir. */
+export const MCP_REPO_FILE_NAME = 'mcp-repo.json'
+
+/**
+ * File name of the global enablement config under the plugin state dir.
+ *
+ * The file's presence means "globally enabled": it carries every repository
+ * server. Deleting the file is the global disable operation.
+ */
+export const MCP_GLOBAL_FILE_NAME = 'mcp.json'
+
+/** Directory inside a workspace that holds the workspace-level MCP config. */
+export const MCP_WORKSPACE_DIR_NAME = '.agent'
+
+/** File name of the workspace-level MCP config inside `.agent`. */
+export const MCP_WORKSPACE_FILE_NAME = 'mcp.json'
+
+/** Root key of every MCP config file (`mcp.json` and `.agent/mcp.json`). */
+export const MCP_SERVERS_KEY = 'mcpServers'
+
+/** Version of the plugin's repository document. */
+export const MCP_REPO_FORMAT_VERSION = 1
+
+/** Documents larger than this are refused rather than parsed. */
+export const MCP_FILE_MAX = 1024 * 1024
+
+/** JSON body ceiling for a save call; a definition is small. */
+export const MCP_BODY_MAX = 128 * 1024
+
+/** Longest description the panel renders. */
+export const MCP_DESCRIPTION_MAX = 400
+
+/** Limits for a probe: how long it may take and how much it may report. */
+export const MCP_PROBE_LIMITS = {
+  /** Whole-probe budget in milliseconds. */
+  timeoutMs: 20_000,
+  /** Tool-list pages to read. */
+  maxPages: 10,
+  /** Tool names to report. */
+  maxToolNames: 200,
+} as const
+
+/** Defaults a new definition starts from. */
+export const MCP_DEFAULT_TOOL_LOADING = 'eager' as const
+
+/** The provider label the panel shows for a runtime-backed server. */
+export const MCP_SOURCE_LABEL = 'mcp'
+
+/** Environment variable names the form suggests. */
+export const MCP_ENV_EXAMPLES: readonly string[] = ['API_KEY', 'BASE_URL', 'LOG_LEVEL']
+
+/** The tool-name prefix one server owns. */
 export function mcpToolPrefix(name: string): string {
   return `mcp__${name}__`
 }
@@ -52,13 +99,8 @@ export function mcpToolPrefix(name: string): string {
 /**
  * Which known MCP server owns a public tool name.
  *
- * Server names may contain underscores, so the prefix alone is ambiguous:
- * `mcp__foo__bar__baz` can be server `foo`'s `bar__baz` or server `foo__bar`'s
- * `baz`. The longest known server name whose namespace matches wins.
- *
- * @param toolName - the public tool name.
- * @param knownServers - every server name that may own tools.
- * @returns the owning server name, or null when no known server matches.
+ * Server names may contain underscores, so `mcp__foo__bar__baz` can belong to
+ * server `foo` or `foo__bar`. The longest known server name wins.
  */
 export function mcpServerOfTool(toolName: string, knownServers: Iterable<string>): string | null {
   if (!toolName.startsWith('mcp__')) return null
@@ -70,14 +112,7 @@ export function mcpServerOfTool(toolName: string, knownServers: Iterable<string>
   return best
 }
 
-/**
- * The shared MCP resource tools.
- *
- * Unlike discovered server tools, these three names are not namespaced by
- * server; each takes the server name in its `server` argument. They live in the
- * official `@deepseek-ai/dsh-mcp-resources` package and are hidden per call by
- * the same guard that rejects disabled server tools.
- */
+/** The shared MCP resource tools, whose server name is an argument rather than a prefix. */
 export const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set([
   'list_mcp_resources',
   'list_mcp_resource_templates',

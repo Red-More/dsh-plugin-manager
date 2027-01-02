@@ -1,210 +1,255 @@
 /**
- * Contract types for the MCP half of the panel.
+ * Shared contract types for the self-owned MCP module.
  *
- * The official Connectors bundle owns custom MCP servers: its `connectors`
- * Remote streams the server rows and is the only write path, and the official
- * MCP manager streams the runtime status and answers connection probes and
- * restarts. This module mirrors the parts of those official contracts the
- * browser half uses, locally, so the plugin has no build-time dependency on the
- * official packages and can still type-check against the shapes it calls.
+ * The plugin keeps its own repository of MCP server definitions and enables
+ * them through two config files:
  *
- * The JSON document a user edits is the official server row config: the entry
- * of one `@deepseek-ai/dsh-mcp-manager/server` row, including `serverName` and
- * excluding `enabled` (a row is switched on and off through the plugin manager,
- * not through its config).
+ * - `<plugin state dir>/mcp.json` — global enablement. Its presence means every
+ *   repository server is enabled for every workspace; deleting it disables all
+ *   of them globally.
+ * - `<workspace>/.agent/mcp.json` — workspace enablement. Its `mcpServers`
+ *   entries enable those servers in that workspace only.
+ *
+ * A server is effective in a workspace when it is globally enabled OR listed in
+ * that workspace's config file (union semantics). There is no hidden-server
+ * list and no dependency on the official Connectors / MCP manager services.
  *
  * @module dsh-plugin-manager/shared/mcp-types
  */
 
-import type { OverrideValue, RestorableInfo } from './types.js'
+/** Which layer a row is listed under in the panel. */
+export type McpScope = 'global' | 'workspace'
 
-/** A JSON value as the official config records carry it. */
-export type McpJsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly McpJsonValue[]
-  | { readonly [key: string]: McpJsonValue }
-
-/** One server row's config, as the official `CustomServerView.raw` exposes it. */
-export type McpRawEntry = Readonly<Record<string, McpJsonValue>>
-
-/** How the manager reaches a server. */
+/** The two transports the harness understands. */
 export type McpTransport = 'stdio' | 'streamable-http'
 
-/** How a remote server authenticates. */
-export type McpAuthKind = 'none' | 'token' | 'oauth'
-
-/** One header or environment row of a draft; a secret row keeps its stored reference. */
-export interface McpDraftRow {
+/** One key/value row of a definition, as the form edits it. */
+export interface McpKeyValue {
   readonly key: string
   readonly value: string
-  readonly secret: boolean
-  readonly ref?: string | undefined
-}
-
-/** Every field the official form edits. */
-export interface McpServerDraft {
-  readonly name: string
-  readonly transport: McpTransport
-  readonly url: string
-  readonly headers: readonly McpDraftRow[]
-  readonly command: string
-  readonly args: readonly string[]
-  readonly env: readonly McpDraftRow[]
-  readonly cwd: string
-  readonly auth: McpAuthKind
-  readonly token: string
-  readonly tokenRef?: string | undefined
-  readonly clientId: string
-  readonly scope: string
-}
-
-/** A reason the official form refuses a draft. */
-export type McpDraftProblem =
-  | 'name-invalid'
-  | 'name-taken'
-  | 'url-invalid'
-  | 'command-missing'
-  | 'token-missing'
-  | 'row-key-missing'
-  | 'row-key-duplicate'
-  | 'row-key-reserved'
-  | 'row-secret-missing'
-  | 'authorization-header'
-  | 'name-oauth'
-
-/** The entry to write plus the secret values to store under the references it uses. */
-export interface McpDraftEntry {
-  readonly entry: McpRawEntry
-  readonly secrets: readonly { readonly ref: string; readonly value: string }[]
-}
-
-/** Whether one custom server row runs. */
-export type McpCustomServerStatus =
-  | { readonly state: 'on' | 'off' }
-  | { readonly state: 'failed'; readonly error: string }
-
-/** One custom MCP server row of the profile, as the official stream lists it. */
-export type McpCustomServerView = McpCustomServerStatus & {
-  /** The row id, which names the row in a change. */
-  readonly id: string
-  /** The server name, or the row id when the config carries no `serverName` string. */
-  readonly name: string
   /**
-   * The row's config, or undefined when the official form cannot edit it: no
-   * `serverName` string, an unknown transport, or a `!!js` expression.
+   * The value is a credential reference rather than a literal.
+   *
+   * The harness spells a reference `${credential:REF}`; storing the flag instead
+   * of the literal keeps a secret out of the plugin's documents.
    */
-  readonly raw?: McpRawEntry | undefined
-  /** Whether a layer other than the profile patch adds the row (editable, not removable). */
-  readonly inherited: boolean
+  readonly secret?: boolean
 }
-
-/** The list the official `connectors` stream delivers. */
-export type McpCustomServersList =
-  | { readonly available: false }
-  | {
-    readonly available: true
-    /** A digest of the listed rows, which a change must name. */
-    readonly revision: string
-    readonly servers: readonly McpCustomServerView[]
-  }
-
-/** Whether a saved server's connection is live. */
-export type McpConnectionStatus =
-  | { readonly state: 'closed'; readonly result: { readonly closeConfirmed: boolean; readonly cleanupError?: string | undefined } }
-  | { readonly state: 'waiting-credentials'; readonly lastError: string }
-  | {
-    readonly state: 'waiting-authorization'
-    readonly reason: 'expired' | 'missing' | 'rejected' | 'binding' | 'scope'
-    readonly lastError: string
-  }
-  | { readonly state: 'connecting'; readonly attempt: number }
-  | { readonly state: 'connected'; readonly toolCount: number; readonly connectedAt: number }
-  | {
-    readonly state: 'reconnecting'
-    readonly attempt: number
-    readonly maxAttempts: number
-    readonly nextRetryAtMs: number
-    readonly lastError: string
-  }
-  | {
-    readonly state: 'failed'
-    readonly reason: 'gave-up' | 'reconnect-disabled' | 'unclosed-generation'
-    readonly lastError?: string | undefined
-  }
-
-/** The manager-owned conditions on top of a connection status. */
-export type McpManagedServerStatus =
-  | McpConnectionStatus
-  | { readonly state: 'disabled' }
-  | { readonly state: 'failed'; readonly reason: 'load'; readonly lastError: string }
-  | {
-    readonly state: 'failed'
-    readonly reason: 'cleanup'
-    readonly result: { readonly closeConfirmed: boolean; readonly cleanupError?: string | undefined }
-  }
-
-/** The latest explicit OAuth authorization attempt of one server. */
-export interface McpAuthorizationAttempt {
-  readonly id: string
-  readonly phase: 'failed' | 'starting' | 'cancelled' | 'waiting-browser' | 'exchanging' | 'committing' | 'authorized'
-  readonly authorizationUrl?: string | undefined
-  readonly lastError?: string | undefined
-}
-
-/** One managed server as the official MCP manager lists it. */
-export interface McpManagedServerView {
-  readonly name: string
-  readonly configured: boolean
-  readonly status: McpManagedServerStatus
-  readonly authorization?: McpAuthorizationAttempt | undefined
-}
-
-/** The outcome of probing one server. */
-export type McpProbeResult =
-  | {
-    readonly ok: true
-    readonly serverInfo?: { readonly name: string; readonly version: string } | undefined
-    readonly toolNames: readonly string[]
-    readonly truncated: boolean
-    readonly durationMs: number
-    readonly closeConfirmed: boolean
-    readonly cleanupError?: string | undefined
-  }
-  | {
-    readonly ok: false
-    readonly stage: 'connect' | 'list'
-    readonly message: string
-    readonly durationMs: number
-    readonly closeConfirmed: boolean
-    readonly cleanupError?: string | undefined
-  }
-
-/** The latest connection test of one saved server. */
-export type McpProbeState =
-  | { readonly status: 'running' }
-  | {
-    readonly status: 'passed'
-    readonly tools: number
-    readonly truncated: boolean
-    readonly serverInfo?: { readonly name: string; readonly version: string } | undefined
-  }
-  | { readonly status: 'failed'; readonly message: string }
-
-/** The list the official `mcpManager` stream delivers. */
-export type McpRuntimeList = readonly McpManagedServerView[]
 
 /**
- * Why the host cannot enforce the workspace layer in sessions.
+ * The connection definition of one server.
  *
- * `not-loaded` is the initial state before the host has inspected its
- * services; the rest name the missing seam. A composition without the tools
- * service or a working-directory service cannot truthfully apply a workspace
- * override to model-visible tools, and the panel disables the layer instead of
- * offering a switch that would do nothing.
+ * Fields are optional by transport rather than unioned: the store keeps whatever
+ * the user typed so switching transports does not silently discard fields.
  */
+export interface McpDefinition {
+  readonly transport: McpTransport
+  /** `stdio`: the executable to spawn. */
+  readonly command?: string
+  /** `stdio`: its arguments, in order. */
+  readonly args?: readonly string[]
+  /** `stdio`: environment variables. */
+  readonly env?: readonly McpKeyValue[]
+  /** `stdio`: the working directory; empty means the host's own. */
+  readonly cwd?: string
+  /** `streamable-http`: the endpoint. */
+  readonly url?: string
+  /** `streamable-http`: request headers. */
+  readonly headers?: readonly McpKeyValue[]
+  /** `streamable-http`: how the request authenticates. */
+  readonly auth?: McpAuthMode
+  /** `streamable-http` with `token` auth: the credential reference holding it. */
+  readonly tokenRef?: string
+  /** `streamable-http` with `oauth` auth: the client id, when the server needs one. */
+  readonly clientId?: string
+  /** `streamable-http` with `oauth` auth: the requested scope. */
+  readonly scope?: string
+  /** How the harness lists tools: all eagerly, or behind a loader. */
+  readonly toolLoading?: McpToolLoading
+}
+
+/** How a streamable-http server authenticates. */
+export type McpAuthMode = 'none' | 'token' | 'oauth'
+
+/** The two tool-loading policies the harness offers. */
+export type McpToolLoading = 'eager' | 'on-demand'
+
+/** One definition stored in the plugin's own repository. */
+export interface McpServerRecord {
+  /** The `serverName`: the tool namespace, `mcp__<name>__<tool>`. */
+  readonly name: string
+  readonly definition: McpDefinition
+  readonly description: string
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
+/** One server found in an `mcpServers` config file. */
+export interface McpConfigEntry {
+  readonly name: string
+  readonly definition: McpDefinition
+}
+
+/** One parsed config file (`mcp.json` / `.agent/mcp.json`). */
+export interface McpConfigSnapshot {
+  readonly exists: boolean
+  readonly servers: Readonly<Record<string, McpDefinition>>
+  readonly warnings: readonly string[]
+  readonly error: string | null
+}
+
+/** How a server is doing at runtime. */
+export type McpRuntimeState =
+  | 'disabled'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'failed'
+  | 'waiting'
+  | 'unknown'
+
+/** A live connection summary for one server. */
+export interface McpRuntimeInfo {
+  readonly state: McpRuntimeState
+  readonly toolCount: number
+  readonly lastError: string | null
+  readonly tools: readonly string[]
+}
+
+/** Why a row reports a problem, as a translation key suffix. */
+export type McpDisabledReason =
+  | 'failed'
+  | 'unsupported'
+  | null
+
+/** One definition plus the file-driven enablement layers, as the browser consumes it. */
+export interface McpRow {
+  readonly name: string
+  readonly description: string
+  readonly definition: McpDefinition
+  /**
+   * `repo` rows live in the plugin's repository and can be globally enabled.
+   * `workspace` rows exist only in the current workspace's `.agent/mcp.json`.
+   */
+  readonly source: 'repo' | 'workspace'
+  /** The group the row is listed under. */
+  readonly scope: McpScope
+  /** The workspace a workspace-only row came from; null for repository rows. */
+  readonly workspaceRoot: string | null
+  /** The global config file exists (all repository servers are globally enabled). */
+  readonly globalEnabled: boolean
+  /** The server is listed in this workspace's `.agent/mcp.json`. */
+  readonly workspaceEnabled: boolean
+  /** Kept for the shared split-button helpers: `enabled` when listed in this workspace. */
+  readonly override: 'default' | 'enabled' | 'disabled'
+  /** Whether the model gets this server in the workspace in view (union of both layers). */
+  readonly effectiveEnabled: boolean
+  readonly runtime: McpRuntimeInfo
+  readonly reason: McpDisabledReason
+  /** Kept false: the config-file layer has no restore-pause state. */
+  readonly paused?: boolean
+}
+
+/** One group in the MCP catalog. */
+export interface McpGroup {
+  readonly scope: McpScope
+  readonly label: { readonly zh: string; readonly en: string }
+  readonly servers: readonly McpRow[]
+}
+
+/** Counters shown in the MCP header. */
+export interface McpStats {
+  readonly total: number
+  readonly enabled: number
+  readonly disabled: number
+}
+
+/** `GET /mcp/list` response. */
+export interface McpListPayload {
+  /** Whether the plugin can mount servers in this composition. */
+  readonly available: boolean
+  readonly workspace: string
+  readonly workspaces: readonly import('./types.js').WorkspaceEntry[]
+  readonly stats: McpStats
+  readonly groups: readonly McpGroup[]
+  readonly warnings: readonly string[]
+  /** Whether the global config file exists. */
+  readonly globalEnabled: boolean
+  /** Whether this workspace's config file exists with at least one entry. */
+  readonly workspaceEnabled: boolean
+  readonly profile: McpPathsPayload
+}
+
+/** File paths and existence flags the panel can show. */
+export interface McpPathsPayload {
+  readonly repoFile: string
+  readonly globalFile: string
+  readonly globalFileExists: boolean
+  readonly workspaceFile: string
+  readonly workspaceFileExists: boolean
+  readonly workspaceEntryCount: number
+}
+
+/** `POST /mcp/save` request: create when `original` is absent, else update. */
+export interface McpSaveBody {
+  /** The previous name, when renaming an existing definition. */
+  readonly original?: string
+  readonly name: string
+  readonly description: string
+  readonly definition: McpDefinition
+  /**
+   * Repository rows are the normal case. `workspace` saves only into the
+   * workspace's `.agent/mcp.json` (for a workspace-only server).
+   */
+  readonly scope?: McpScope
+  readonly workspace?: string
+}
+
+/** `POST /mcp/probe` request: test one definition without saving it. */
+export interface McpProbeBody {
+  readonly definition: McpDefinition
+  readonly name: string
+}
+
+/** `POST /mcp/probe` response. */
+export interface McpProbePayload {
+  readonly ok: boolean
+  readonly stage: 'validate' | 'connect' | 'list' | null
+  readonly message: string
+  readonly durationMs: number
+  readonly toolNames: readonly string[]
+  readonly truncated: boolean
+  readonly serverInfo: { readonly name: string; readonly version: string } | null
+}
+
+/** What the runtime needs to know about one definition to mount it. */
+export interface McpMountSpec {
+  readonly name: string
+  readonly definition: McpDefinition
+}
+
+/** How a workspace's config file changed. */
+export interface McpWorkspaceChangeResult {
+  readonly ok: true
+  readonly workspace: string
+  readonly name: string
+  readonly enabled: boolean
+  readonly fileExists: boolean
+  readonly entries: number
+}
+
+/** `GET /mcp/config?workspace=` response: the raw config-file view. */
+export interface McpConfigPayload {
+  readonly workspace: string
+  readonly repoFile: string
+  readonly globalFile: string
+  readonly workspaceFile: string
+  readonly repository: readonly McpServerRecord[]
+  readonly global: McpConfigSnapshot & { readonly path: string }
+  readonly workspaceConfig: McpConfigSnapshot & { readonly path: string }
+}
+
+/** Why the host cannot enforce the workspace layer in sessions. */
 export type McpEnforcementReason =
   | 'not-loaded'
   | 'no-tools'
@@ -216,87 +261,6 @@ export type McpEnforcementReason =
 export interface McpEnforcementStatus {
   readonly available: boolean
   readonly reason: McpEnforcementReason | null
-  /**
-   * Call blocking works, but per-Agent visibility masks cannot enumerate the
-   * MCP tools (for example a PTC-only root exposing only `run_code`).
-   */
+  /** Call blocking works but tools cannot be enumerated for visibility masks. */
   readonly visibilityDegraded?: boolean | undefined
-}
-
-/** Feedback about a mount reconciliation driven by an external official switch change. */
-export type McpMountNotice = 'official-toggle-adopted' | 'official-toggle-reverted'
-
-/** The transient mount-reconciliation state of one server. */
-export interface McpMountStatus {
-  readonly mountPending?: boolean
-  readonly mountError?: string
-  readonly mountNotice?: McpMountNotice
-}
-
-/**
- * The Host's visibility state of one MCP server.
- *
- * The logical global switch is separate from the official row's mount bit:
- * the official row is kept enabled whenever the server must be mounted, which
- * includes a logically disabled server that some workspace enables.
- */
-export interface McpServerVisibilityState {
-  readonly name: string
-  /** The logical global switch owned by this plugin. */
-  readonly globalEnabled: boolean
-  /** Whether the official row must be mounted right now. */
-  readonly mountDesired: boolean
-  /** Non-paused workspaces whose override is `enabled`. */
-  readonly enabledWorkspaces: readonly string[]
-  /** Known workspaces where the server's tools are visible under the current layers. */
-  readonly visibleWorkspaces: readonly string[]
-  /** The official row is being switched right now. */
-  readonly mountPending?: boolean | undefined
-  /** Why the last official mount switch failed, when it did. */
-  readonly mountError?: string | undefined
-  /** What the Host did after an external official-switch change. */
-  readonly mountNotice?: McpMountNotice | undefined
-}
-
-/**
- * The host's view of the workspace layer for one workspace.
- *
- * This is the browser's only source for MCP overrides: the server rows and
- * their global state still arrive from the official Connectors stream, while
- * the overrides below come from this plugin's own route.
- */
-export interface McpOverridesPayload {
-  /** The workspace these overrides belong to, as resolved by the host. */
-  readonly workspace: string
-  /** The `mcp:<serverName>` records of this workspace, keyed by server name. */
-  readonly overrides: Readonly<Record<string, Exclude<OverrideValue, 'default'>>>
-  /** Whether a retired configuration is waiting for a restore answer. */
-  readonly paused: boolean
-  readonly restorable: RestorableInfo | null
-  readonly enforcement: McpEnforcementStatus
-  /** Per-server logical global state and mount need, keyed by server name. */
-  readonly states: Readonly<Record<string, McpServerVisibilityState>>
-  /** Overrides in this workspace for servers that no longer exist officially. */
-  readonly orphans: readonly string[]
-}
-
-/** The outcome of writing or clearing one MCP workspace override. */
-export interface McpSetOverrideResult {
-  readonly ok: true
-  readonly name: string
-  readonly override: OverrideValue
-  readonly workspace: string
-}
-
-/** The outcome of pruning `mcp:` overrides for servers that no longer exist. */
-export interface McpPruneOverridesResult {
-  readonly removed: number
-}
-
-/** The outcome of setting one server's logical global switch. */
-export interface McpSetGlobalResult {
-  readonly ok: true
-  readonly name: string
-  readonly globalEnabled: boolean
-  readonly mountDesired: boolean
 }

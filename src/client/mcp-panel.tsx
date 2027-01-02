@@ -1,590 +1,409 @@
 /**
  * The plugin's MCP tab.
  *
- * It is a second window onto the official Connectors custom-server rows: the
- * list and editor follow the official `connectors` and `mcpManager` Remote
- * streams, and every change to a server definition or global switch is
- * submitted through the official services. The workspace layer beside them is
- * this plugin's own `mcp:<serverName>` record for the workspace the top picker
- * is on, read and written through the plugin's host routes.
+ * The tab manages the plugin's own MCP repository and its two config files:
+ * the global enable file (`mcp.json`, whole-repository) and the workspace file
+ * (`<workspace>/.agent/mcp.json`, per-server entries). It never talks to the
+ * official Connectors page or MCP manager; every operation goes through this
+ * plugin's own routes.
  *
  * @module dsh-plugin-manager/client/mcp-panel
  */
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import type { McpCustomServerView, McpManagedServerView, McpServerVisibilityState } from '../shared/mcp-types.js'
-import type { OverrideValue } from '../shared/types.js'
-import { usePopover, type Translate } from './hooks.js'
-import {
-  EMPTY_MCP_SYNC_STATE,
-  type McpSyncController,
-  type McpSyncFailure,
-  type McpSyncState,
-} from './mcp-controller.js'
-import {
-  mcpRowActions,
-  mcpRowEnablement,
-  runtimeSummary,
-  runtimeViewOf,
-  serverGlobalEnabled,
-  serverTarget,
-  type McpRowAction,
-} from './mcp-view.js'
-import { AnchoredMenu } from './components/anchored-menu.js'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { McpListPayload, McpRow, McpScope } from '../shared/mcp-types.js'
+import type { ScopeFilter, StatusFilter } from '../shared/types.js'
+import { FilterRow, SearchBox } from './components/filters.js'
+import { McpDeleteDialog, McpFormDialog } from './components/mcp-form-dialog.js'
+import { McpGroupSection, mcpRowKey } from './components/mcp-group.js'
+import { Dialog } from './components/dialog.js'
 import { InfoTip } from './components/info-tip.js'
-import { McpEditor } from './components/mcp-editor.js'
-import { McpRiskDialog } from './components/mcp-dialogs.js'
-import { EnablementSplit } from './components/split-button.js'
+import type { Translate } from './hooks.js'
+import { createMcpApi, type McpApi } from './mcp-api.js'
+import { countMcpRows, filterMcpGroups, mcpScopeOf, type McpActions } from './mcp-view.js'
 
-const NOOP_SUBSCRIBE = (): (() => void) => () => undefined
-const EMPTY_SNAPSHOT = (): McpSyncState => EMPTY_MCP_SYNC_STATE
-
-type McpView = { readonly kind: 'list' } | { readonly kind: 'new' } | { readonly kind: 'edit'; readonly id: string }
+/** Which dialog is open, and for which row. */
+export type McpDialogState =
+  | { readonly kind: 'create'; readonly scope: McpScope }
+  | { readonly kind: 'edit'; readonly row: McpRow }
+  | { readonly kind: 'duplicate'; readonly row: McpRow }
+  | { readonly kind: 'delete'; readonly row: McpRow }
 
 /** Props for {@link McpPanel}. */
 export interface McpPanelProps {
-  readonly controller?: McpSyncController | undefined
+  readonly api?: McpApi | undefined
   readonly tt: Translate
-  /** The workspace the shared top picker is on; empty before it settles. */
-  readonly workspace?: string | undefined
-}
-
-function failureText(failure: McpSyncFailure, tt: Translate): string {
-  if (failure.kind === 'conflict') return tt('mcp.sync.conflict')
-  if (failure.kind === 'refused') return tt('mcp.sync.refused', { message: failure.message })
-  return tt('mcp.sync.errorAction', { message: failure.message })
-}
-
-function transportTag(server: McpCustomServerView, tt: Translate): ReactNode {
-  if (server.raw === undefined) return null
-  const stdio = server.raw['transport'] === 'stdio'
-  return <span className="dsm-tag">{tt(stdio ? 'mcp.transport.stdio' : 'mcp.transport.http')}</span>
-}
-
-function McpRow({ server, runtimeView, managerAttached, ready, busy, saving, overridesBusy, workspace, override, globalEnabled, serverState, paused, enforcementAvailable, tt, onEdit, onCommand }: {
-  readonly server: McpCustomServerView
-  readonly runtimeView: McpManagedServerView | undefined
-  readonly managerAttached: boolean
-  readonly ready: boolean
-  readonly busy: boolean
-  readonly saving: boolean
-  readonly overridesBusy: boolean
+  readonly locale?: string | undefined
+  /** The workspace chosen in the shared top bar. */
   readonly workspace: string
-  readonly override: OverrideValue
-  readonly globalEnabled: boolean
-  readonly serverState: McpServerVisibilityState | undefined
-  readonly paused: boolean
-  readonly enforcementAvailable: boolean
-  readonly tt: Translate
-  readonly onEdit: (server: McpCustomServerView) => void
-  readonly onCommand: (server: McpCustomServerView, action: McpRowAction) => void
-}): ReactNode {
-  const raw = server.raw
-  const target = serverTarget(server)
-  const runtime = managerAttached ? runtimeSummary(runtimeView, tt) : undefined
-  const menu = usePopover()
-  const caretRef = useRef<HTMLButtonElement | null>(null)
-
-  const enablement = mcpRowEnablement(server, override, globalEnabled)
-  const heldForWorkspace = !globalEnabled && serverState?.mountDesired === true
-  const mountPending = serverState?.mountPending === true
-  const mountError = serverState?.mountError
-  const mountNotice = serverState?.mountNotice
-  const visibleWorkspaceLabels = (serverState?.visibleWorkspaces ?? [])
-    .map((root) => root.split(/[\\/]/).filter((part) => part !== '').pop() ?? root)
-    .join(', ')
-  const unreadableReason = tt('mcp.row.unreadableHint')
-  const writing = busy || saving || overridesBusy
-  const globalBlockedReason = raw === undefined
-    ? unreadableReason
-    : !ready ? tt('mcp.sync.loading') : undefined
-  const workspaceBlockedReason = paused
-    ? tt('mcp.reason.paused')
-    : raw === undefined
-      ? unreadableReason
-      : workspace === ''
-        ? tt('mcp.reason.workspaceUnavailable')
-        : !enforcementAvailable
-          ? tt('mcp.reason.enforcementUnavailable')
-          : !ready
-            ? tt('mcp.sync.loading')
-            : undefined
-  const actions = mcpRowActions({
-    globalEnabled: enablement.globalEnabled,
-    override: enablement.override,
-    effectiveEnabled: enablement.effectiveEnabled,
-    canWriteGlobal: raw !== undefined && ready && !writing,
-    canWriteWorkspace: raw !== undefined && ready && workspace !== '' && enforcementAvailable && !writing,
-    paused,
-    ...(globalBlockedReason === undefined ? {} : { globalBlockedReason }),
-    ...(workspaceBlockedReason === undefined ? {} : { workspaceBlockedReason }),
-  }, tt)
-
-  const globalPillLabel = server.state === 'failed'
-    ? tt('mcp.row.state.failed')
-    : globalEnabled ? tt('mcp.statusPill.globalEnabled') : tt('mcp.statusPill.globalDisabled')
-  const globalTone = server.state === 'failed' ? 'error' : globalEnabled ? 'on' : undefined
-  const overridePillLabel = enablement.override === 'disabled'
-    ? tt('mcp.statusPill.overrideDisabled')
-    : enablement.override === 'enabled'
-      ? tt('mcp.statusPill.overrideEnabled')
-      : null
-
-  return (
-    <li
-      className="dsm-mcpRow"
-      data-mcp-server={server.name}
-      data-mcp-state={server.state}
-      data-mcp-global={globalEnabled ? 'on' : 'off'}
-      data-mcp-override={enablement.override}
-      data-mcp-effective={enablement.effectiveEnabled ? 'on' : 'off'}
-    >
-      <button
-        type="button"
-        className="dsm-mcpRowMain"
-        disabled={raw === undefined}
-        onClick={() => onEdit(server)}
-        title={raw === undefined ? unreadableReason : tt('mcp.row.editHint')}
-        aria-label={tt('mcp.row.editLabel', { name: server.name })}
-      >
-        <span className="dsm-mcpRowTitle">
-          <span className="dsm-mcpRowName">{server.name}</span>
-          <span
-            className="dsm-statusPill"
-            data-on={globalTone === 'on' ? 'true' : undefined}
-            data-tone={globalTone === 'error' ? 'error' : undefined}
-            data-mcp-pill="global"
-          >
-            {globalPillLabel}
-          </span>
-          {overridePillLabel === null ? null : (
-            <span
-              className="dsm-statusPill"
-              data-scoped="true"
-              data-mcp-pill="override"
-            >
-              {overridePillLabel}
-            </span>
-          )}
-          <span
-            className="dsm-statusPill"
-            data-on={enablement.effectiveEnabled ? 'true' : undefined}
-            data-tone={enablement.effectiveEnabled ? undefined : 'warn'}
-            data-mcp-pill="effective"
-          >
-            {enablement.effectiveEnabled ? tt('mcp.statusPill.effectiveEnabled') : tt('mcp.statusPill.effectiveDisabled')}
-          </span>
-          {transportTag(server, tt)}
-          {server.inherited ? (
-            <span className="dsm-tag" title={tt('mcp.row.inheritedHint')}>{tt('mcp.row.inheritedTag')}</span>
-          ) : null}
-          {raw === undefined ? (
-            <span className="dsm-tag" data-tone="warn">{tt('mcp.row.unreadableTag')}</span>
-          ) : null}
-          {heldForWorkspace ? (
-            <span
-              className="dsm-tag"
-              data-tone="ok"
-              data-mcp-held="true"
-              title={tt('mcp.row.heldForWorkspaceHint', { workspaces: visibleWorkspaceLabels })}
-            >
-              {tt('mcp.row.heldForWorkspace')}
-            </span>
-          ) : null}
-          {mountPending ? (
-            <span className="dsm-tag" data-mcp-mount-pending="true">{tt('mcp.row.mountSyncing')}</span>
-          ) : null}
-          {mountNotice === 'official-toggle-reverted' ? (
-            <span className="dsm-tag" data-tone="warn" data-mcp-mount-notice="reverted">
-              {tt('mcp.row.mountNoticeReverted')}
-            </span>
-          ) : mountNotice === 'official-toggle-adopted' ? (
-            <span className="dsm-tag" data-tone="muted" data-mcp-mount-notice="adopted">
-              {tt('mcp.row.mountNoticeAdopted')}
-            </span>
-          ) : null}
-        </span>
-        {target !== undefined && target !== '' ? <span className="dsm-mcpEndpoint">{target}</span> : null}
-        {server.state === 'failed' ? (
-          <span className="dsm-mcpRowError">{tt('mcp.row.failed', { message: server.error })}</span>
-        ) : null}
-        {mountError === undefined ? null : (
-          <span className="dsm-mcpRowError" data-mcp-mount-error>{tt('mcp.row.mountError', { message: mountError })}</span>
-        )}
-        {runtime === undefined ? null : (
-          <span className="dsm-mcpRuntime">
-            <span
-              className="dsm-tag"
-              data-tone={runtime.tone === 'ok' ? 'ok' : runtime.tone === 'error' ? 'error' : runtime.tone === 'warn' ? 'warn' : 'muted'}
-            >
-              {runtime.label}
-            </span>
-            {runtime.detail === undefined ? null : (
-              <span className="dsm-mcpRuntimeDetail" title={runtime.detail}>{runtime.detail}</span>
-            )}
-          </span>
-        )}
-      </button>
-      <div className="dsm-mcpRowActions" data-mcp-actions>
-        <EnablementSplit
-          main={actions.main}
-          busy={writing}
-          tt={tt}
-          caretRef={caretRef}
-          menuOpen={menu.open}
-          onMenuToggle={menu.toggle}
-          onRun={(action) => onCommand(server, action)}
-          showCaret={actions.choices.length > 0}
-        />
-        <AnchoredMenu
-          anchor={caretRef}
-          open={menu.open}
-          onClose={menu.close}
-          label={tt('switch.submenu')}
-        >
-          {actions.choices.map((choice) => (
-            <button
-              key={choice.key}
-              type="button"
-              role="menuitem"
-              className="dsm-menuItem"
-              title={choice.title}
-              disabled={writing || choice.disabled}
-              onClick={() => {
-                menu.close()
-                onCommand(server, choice)
-              }}
-            >
-              {choice.label}
-            </button>
-          ))}
-        </AnchoredMenu>
-      </div>
-    </li>
-  )
+  /** Pre-rendered payload used by the static preview; the live panel loads its own. */
+  readonly initialPayload?: McpListPayload | undefined
 }
 
-/**
- * Render the MCP tab: the list of official custom-server rows, or the editor
- * for one row (or a new one).
- *
- * @param props - the shared controller, dictionary and current workspace.
- */
+const MCP_SCOPE_FILTERS: ReadonlyArray<{
+  readonly id: ScopeFilter
+  readonly labelKey: 'mcp.scope.all' | 'mcp.scope.global' | 'mcp.scope.workspace'
+}> = [
+  { id: 'all', labelKey: 'mcp.scope.all' },
+  { id: 'global', labelKey: 'mcp.scope.global' },
+  { id: 'workspace', labelKey: 'mcp.scope.workspace' },
+]
+
+/** Render the MCP tab body. */
 export function McpPanel(props: McpPanelProps): ReactNode {
-  const { controller, tt } = props
-  const workspace = props.workspace ?? ''
-  const snapshot = useSyncExternalStore(
-    controller?.subscribe ?? NOOP_SUBSCRIBE,
-    controller?.getSnapshot ?? EMPTY_SNAPSHOT,
-    controller?.getSnapshot ?? EMPTY_SNAPSHOT,
+  const { tt, workspace } = props
+  const api = useMemo(() => props.api ?? createMcpApi(), [props.api])
+
+  const [payload, setPayload] = useState<McpListPayload | undefined>(props.initialPayload)
+  const [loading, setLoading] = useState(props.initialPayload === undefined)
+  const [error, setError] = useState<string | undefined>(undefined)
+  const [query, setQuery] = useState('')
+  const [scope, setScope] = useState<ScopeFilter>('all')
+  const [status, setStatus] = useState<StatusFilter>('all')
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
+  const [dialog, setDialog] = useState<McpDialogState | undefined>(undefined)
+  const [confirm, setConfirm] = useState<'global-off' | 'workspace-clear' | undefined>(undefined)
+  const [globalBusy, setGlobalBusy] = useState(false)
+  const generation = useRef(0)
+  const alive = useRef(true)
+
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+
+  const load = useCallback(async (): Promise<void> => {
+    const mine = ++generation.current
+    setLoading(true)
+    try {
+      const next = await api.list(workspace === '' ? undefined : workspace)
+      if (!alive.current || mine !== generation.current) return
+      setPayload(next)
+      setError(undefined)
+    } catch (caught) {
+      if (!alive.current || mine !== generation.current) return
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      if (alive.current && mine === generation.current) setLoading(false)
+    }
+  }, [api, workspace])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const groups = useMemo(
+    () => filterMcpGroups(payload?.groups ?? [], { query, scope: mcpScopeOf(scope), status }),
+    [payload, query, scope, status],
   )
-  const [view, setView] = useState<McpView>({ kind: 'list' })
-  const [risk, setRisk] = useState<{
-    readonly server: McpCustomServerView
-    readonly action: McpRowAction
-    readonly workspace: string
-  } | undefined>(undefined)
+  const rows = useMemo(() => (payload?.groups ?? []).flatMap((group) => group.servers), [payload])
+  const shown = countMcpRows(groups)
+  const stats = payload?.stats ?? { total: 0, enabled: 0, disabled: 0 }
+  const warnings = payload?.warnings ?? []
 
-  useEffect(() => {
-    controller?.ensure()
-  }, [controller])
+  const setRowBusy = (row: McpRow, busy: boolean): void => {
+    setBusyKey(busy ? mcpRowKey(row) : null)
+  }
 
-  useEffect(() => {
-    if (typeof controller?.setWorkspace === 'function') controller.setWorkspace(workspace)
-  }, [controller, workspace])
-
-  const execute = useCallback(async (
-    server: McpCustomServerView,
-    action: McpRowAction,
-    targetWorkspace: string,
+  const mutate = useCallback(async (
+    row: McpRow,
+    run: () => Promise<unknown>,
   ): Promise<void> => {
-    if (controller === undefined) return
-    if (action.command.global !== undefined) {
-      const result = await controller.setGlobal(server.name, action.command.global)
-      if (!result.ok) return
+    setRowBusy(row, true)
+    setRowErrors((current) => {
+      const next = { ...current }
+      delete next[mcpRowKey(row)]
+      return next
+    })
+    try {
+      await run()
+      await load()
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught)
+      setRowErrors((current) => ({ ...current, [mcpRowKey(row)]: message }))
+    } finally {
+      setBusyKey(null)
     }
-    const override = action.command.override
-    if (override === 'disabled' || override === 'enabled' || override === 'default') {
-      const current = controller.getSnapshot().overrides[server.name] ?? 'default'
-      // A global action on a row with no workspace override has nothing to
-      // clear; skipping the write keeps the global switch usable even before
-      // the workspace picker settled.
-      if (override !== current) await controller.setOverride(server.name, override, targetWorkspace)
+  }, [load])
+
+  const runCommand = useCallback((row: McpRow, action: McpActions['main']): void => {
+    void mutate(row, () => api.setWorkspace(row.name, action.workspace, workspace))
+  }, [api, mutate, workspace])
+
+  const toggleGlobal = useCallback(async (enabled: boolean): Promise<void> => {
+    setGlobalBusy(true)
+    setError(undefined)
+    try {
+      await api.setGlobal(enabled)
+      await load()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setGlobalBusy(false)
     }
-  }, [controller])
+  }, [api, load])
 
-  const runCommand = useCallback((server: McpCustomServerView, action: McpRowAction): void => {
-    if (controller === undefined) return
-    // A local command needs the same explicit risk acknowledgement as creating
-    // or saving one whenever this action starts a process: enabling globally or
-    // enabling in a workspace while the official row is currently off. Clearing
-    // an override or switching off never starts one.
-    const startsServer = server.state === 'off'
-      && (action.command.global === true || action.command.override === 'enabled')
-    if (startsServer && server.raw?.transport === 'stdio') {
-      setRisk({ server, action, workspace: snapshot.workspace })
-      return
+  const clearWorkspace = useCallback(async (): Promise<void> => {
+    setGlobalBusy(true)
+    setError(undefined)
+    try {
+      await api.clearWorkspace(workspace)
+      await load()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setGlobalBusy(false)
     }
-    void execute(server, action, snapshot.workspace)
-  }, [controller, execute, snapshot.workspace])
+  }, [api, load, workspace])
 
-  const connected = snapshot.connectorsAttached
-  const ready = connected && snapshot.status === 'ready'
-  const overrideOf = (server: McpCustomServerView): OverrideValue =>
-    snapshot.overridesPaused ? 'default' : snapshot.overrides[server.name] ?? 'default'
-  const globalOf = (server: McpCustomServerView): boolean =>
-    snapshot.serverStates[server.name]?.globalEnabled ?? serverGlobalEnabled(server)
+  const clearFilters = useCallback((): void => {
+    setQuery('')
+    setStatus('all')
+    setScope('all')
+  }, [])
 
-  const failureBanner = snapshot.failure === undefined ? null : (
-    <div className="dsm-banner" data-tone={snapshot.failure.kind === 'conflict' ? 'warn' : 'error'} role="alert">
-      <span>{failureText(snapshot.failure, tt)}</span>
-      <span className="dsm-bannerActions">
-        <button
-          type="button"
-          className="dsm-btn dsm-btnSm"
-          onClick={() => controller?.dismissFailure()}
-        >
-          {tt('common.close')}
-        </button>
+  const toggleGroup = useCallback((key: string): void => {
+    setCollapsed((current) => ({ ...current, [key]: current[key] !== true }))
+  }, [])
+
+  const editing = dialog?.kind === 'edit' ? dialog.row : undefined
+  const taken = rows.filter((row) => row.name !== editing?.name).map((row) => row.name)
+
+  const listArea = error !== undefined && payload === undefined ? (
+    <div className="dsm-empty">
+      <span className="dsm-emptyTitle">{error}</span>
+      <button type="button" className="dsm-btn" onClick={() => void load()}>{tt('list.retry')}</button>
+    </div>
+  ) : loading && payload === undefined ? (
+    <div className="dsm-empty">
+      <span className="dsm-emptyTitle">{tt('browse.loading')}</span>
+    </div>
+  ) : shown === 0 ? (
+    <div className="dsm-empty">
+      <span className="dsm-emptyTitle">
+        {query !== '' || scope !== 'all' || status !== 'all' ? tt('mcp.list.emptyFiltered') : tt('mcp.list.empty')}
       </span>
-    </div>
-  )
-
-  const streamBanner = snapshot.status === 'error' ? (
-    <div className="dsm-banner" data-tone="error" role="alert">
-      <span>{snapshot.streamError === undefined
-        ? tt('mcp.sync.streamErrorGeneric')
-        : tt('mcp.sync.streamError', { message: snapshot.streamError })}</span>
-      <span className="dsm-bannerActions">
-        <button type="button" className="dsm-btn dsm-btnSm" onClick={() => controller?.retry()}>
-          {tt('mcp.retry')}
-        </button>
+      <span className="dsm-emptyHint">
+        {query !== '' || scope !== 'all' || status !== 'all' ? '' : tt('mcp.list.emptyHint')}
       </span>
-    </div>
-  ) : null
-
-  const runtimeBanner = snapshot.managerAttached && snapshot.runtimeStatus === 'error' ? (
-    <div className="dsm-banner" data-tone="warn" role="alert">
-      <span>{tt('mcp.sync.runtimeError', { message: snapshot.runtimeError ?? '' })}</span>
-      <span className="dsm-bannerActions">
-        <button type="button" className="dsm-btn dsm-btnSm" onClick={() => controller?.retry()}>
-          {tt('mcp.retry')}
-        </button>
-      </span>
-    </div>
-  ) : null
-
-  const managerHint = connected && snapshot.status !== 'unavailable' && !snapshot.managerAttached ? (
-    <div className="dsm-banner" data-tone="warn">
-      {tt('mcp.sync.managerUnavailable')}
-    </div>
-  ) : null
-
-  const overridesErrorBanner = workspace !== '' && snapshot.overridesStatus === 'error' ? (
-    <div className="dsm-banner" data-tone="error" role="alert">
-      <span>{tt('mcp.overrides.error', { message: snapshot.overridesError ?? '' })}</span>
-      <span className="dsm-bannerActions">
-        <button
-          type="button"
-          className="dsm-btn dsm-btnSm"
-          onClick={() => {
-            if (typeof controller?.reloadOverrides === 'function') void controller.reloadOverrides()
-          }}
-        >
-          {tt('mcp.retry')}
-        </button>
-      </span>
-    </div>
-  ) : null
-
-  const pausedBanner = workspace !== '' && snapshot.overridesPaused ? (
-    <div className="dsm-banner" data-tone="warn" role="alert">
-      {tt('mcp.overrides.pausedBanner')}
-    </div>
-  ) : null
-
-  const enforcementBanner = workspace !== '' && snapshot.overridesStatus === 'ready'
-    && !snapshot.enforcement.available && snapshot.servers.length > 0 ? (
-      <div className="dsm-banner" data-tone="warn" role="alert">
-        {tt('mcp.enforcement.unavailable')}
-      </div>
-    ) : null
-
-  const degradedBanner = snapshot.enforcement.available && snapshot.enforcement.visibilityDegraded === true ? (
-    <div className="dsm-banner" data-tone="warn" role="alert" data-mcp-enforcement-degraded>
-      {tt('mcp.enforcement.degraded')}
-    </div>
-  ) : null
-
-  const orphanBanner = snapshot.orphans.length > 0 && snapshot.status === 'ready' ? (
-    <div className="dsm-banner" data-tone="warn" role="alert" data-mcp-orphans>
-      <span>{tt('mcp.overrides.orphans', { names: snapshot.orphans.join(', ') })}</span>
-      <span className="dsm-bannerActions">
-        <button
-          type="button"
-          className="dsm-btn dsm-btnSm"
-          disabled={snapshot.overridesBusy}
-          onClick={() => {
-            if (typeof controller?.pruneOrphans !== 'function') return
-            void controller.pruneOrphans(snapshot.servers.map((server) => server.name))
-          }}
-        >
-          {tt('mcp.overrides.clearOrphans')}
-        </button>
-      </span>
-    </div>
-  ) : null
-
-  const notices = (
-    <>
-      {failureBanner}
-      {streamBanner}
-      {runtimeBanner}
-      {managerHint}
-      {overridesErrorBanner}
-      {pausedBanner}
-      {enforcementBanner}
-      {degradedBanner}
-      {orphanBanner}
-    </>
-  )
-
-  if (view.kind !== 'list') {
-    const editingId = view.kind === 'edit' ? view.id : undefined
-    const selectedRow = editingId === undefined
-      ? undefined
-      : snapshot.servers.find((server) => server.id === editingId)
-    return (
-      <div className="dsm-mcpPane" data-mcp-panel>
-        {notices}
-        {controller === undefined ? (
-          <div className="dsm-banner" data-tone="warn" role="alert">{tt('mcp.sync.unavailableTitle')}</div>
-        ) : (
-          <McpEditor
-            key={editingId ?? 'new'}
-            controller={controller}
-            state={snapshot}
-            tt={tt}
-            row={selectedRow}
-            editingId={editingId}
-            servers={snapshot.servers}
-            onClose={() => setView({ kind: 'list' })}
-            onSaved={() => setView({ kind: 'list' })}
-          />
-        )}
-      </div>
-    )
-  }
-
-  let enabled = 0
-  for (const server of snapshot.servers) {
-    if (mcpRowEnablement(server, overrideOf(server), globalOf(server)).effectiveEnabled) enabled += 1
-  }
-  const total = snapshot.servers.length
-
-  return (
-    <div className="dsm-mcpPane" data-mcp-panel data-mcp-workspace={workspace}>
-      <div className="dsm-mcpHead">
-        <div className="dsm-mcpTitleBlock">
-          <div className="dsm-mcpTitleRow">
-            <h2 className="dsm-mcpTitle">{tt('mcp.title')}</h2>
-            <InfoTip label={tt('mcp.workspace.infoLabel')}>
-              <span>{tt('mcp.workspace.hint')}</span>
-            </InfoTip>
-          </div>
-          <p className="dsm-hint">{tt('mcp.subtitle')}</p>
-        </div>
-        <span className="dsm-spacer" />
-        {snapshot.status === 'ready' ? (
-          <span className="dsm-tag" data-tone="ok">{tt('mcp.sync.live')}</span>
-        ) : snapshot.status === 'loading' ? (
-          <span className="dsm-tag">{tt('mcp.sync.loadingShort')}</span>
-        ) : null}
-        <button
-          type="button"
-          className="dsm-btn dsm-btnSm"
-          disabled={!controller || !connected}
-          onClick={() => controller?.refresh()}
-          data-mcp-refresh
-        >
-          {tt('mcp.refresh')}
-        </button>
-        <button
-          type="button"
-          className="dsm-btn dsm-btnSm dsm-btnPrimary"
-          disabled={!controller || !ready}
-          onClick={() => setView({ kind: 'new' })}
-          data-mcp-add
-        >
-          {tt('mcp.addServer')}
-        </button>
-      </div>
-
-      {notices}
-
-      {controller === undefined || !connected ? (
-        <div className="dsm-empty">
-          <span className="dsm-emptyTitle">{tt('mcp.sync.unavailableTitle')}</span>
-          <span className="dsm-emptyHint">{tt('mcp.sync.unavailableHint')}</span>
-        </div>
-      ) : snapshot.status === 'unavailable' ? (
-        <div className="dsm-banner" data-tone="warn" role="alert">{tt('mcp.sync.unavailableHost')}</div>
-      ) : snapshot.status === 'idle' || snapshot.status === 'loading' ? (
-        <div className="dsm-empty">
-          <span className="dsm-emptyTitle">{tt('mcp.sync.loading')}</span>
-        </div>
-      ) : snapshot.servers.length === 0 && snapshot.status === 'ready' ? (
-        <div className="dsm-empty">
-          <span className="dsm-emptyTitle">{tt('mcp.list.empty')}</span>
-          <span className="dsm-emptyHint">{tt('mcp.list.emptyHint')}</span>
-        </div>
+      {query !== '' || scope !== 'all' || status !== 'all' ? (
+        <button type="button" className="dsm-btn" onClick={clearFilters}>{tt('list.clearFilters')}</button>
       ) : (
-        <>
-          {total > 0 ? (
-            <p className="dsm-stats">{tt('mcp.stats.line', { total, enabled, disabled: total - enabled })}</p>
-          ) : null}
-          <ul className="dsm-mcpList">
-            {snapshot.servers.map((server) => (
-              <McpRow
-                key={server.id}
-                server={server}
-                runtimeView={runtimeViewOf(snapshot.runtime, server.name)}
-                managerAttached={snapshot.managerAttached}
-                ready={ready}
-                busy={snapshot.busy}
-                saving={snapshot.saving}
-                overridesBusy={snapshot.overridesBusy}
-                workspace={workspace}
-                override={overrideOf(server)}
-                globalEnabled={globalOf(server)}
-                serverState={snapshot.serverStates[server.name]}
-                paused={snapshot.overridesPaused}
-                enforcementAvailable={snapshot.enforcement.available}
-                tt={tt}
-                onEdit={(target) => setView({ kind: 'edit', id: target.id })}
-                onCommand={runCommand}
-              />
-            ))}
-          </ul>
-        </>
+        <button
+          type="button"
+          className="dsm-btn dsm-btnPrimary"
+          onClick={() => setDialog({ kind: 'create', scope: 'global' })}
+        >
+          {tt('mcp.add')}
+        </button>
       )}
-
-      {risk === undefined ? null : (
-        <McpRiskDialog
+    </div>
+  ) : (
+    <div className="dsm-list">
+      {groups.map((group) => (
+        <McpGroupSection
+          key={group.scope}
+          group={group}
+          collapsed={collapsed[group.scope] === true}
+          locale={props.locale ?? 'zh'}
           tt={tt}
-          title={tt('mcp.form.riskTitle')}
-          body={tt('mcp.form.riskEnableBody', {
-            command: serverTarget(risk.server) ?? risk.server.name,
-          })}
-          confirmLabel={tt('mcp.form.riskEnableConfirm')}
-          onCancel={() => setRisk(undefined)}
-          onConfirm={() => {
-            const pending = risk
-            setRisk(undefined)
-            void execute(pending.server, pending.action, pending.workspace)
+          busyKey={busyKey}
+          rowErrors={rowErrors}
+          onToggle={() => toggleGroup(group.scope)}
+          onAdd={() => setDialog({ kind: 'create', scope: group.scope })}
+          onCommand={runCommand}
+          onEdit={(row) => setDialog({ kind: 'edit', row })}
+          onDuplicate={(row) => setDialog({ kind: 'duplicate', row })}
+          onDelete={(row) => setDialog({ kind: 'delete', row })}
+          onTest={(row) => setDialog({ kind: 'edit', row })}
+          onReconnect={(row) => {
+            void mutate(row, () => api.reconnect(row.name, workspace))
           }}
         />
-      )}
+      ))}
     </div>
+  )
+
+  return (
+    <>
+      <div className="dsm-titleRow">
+        <h2 className="dsm-title">{tt('mcp.title')}</h2>
+        <InfoTip label={tt('mcp.workspace.infoLabel')}>
+          <span>{tt('mcp.workspace.info')}</span>
+        </InfoTip>
+        <span className="dsm-spacer" />
+        <div className="dsm-actions">
+          <button
+            type="button"
+            className="dsm-btn"
+            disabled={loading}
+            aria-busy={loading}
+            title={tt('refresh')}
+            onClick={() => void load()}
+          >
+            {loading ? <span className="dsm-spinner" /> : null}
+            <span>{loading ? tt('refreshing') : tt('refresh')}</span>
+          </button>
+          <button
+            type="button"
+            className="dsm-btn dsm-btnPrimary"
+            title={tt('mcp.add')}
+            onClick={() => setDialog({ kind: 'create', scope: 'global' })}
+          >
+            {tt('mcp.add')}
+          </button>
+        </div>
+      </div>
+
+      <p className="dsm-stats">
+        {tt('mcp.stats.line', { total: stats.total, enabled: stats.enabled, disabled: stats.disabled })}
+      </p>
+
+      <div className="dsm-banner" data-tone={payload?.globalEnabled ? 'ok' : 'warn'} data-mcp-global-banner>
+        <span>
+          {payload?.globalEnabled
+            ? tt('mcp.global.enabledHint', { file: payload.profile.globalFile })
+            : tt('mcp.global.disabledHint', { file: payload?.profile.globalFile ?? '' })}
+        </span>
+        <span className="dsm-bannerActions">
+          {payload?.globalEnabled ? (
+            <button
+              type="button"
+              className="dsm-btn dsm-btnSm"
+              disabled={globalBusy}
+              onClick={() => setConfirm('global-off')}
+              data-mcp-global-toggle
+            >
+              {tt('mcp.global.disable')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="dsm-btn dsm-btnSm"
+              disabled={globalBusy || rows.length === 0}
+              onClick={() => void toggleGlobal(true)}
+              data-mcp-global-toggle
+            >
+              {tt('mcp.global.enable')}
+            </button>
+          )}
+        </span>
+      </div>
+
+      <div className="dsm-banner" data-tone={payload?.workspaceEnabled ? 'ok' : 'warn'} data-mcp-workspace-banner>
+        <span>
+          {payload?.workspaceEnabled
+            ? tt('mcp.workspace.enabledHint', {
+                file: payload.profile.workspaceFile,
+                count: payload.profile.workspaceEntryCount,
+              })
+            : tt('mcp.workspace.disabledHint', { file: payload?.profile.workspaceFile ?? '' })}
+        </span>
+        {payload?.workspaceEnabled ? (
+          <span className="dsm-bannerActions">
+            <button
+              type="button"
+              className="dsm-btn dsm-btnSm"
+              disabled={globalBusy}
+              onClick={() => setConfirm('workspace-clear')}
+              data-mcp-workspace-clear
+            >
+              {tt('mcp.workspace.clear')}
+            </button>
+          </span>
+        ) : null}
+      </div>
+
+      {payload !== undefined && !payload.available ? (
+        <div className="dsm-banner" data-tone="warn">{tt('mcp.list.unavailable')}</div>
+      ) : null}
+      {error !== undefined && payload !== undefined ? (
+        <div className="dsm-banner" data-tone="error">{error}</div>
+      ) : null}
+      {warnings.length > 0 ? (
+        <div className="dsm-banner" data-tone="warn" title={warnings.join('\n')}>
+          {`${tt('list.warnings', { count: warnings.length })} · ${warnings[0] ?? ''}`}
+        </div>
+      ) : null}
+
+      <SearchBox value={query} tt={tt} onChange={setQuery} />
+      <FilterRow
+        scope={scope}
+        status={status}
+        shown={shown}
+        tt={tt}
+        onScope={setScope}
+        onStatus={setStatus}
+        scopeFilters={MCP_SCOPE_FILTERS}
+      />
+      {listArea}
+
+      {dialog !== undefined && dialog.kind !== 'delete' ? (
+        <McpFormDialog
+          key={dialog.kind === 'create' ? `new-${dialog.scope}` : `${dialog.kind}-${dialog.row.name}`}
+          api={api}
+          tt={tt}
+          row={dialog.kind === 'edit' ? dialog.row : undefined}
+          template={dialog.kind === 'duplicate' ? dialog.row : undefined}
+          scope={dialog.kind === 'edit' ? dialog.row.scope : dialog.kind === 'duplicate' ? dialog.row.scope : dialog.scope}
+          workspace={workspace === '' ? undefined : workspace}
+          taken={taken}
+          onClose={() => setDialog(undefined)}
+          onSaved={() => {
+            setDialog(undefined)
+            void load()
+          }}
+        />
+      ) : null}
+
+      {dialog !== undefined && dialog.kind === 'delete' ? (
+        <McpDeleteDialog
+          api={api}
+          tt={tt}
+          row={dialog.row}
+          onClose={() => setDialog(undefined)}
+          onDeleted={() => {
+            setDialog(undefined)
+            void load()
+          }}
+        />
+      ) : null}
+
+      {confirm !== undefined ? (
+        <Dialog
+          title={tt(confirm === 'global-off' ? 'mcp.global.confirmDisableTitle' : 'mcp.workspace.clearTitle')}
+          onClose={() => setConfirm(undefined)}
+          footer={(
+            <>
+              <button type="button" className="dsm-btn" onClick={() => setConfirm(undefined)}>
+                {tt('common.cancel')}
+              </button>
+              <button
+                type="button"
+                className="dsm-btn dsm-btnPrimary"
+                data-mcp-confirm
+                onClick={() => {
+                  const action = confirm
+                  setConfirm(undefined)
+                  if (action === 'global-off') void toggleGlobal(false)
+                  else void clearWorkspace()
+                }}
+              >
+                {tt('common.confirm')}
+              </button>
+            </>
+          )}
+          elevated
+        >
+          <p className="dsm-noticeLine">
+            {tt(confirm === 'global-off' ? 'mcp.global.confirmDisableBody' : 'mcp.workspace.clearBody')}
+          </p>
+        </Dialog>
+      ) : null}
+    </>
   )
 }

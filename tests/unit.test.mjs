@@ -1636,7 +1636,7 @@ test('every declared route is mounted', async () => {
   const { createRoutes } = await import('../src/host/routes/index.js')
   const { createAgentRoutes } = await import('../src/host/agents/routes.js')
   const { createRuleRoutes } = await import('../src/host/rules/routes.js')
-  const { createMcpOverrideRoutes } = await import('../src/host/mcp/overrides.js')
+  const { createMcpRoutes } = await import('../src/host/mcp/routes.js')
   const { ROUTES } = await import('../src/shared/constants.js')
 
   // Handlers are closures; only the table matters here.
@@ -1682,14 +1682,13 @@ test('every declared route is mounted', async () => {
     warn: () => {},
   })
 
-  // The MCP module adds only its workspace-layer routes; server definitions and
-  // global switches stay on the official Connectors / MCP manager services.
-  const mcpRoutes = createMcpOverrideRoutes({
-    store: { entriesFor: () => new Map(), all: async () => [] },
+  // The MCP module owns its repository/config routes and never registers any
+  // official Connectors / MCP manager Remote or host row.
+  const mcpRoutes = createMcpRoutes({
+    manager: {},
     ready: Promise.resolve(),
-    lifecycle: { run: async () => {}, isPaused: () => false, restorable: () => null },
     defaultWorkspace: () => '/work/app',
-    enforcement: () => ({ available: true, reason: null }),
+    enabled: () => true,
     warn: () => {},
   })
 
