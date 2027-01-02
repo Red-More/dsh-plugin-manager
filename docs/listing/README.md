@@ -32,7 +32,9 @@
   仓库名、状态目录与 API 前缀保持不变以兼容已有配置。
 - 同步更新 `package.json`、`package-lock.json`、`cordis.patch.yml`、`locale/*.json`、
   客户端回退元数据、`i18n.ts`、README 中英文、`CHANGELOG.md`。
-- 新增根目录 `screenshots.json`（6 张当前界面截图），供插件市场读取。
+- 移除了仓库内的界面截图与 `screenshots.json`：当前界面仍有待修问题，暂不发布截图；
+  「拓展」标签页的插件管理界面功能请求见
+  [#16](https://github.com/Red-More/dsh-plugin-manager/issues/16)。
 - 新增 `.github/workflows/publish.yml`：`v*` 标签触发，OIDC trusted publishing +
   provenance 发布到 npm。
 - GitHub 仓库描述与 Topics 已更新（13 个 Topic，包含 `dsh-plugin`、`dsh-bundle`、
@@ -47,7 +49,7 @@
 | --- | --- | --- |
 | awesome-dsh-plugin | 条目副本 `docs/listing/Red-More__dsh-plugin-manager.yml`；PR [#29009](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/29009) | 自动检查 `check` 通过，`mergeable: clean`，等待维护者评审 |
 | 1024Store（目录仓库 `imsai-sh/awesome-deepseek-harness-plugins`） | 条目副本 `docs/listing/red-more--dsh-plugin-manager.json`；PR [#1374](https://github.com/imsai-sh/awesome-deepseek-harness-plugins/pull/1374) | PR 已提交；审核机器人指出的日期问题已修正；上游工作流当前 `startup_failure`（仓库侧工作流问题，与本条目内容无关） |
-| dsh.so | `POST https://www.dsh.so/api/submit`（仓库地址 + 客户端生成的 registry entry，服务端重新抓取检查） | 已受理，提交 ID `eb114029b409555fe4139e9ba1423323`；等待审核/索引；当前索引尚未出现该条目 |
+| dsh.so | `POST https://www.dsh.so/api/submit`（仓库地址 + 客户端生成的 registry entry，服务端重新抓取检查） | 已受理，提交 ID `eb114029b409555fe4139e9ba1423323`；等待审核/索引；当前索引尚未出现该条目。提交时曾附带 `docs/screenshot.png` 作为预览图，该图片已从仓库移除；若条目因预览图或界面问题需要调整，待界面修复后重新提交 |
 
 ## 5. 尚未完成与阻塞
 

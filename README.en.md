@@ -32,7 +32,7 @@ disagree with the global configuration without touching anyone else's.
 | `.mcp.json` (MCP servers) | MCP tab: read and write through the official Connectors service, enable, disable, test connections |
 | Project conventions (such as `CLAUDE.md`) | Rules tab: global and directory-level rules, on-demand loading, `@rule:<name>` and `rules_load` |
 | User / project / local scopes of `/plugin` | Global layer plus per-workspace enablement overrides (`overrides.json`) |
-| Marketplaces and packaged plugins | The 拓展 tab: currently an entry placeholder; third-party plugin packages are not implemented |
+| Marketplaces and packaged plugins | The 拓展 tab: currently an entry placeholder; third-party plugin packages are not implemented ([feature request #16](https://github.com/Red-More/dsh-plugin-manager/issues/16)) |
 
 ## What you get
 
@@ -43,24 +43,6 @@ disagree with the global configuration without touching anyone else's.
 | **Rules** | Manages global and directory-level rules with three activation modes (always, model-decided, manual). Rules are injected as a `<system-reminder>` frame, with the `rules_load` tool and `@rule:<name>` mentions. |
 | **MCP** | Reads, edits, enables, disables, tests and restarts custom MCP servers through the official Connectors and MCP manager services, with JSON (default) and form views in live sync with the official Connectors page. |
 | **Module settings** | Settings → Module management lets you turn off the skills, subagents, rules or MCP entry of this plugin independently. |
-
-### Screenshots
-
-![Skills tab](docs/screenshot.png)
-
-> The skills tab: every skill by source, installs from GitHub / a local folder / a ZIP archive, and per-workspace enablement overrides.
-
-![Subagents tab](docs/screenshot-agents.png)
-
-> The subagents tab: preset subagent cards with source and state filters, enablement controls, preview and editing.
-
-![Rules tab](docs/screenshot-rules.png)
-
-> The rules tab: global and directory-level rules grouped by their directory layer, with search, source/state/activation filters and two-layer enablement.
-
-![MCP tab](docs/screenshot-mcp.png)
-
-> The MCP tab: custom MCP servers through the official Connectors and MCP manager services, with JSON as the default view, a form view, and two-way live sync with the official Connectors page.
 
 ## Install
 
@@ -182,8 +164,6 @@ right of the same workspace shows that skill. Cards and preview titles use the
 official DSH whale mark. It never covers the shell's global
 header, so navigation stays visible and clickable.
 
-![Skill side preview](docs/skill-preview.png)
-
 Two controls sit at the preview's top left: **back** (close the preview) and
 **switch view**, which opens a popover below the button with three mutually
 exclusive choices, the current one ticked:
@@ -193,8 +173,6 @@ exclusive choices, the current one ticked:
 | **Side preview** | Opens beside the list, following the layering below |
 | **Dialog** | Floats over the workspace with the background dimmed; Escape or the backdrop closes it |
 | **Full screen** | Takes the whole workspace and hides the list |
-
-![Switch view menu](docs/skill-preview-menu.png)
 
 **The layering is a setting, not a per-panel toggle**: Settings → “Skill preview”
 offers **Squeeze** (the default: the preview and the list share the width, and
@@ -566,13 +544,13 @@ Two build-time guarantees are worth knowing about:
   so light and dark themes both work without per-theme rules.
 
 `scripts/preview/build-preview.mjs` renders the real components to a static page
-for visual checks — the preview is generated from the shipped components, so it
-cannot drift from what users see.
-`docs/screenshot*.png` and `docs/skill-preview*.png` are captured with Playwright
-from the preview pages.
+for visual checks — the preview is generated from the shipped components.
 `scripts/preview/build-mcp-preview.mjs` renders the MCP tab the same way, with
 a ready-snapshot stub controller feeding the real components; both previews
-share the stylesheet, so a visual divergence is immediately visible.
+share the stylesheet, so a visual divergence is immediately visible. Preview
+artifacts and screenshots are written only to the ignored `.preview/` directory
+and **are not committed**: the UI still has open issues, and screenshots will
+return once it is stable.
 
 `scripts/preview/build-harness.mjs` does the same for the interactive half: it
 bundles the real page with a stubbed `fetch` into `.preview/harness.html`, which
@@ -604,6 +582,8 @@ On a `v*` tag push, `publish.yml` runs the typecheck, build and tests again and
 publishes with `npm publish --provenance --access public`. The `repository`,
 `homepage` and `bugs` fields in `package.json` all point at this repository, so
 the npm package page links back to GitHub.
+The full first-publish and Trusted publishing steps are in
+[docs/publishing.md](docs/publishing.md).
 
 ## Design notes
 
@@ -687,7 +667,7 @@ the card file; use "copy to my directory" when the link must be preserved.
 ## Limitations
 
 - The Skills, MCP, Agents and Rules tabs are functional; the Extensions (拓展)
-  tab is a visible entry slot with no behavior yet.
+  tab is a visible entry slot with no behavior yet ([feature request #16](https://github.com/Red-More/dsh-plugin-manager/issues/16)).
 - The preview's **Model** and **Extension** sections show an em dash placeholder:
   a skill is not bound to a model and no third-party bundle can ship skills yet.
   The sections keep their final shape so binding one later is a data change.

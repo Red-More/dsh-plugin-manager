@@ -1,5 +1,5 @@
 /**
- * Render the real components to a static page for the README screenshot.
+ * Render the real components to a static page for local visual checks only.
  *
  * The page is composed from the shipped presentational components -- the header,
  * the segmented control, the search box, the filter row and the card grid -- so

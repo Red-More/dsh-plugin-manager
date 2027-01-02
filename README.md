@@ -28,7 +28,7 @@ harness 自身，以及任何自带技能的插件。本插件把这一切汇总
 | `.mcp.json`（MCP 服务器） | MCP 标签页：经官方 Connectors 服务读写、启停、测试连接 |
 | 项目约定（如 `CLAUDE.md`） | 规则标签页：全局与目录级规则、按需注入、`@rule:<名字>` 与 `rules_load` |
 | `/plugin` 的 user / project / local 作用域 | 全局层 + 按工作区的启用覆盖（`overrides.json`） |
-| marketplace 与打包插件 | 「拓展」标签页：目前是入口占位，第三方插件包尚未实现 |
+| marketplace 与打包插件 | 「拓展」标签页：目前是入口占位，第三方插件包尚未实现（功能请求见 [#16](https://github.com/Red-More/dsh-plugin-manager/issues/16)） |
 
 ## 功能一览
 
@@ -39,24 +39,6 @@ harness 自身，以及任何自带技能的插件。本插件把这一切汇总
 | **规则** | 管理全局与目录级规则；支持始终生效、智能生效、手动生效三种方式；以 `<system-reminder>` 注入，并提供 `rules_load` 工具与 `@rule:<名字>` 提及。 |
 | **MCP** | 通过官方 Connectors 与 MCP 管理器服务读取、编辑、启停、测试和重启自定义 MCP 服务器；默认 JSON 视图、可切换表单，与官方连接器页双向实时同步。 |
 | **模块设置** | 在 系统设置 → 模块管理 中单独关闭技能、子智能体、规则或 MCP 管理入口。 |
-
-### 功能截图
-
-![技能标签页](docs/screenshot.png)
-
-> 技能标签页：按来源汇总所有技能、从 GitHub／本地文件夹／ZIP 安装新技能，并支持按工作区独立覆盖启用状态。
-
-![子智能体标签页](docs/screenshot-agents.png)
-
-> 子智能体标签页：管理预置子智能体卡片，支持来源/状态筛选、启停、预览与编辑。
-
-![规则标签页](docs/screenshot-rules.png)
-
-> 规则标签页：按目录层管理全局与项目规则，支持搜索、来源/状态/生效方式筛选与两层启停。
-
-![MCP 标签页](docs/screenshot-mcp.png)
-
-> MCP 标签页：通过官方 Connectors 与 MCP 管理器服务管理自定义 MCP 服务器，默认 JSON 视图、可切换表单，与官方连接器页双向实时同步。
 
 ## 安装
 
@@ -161,8 +143,6 @@ DSH 的「设置」导航中新增独立的**模块管理**页（`settings.secti
 **单击技能卡片**（卡片空白处、名称或描述；卡片上的按钮不算）会在同一块工作区里
 打开侧边预览。它只占用工作区，不遮挡软件全局头部栏，因此导航始终可见、可点。
 
-![技能侧边预览](docs/skill-preview.png)
-
 预览顶部左侧有两个控件：**返回**（关闭预览回到列表）与**切换视图**。切换视图会在按钮
 下方弹出气泡菜单，三项互斥、当前项带勾选：
 
@@ -171,8 +151,6 @@ DSH 的「设置」导航中新增独立的**模块管理**页（`settings.secti
 | **侧边预览** | 预览在列表旁打开（按设置里的层级，见下） |
 | **模态框** | 预览浮在工作区上方，背景变暗；按 Esc 或点遮罩关闭 |
 | **全屏** | 预览占满整个工作区，列表暂时隐藏 |
-
-![切换视图菜单](docs/skill-preview-menu.png)
 
 **层级由设置决定**，不在面板里临时改：设置 →「技能预览」提供两项 ——
 **挤压**（默认，预览与列表并排，列表让出一部分宽度，仍然可用）与**遮盖**（预览浮在
@@ -460,10 +438,10 @@ npm run test       # parsing, merging, enablement, provider contract, the reques
   都无需按主题写规则即可工作。
 
 `scripts/preview/build-preview.mjs` 会把真实组件渲染成静态页面以便目视检查 —— 预览由
-实际发布的组件生成，因此不会与用户看到的内容产生偏差。`docs/screenshot*.png` 与
-`docs/skill-preview*.png` 是用 Playwright 渲染预览页后截取的。`scripts/preview/build-mcp-preview.mjs`
-以同样的方式渲染 MCP 标签页（用一个 ready 快照的桩控制器喂给真实组件）；两个预览共用
-同一份样式表，因此两边视觉出现偏差会立刻可见。
+实际发布的组件生成。`scripts/preview/build-mcp-preview.mjs` 以同样的方式渲染 MCP 标签页
+（用一个 ready 快照的桩控制器喂给真实组件）；两个预览共用同一份样式表，因此两边视觉
+出现偏差会立刻可见。预览产物与截图只写入被忽略的 `.preview/`，**不提交到仓库**：当前
+界面仍有待修问题，待稳定后再补充功能截图。
 
 `scripts/preview/build-harness.mjs` 对交互那一半做同样的事：把真实页面连同打桩的
 `fetch` 打成 `.preview/harness.html`，浏览器可以据此走完整条真实路径（加载、单击卡片、
@@ -492,6 +470,7 @@ git push --follow-tags
 `publish.yml` 会在 `v*` 标签推送时重新执行类型检查、构建与测试，并以
 `npm publish --provenance --access public` 发布。`package.json` 的 `repository`、
 `homepage` 与 `bugs` 均指向本仓库，npm 包页面因此回链到 GitHub 仓库。
+完整的首次发布与 Trusted publishing 配置步骤见 [docs/publishing.md](docs/publishing.md)。
 
 ## 设计文档
 
@@ -560,8 +539,8 @@ model: workbuddy/deepseek-v4-pro
 ## 限制
 
 - “技能”、“MCP”、“智能体”与“规则”标签页可用；“拓展”是第三方打包插件的入口占位，
-  尚无行为。本管理器不安装、启停或卸载 DSH 运行时的 npm bundle——那由 DSH 自带的
-  插件管理器负责。
+  尚无行为（功能请求见 [#16](https://github.com/Red-More/dsh-plugin-manager/issues/16)）。
+  本管理器不安装、启停或卸载 DSH 运行时的 npm bundle——那由 DSH 自带的插件管理器负责。
 - 预览的**所属模型**与**所属拓展包**分区显示 `—` 占位：技能目前不绑定模型，第三方
   插件包也还不能自带技能。分区保留最终结构，将来接入时只是数据变化。
 - 预览的正文编辑器只负责正文：保存时会带上文件里已有的描述与适用场景，改这两个字段

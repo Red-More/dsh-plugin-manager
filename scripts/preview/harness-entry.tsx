@@ -110,10 +110,14 @@ const listPayload = {
   complete: true,
   workspace: '/work/app',
   workspaces: [
-    { root: '/work/app', name: 'my-app', active: true, missing: false },
+    { root: '/work/app', name: 'app', active: true, missing: false },
     { root: '/work/web', name: 'website', active: false, missing: false },
   ],
-  stats: { total: skills.length, enabled: 5, disabled: 1 },
+  stats: {
+    total: skills.length,
+    enabled: skills.filter((skill) => skill.effectiveEnabled).length,
+    disabled: skills.filter((skill) => !skill.effectiveEnabled).length,
+  },
   groups: [
     {
       source: 'global-dsh',
@@ -197,6 +201,7 @@ const agentsPayload = {
       disabled: true,
       globalEnabled: false,
       effectiveEnabled: false,
+      path: '/home/.dsh/agents/legacy-auditor.md',
       bodyBytes: 420,
     }),
   ],

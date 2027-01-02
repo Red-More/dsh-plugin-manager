@@ -16,8 +16,10 @@
   （`~/.dsh/dsh-plugin-manager/`）与 API 前缀保持不变，已有配置无需迁移。
 - **元数据补全**：`package.json` 增加 `dsh-bundle`、`plugin-manager`、`agent-plugins`、
   `rules` 关键词与 `publishConfig`；`locale/*.json` 与客户端回退元数据同步；README 中英文
-  补充可复制的安装命令、快速使用步骤与功能一览；新增根目录 `screenshots.json` 供插件
-  市场读取截图。
+  补充可复制的安装命令、快速使用步骤与功能一览。
+- **界面截图**：移除仓库内的界面截图与 `screenshots.json`。当前面板仍有待修问题，待界面
+  稳定后再补充截图；「拓展」标签页的插件包管理功能请求见
+  [#16](https://github.com/Red-More/dsh-plugin-manager/issues/16)。
 - **发布与收录**：新增基于 npm trusted publishing 的标签发布工作流，并补充
   awesome-dsh-plugin、1024Store、dsh.so 的收录条目。
 
